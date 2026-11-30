@@ -1,30 +1,32 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684`、G4 着色抽成 `wb-recolor` `dbfa488`、G5a 栏匠接壳常驻托盘 `5299150` 已落地；按组推进）
+> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684`、G4 着色抽成 `wb-recolor` `dbfa488`、G5a 栏匠接壳常驻托盘 `5299150`、G5b 两个开关接实功能 `9b8f646` 并实机修复 `be20cc8`；按组推进）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
-> v1.5.6（已发布，可单独下载，行为与 v1.5.5 一致）与栏匠 BarWright v0.2.0（已接共享壳，
-> 双击常驻托盘、单实例激活，**无设置页**；功能开关尚未接线）。
+> v1.5.6（已发布，可单独下载，行为与 v1.5.5 一致）与栏匠 BarWright v0.2.0（常驻托盘、
+> 单实例激活、**无设置页**；两个功能开关已接真实系统并通过实机验收）。
 > 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
 >
-> **最重要的一句话**：栏匠第一个功能（任务栏不合并 + 隐藏标签）**已实测可行**——
-> 不合并走系统原生设置（`TaskbarGlomLevel=2`），隐藏标签走 XAML
-> `LabelControl.Visibility=Collapsed`，**不需要二进制补丁或 hook**。结论与证据见
-> `docs/spike-glom-feasibility.md`，下一步是实现。
+> **最重要的一句话**：栏匠第一个功能（任务栏不合并 + 隐藏标签）**已实现并实机验收**——
+> 不合并走系统原生设置（`TaskbarGlomLevel=2` + `TraySettings` 广播），隐藏标签走独立载荷
+> 写 XAML `LabelControl.Visibility=Collapsed`，**不需要二进制补丁或 hook**。
+> 关键前提：同一 explorer 只能有一个 XAML 实时消费者，验证与使用都要先清掉旧的诊断载荷
+> （见 §2.10 与 `docs/spike-glom-feasibility.md`）。
 
 ---
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为阶段二 G5a 提交 `5299150`（栏匠接壳常驻托盘）；
-   其下依次是 G4 `dbfa488`（着色抽成 `wb-recolor`，日志与载荷释放搬入 `wb-shell`）、
+1. `git log -12 --oneline` —— HEAD 为 G5b 修复提交 `be20cc8`（隐藏标签实机加固），
+   其下依次是 G5b `9b8f646`（两个开关接实功能）、G5a `5299150`（栏匠接壳常驻托盘）、
+   G4 `dbfa488`（着色抽成 `wb-recolor`，日志与载荷释放搬入 `wb-shell`）、
    G3 `a653684`（托盘与单实例迁入 `wb-shell`）、G2 `025062a`（新建共享壳）、
    G1 `9da6ab4`（config.json 增加显式 `schema` 字段）、调研结案、实验开关、调研文档、
    文档订正、阶段一交付。
 2. `git status` 应干净；本地领先 `origin/main` 若干提交（按用户规则，全部任务完成后再统一推送）。
    `cargo test --release --workspace` 应全绿
-   （**287 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 5 + barwright-app 13 + doc 3，1 ignored）。
+   （**297 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 15 + barwright-app 13 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
@@ -50,7 +52,7 @@
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
 | 最新发布 | `v1.5.6`「随影 ShadeBar v1.5.6」，资产 `ShadeBar_v1.5.6.exe`（ASCII 名，沿用旧惯例），703488 B，SHA256 `C3A35ABE557C65B1C594F0127C75E3FC7613BC2B3A03C4822C035FFF53C7694A` |
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
-| 本机任务栏 | **不合并**（`TaskbarGlomLevel=2`） | 副屏 `MMTaskbarGlomLevel=0` 仍合并；实验开关均未触发 |
+| 本机任务栏 | **0 始终合并**（G5b 验收后已还原；验收前曾临时为 2） | 副屏 `MMTaskbarGlomLevel=0` 仍合并（本组未处理副屏）；GlomTap 载荷仍驻留 explorer（`state=show`），重启 explorer 后消失 |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
 | 门禁 | 随影五项全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）；栏匠阶段一跑 Gate1+2 |
 
@@ -88,8 +90,9 @@
 - `crates/wb-core` —— 纯逻辑 + `identity` + `feature`。产品身份（互斥体、数据目录、激活管道、
   日志前缀、app_id、产品全名）由各自的 bin 注入；未 init 时默认随影，保证旧调用点行为不变。
 - `crates/wb-glom` —— 栏匠第一个功能位。`id="glom"`、`display_name="不合并与隐藏标签"`、
-  `availability=Unsupported("需要 explorer 二进制补丁，阶段二实现")`、`settings()` 返回 `&[]`。
-- `crates/barwright-app` —— 0.1.0 命令行骨架：`--version` / `--status` / `--help`，无托盘无设置页。
+  `availability` 按内部版本 ≥ 22631（Win11 23H2）判定、`settings()` 返回 `&[]`；
+  `unmerge` 模块管注册表读写与原值还原，`labels` 模块管状态文件、载荷探测与注入。
+- `crates/barwright-app` —— 0.2.0 托盘常驻骨架：`--version` / `--status` / `--help`，无设置页。
 - `Feature` 契约：`id()` / `display_name()` / `availability()` / `settings()`，
   `SettingSpec { key, label_zh, label_en }`；**契约里不许出现 UI/窗口/Config 类型**。
 - 两个产品运行时资源隔离：
@@ -191,7 +194,7 @@
   激活、`TaskbarCreated` 翻译成 `HostMessage`；处理函数 panic 在 FFI 边界被捕获并转成退出。
   壳里仍无产品名与功能名，窗口类名由装配点传入。
 - `barwright-app`：单实例互斥体 → 二次启动 `activate_existing` 后立即退出；托盘右键菜单为
-  「启用「不合并与隐藏标签」」/「隐藏任务栏标签」/「退出」，功能不可用时前两项灰显
+  「不合并任务栏按钮」/「隐藏任务栏标签」/「退出」，功能不可用时前两项灰显
   （灰显项不产生 `WM_COMMAND`，避免"点了没反应"）。
 - 配置走 `wb_shell::config_store`（`%LOCALAPPDATA%\BarWright\config.json`，位置数组两项：
   `unmerge` / `hide_labels`，**默认全关**；损坏回退默认并留 `.json.bak`）；
@@ -208,6 +211,37 @@
   标识符外溢产品名 0、功能名 0。
 - 版本判定：`barwright-app 0.1.0 → 0.2.0`（MINOR：向下兼容的新功能——双击常驻托盘 +
   单实例激活；CLI 参数与身份资源名不变）。
+
+### 2.10 阶段二 G5b：两个开关接实功能（2026-12-01，本地提交 `9b8f646`，实机修复 `be20cc8`）
+
+- **不合并**：写 `HKCU\...\Explorer\Advanced\TaskbarGlomLevel=2`，随后向所有顶层窗口广播
+  `WM_SETTINGCHANGE`（`"TraySettings"`，`SMTO_ABORTIFHUNG`，2 s）即时生效；只写不广播无效。
+  首次启用把系统原值（含"值不存在"）记到 `%LOCALAPPDATA%\BarWright\glom-unmerge.state`，
+  关闭时精确写回并删除记录。退出托盘**不**还原（那是用户选定的系统设置）。
+- **隐藏标签**：独立载荷 `payload/GlomTap.cpp` → `GlomTap.dll`（静态 CRT，约 190 KB，导出
+  `DllGetClassObject` / `DllCanUnloadNow`），构建期用 FNV-1a 指纹命名并由 `barwright-app`
+  内嵌释放；注入 explorer 后连 XAML 诊断，把 `TextBlock "LabelControl"` 的 `Visibility`
+  写成 `Collapsed`，关闭时写回 `Visible`。
+- **控制通道**：`%LOCALAPPDATA%\BarWright\labels.state`（`hide` / `show`，原子替换写）；
+  载荷每 500 ms 轮询；隐藏期间每 2 s 重写一次 `Visibility`（防任务栏视觉状态刷回）。
+- **防重复注入**：载荷 `DllMain` 创建命名互斥体 `Local\BarWright.GlomTap.Loaded.v1`，
+  宿主注入前探测，已驻留不再注入。互斥体带协议版本；通道语义变了才升级版本。
+- **可用性**：内部版本 ≥ 22631（Win11 23H2）才可用；读不到版本按不可用处理并给出可显示原因。
+- **启动/重启收敛**：启动按配置应用两个开关；`TaskbarCreated` 时重挂托盘、重发不合并并重注入载荷；
+  退出前写 `show` 恢复标签（不卸载载荷，也不重启 explorer）。
+- **实机验收（2026-12-01，用户目视确认）**：
+  - 干净 explorer：`hide labels ok=8 fail=0` → 按钮文字消失；`restore labels ok=8 fail=0` → 恢复；
+  - 不合并：注册表 0 → 2，任务栏即时取消合并；关闭后回到 0；
+  - 退出后：注册表 0、`glom-unmerge.state` 删除、`config=[0,0]`、进程退出。
+- **实机踩坑（已修复，勿重蹈）**：explorer 里叠着旧的 XAML 诊断消费者（随影载荷 + 多份调试载荷）时，
+  新载荷的连接写属性返回 S_OK 但**不驱动界面**；任务栏重建后旧句柄写同样属性报
+  `0x80070490 元素不存在`。重启 explorer 清空后，同一份载荷立即生效。结论：
+  **同一 explorer 只有一个实时消费者**，验证隐藏标签前必须先清掉旧载荷；
+  与随影同时开启时的共存仲裁本组未做（见 §4.3）。
+- 验证：297 passed / 0 failed / 1 ignored；wb-glom 与 barwright-app 的 clippy `-D warnings` 通过；
+  标识符外溢 0/0；`cargo tree -p wb-glom` 仅 `wb-core` + `windows`；`build.ps1 -Product barwright` 出包 OK。
+- 版本判定：不升版本（0.2.0 未发版）。按 SemVer：G5b 本身是新功能（下次发版记 MINOR）；
+  实机修复 `be20cc8` 属向下兼容的缺陷修复（若单独发版记 PATCH）。
 
 ---
 
@@ -257,12 +291,15 @@
   **8/8 成功**，按钮自动收缩到图标大小，还原 **8/8 成功**；隐藏期间新开窗口的标签自动隐藏
   （日志 known 9→10→11，每次 ok=1）。
   **不需要 hook `HasLabel`、不需要 PDB、不需要特征码扫描。**
+  （G5b 复现时补充：同一 explorer 只能有一个 XAML 实时消费者，旧载荷叠在进程里会让写入
+  "返回成功但不生效"，详见 §2.10 的实机踩坑。）
 - **Q4**：XAML 路线与着色同级风险；hook 路线（崩 explorer、杀软、更新失效）**不再需要**。
 - **Q5**：五步验证全部完成，过程、判定与回滚见调研文档 §6。
 
-机器状态：本机任务栏目前仍是「不合并」；随影正在运行，实验开关均未触发。
-实验代码在 `payload/ShadeBarTap.cpp`，默认关闭（`dump-tree.flag`、`hide-labels.req`），
-实现栏匠时迁出随影载荷。
+机器状态：G5b 验收结束后已还原为「始终合并」（`TaskbarGlomLevel=0`），`config=[0,0]`；
+验收期间重启过 explorer 以清掉实验/调试载荷，当前 GlomTap 载荷仅剩一份且 `state=show`（无可见影响）。
+实验代码在 `payload/ShadeBarTap.cpp`，默认关闭（`dump-tree.flag`、`hide-labels.req`）；
+栏匠的正式实现已迁出为独立载荷 `payload/GlomTap.cpp`（见 §2.10）。
 
 ### 4.2 阶段二：抽共享壳（进行中）
 
@@ -275,7 +312,7 @@
 | G3 | 托盘 + 单实例互斥体 + 激活管道搬入壳 | 完成 `a653684`（见 §2.7） |
 | G4 | 日志 + 注入宿主搬入壳；着色抽成 `wb-recolor` | 完成 `dbfa488`（见 §2.8） |
 | G5a | `barwright-app` 接壳：单实例 + 托盘菜单 + 配置/日志走壳（无设置页） | 完成 `5299150`（见 §2.9） |
-| G5b | `wb-glom` 实功能：不合并（注册表）+ 隐藏标签（独立载荷 + 注入） | 待做 |
+| G5b | `wb-glom` 实功能：不合并（注册表）+ 隐藏标签（独立载荷 + 注入） | 完成 `9b8f646` + 实机修复 `be20cc8`（见 §2.10） |
 | — | **设置页面暂不做**：旧设置窗口不搬进壳，等栏匠与随影统一重做 | 用户 2026-12-01 决定 |
 
 要点与红线：
@@ -292,6 +329,12 @@
 
 - **Q-1**：`resources/app.manifest` 的 XML 注释残留 `runas` 字样，与「全程不提权」
   表述矛盾；已登记为 v1.5 遗留待办，不阻塞发布，待清理。
+- **XAML 消费者共存**：同一 explorer 只能有一个实时诊断连接。栏匠隐藏标签与随影着色同时开启时，
+  后连接者接管增量事件流；任务栏重建后先连接者的句柄会失效。本组只保证单独运行可靠，
+  共存仲裁（错峰重连/共享订阅）未做。
+- **副屏**：只处理主任务栏的 `TaskbarGlomLevel`；`MMTaskbarGlomLevel` 未跟随开关。
+- **载荷卸载**：GlomTap 无法卸载，关闭开关或退出后仍驻留 explorer（按 `labels.state` 待命），
+  重启 explorer 后消失；与随影的"载荷副本不清理"是同一类有意设计。
 - 悬停高亮块（S-32 / S-34~S-37）：生产载荷尚未实现。
 - 多显示器：1.x 只处理含任务栏的主屏。
 - 崩溃恢复：`RegisterApplicationRestart` 仅在注释里，未接线。
