@@ -1857,12 +1857,22 @@ static DWORD WINAPI Worker(LPVOID) {
         const bool enabled = g_ipc->enabled != 0;
 
         // 隐藏标签的意愿：与 enabled 无关，着色关着也能用。变化时立刻回 UI 线程应用。
+        //
+        // `lastLabelsRequest` 只在**确实订阅上树之后**才记录。刚注入时可能还没
+        // Advise 成功，此时 ApplyLabels 里的 `!g_advised` 会直接返回；若这时就把
+        // 请求记成"已处理"，之后就再也不会重试——表现是"只开隐藏标签时永远不生效"。
+        static LONG lastLabelsRequest = -1;
         const LONG hideWanted = (LONG)g_ipc->reserved[3];
-        if (hideWanted != g_hideLabels) {
+        if (hideWanted != lastLabelsRequest || hideWanted != g_hideLabels) {
             InterlockedExchange(&g_hideLabels, hideWanted);
-            LogW(L"[Glom] 隐藏标签意愿 → %d", (int)hideWanted);
             if (SUCCEEDED(PostToUi(UiLabels)) && g_uiDoneEvent) {
                 WaitForSingleObject(g_uiDoneEvent, 3000);
+            }
+            if (g_advised) {
+                if (hideWanted != lastLabelsRequest) {
+                    LogW(L"[Glom] 隐藏标签意愿 → %d", (int)hideWanted);
+                }
+                lastLabelsRequest = hideWanted;
             }
         }
 
