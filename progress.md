@@ -2,7 +2,8 @@
 
 > **最后更新**：2026-12-01（阶段二：G1 `9da6ab4`、G2 `025062a`、G3 `a653684`、G4 `dbfa488`、
 > G5a `5299150`、G5b `9b8f646` + 实机修复 `be20cc8`、文档收尾 `107f843`、图标设计 `38bdaa3`；
-> 其后为**本次改动**：退出即还原「不合并」+ 文档一致性清理，见 §2.12，**仅本地、未推送**）
+> 其后 `9b26121`（退出即还原「不合并」）+ `2aba741`（文档对齐 / 补 v1.5.6 发布说明），
+> 详见 §2.12。**以上 3 个提交仅本地、未推送**）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
@@ -26,7 +27,8 @@
    G3 `a653684`（托盘与单实例迁入 `wb-shell`）、G2 `025062a`（新建共享壳）、
    G1 `9da6ab4`（config.json 增加显式 `schema` 字段）、调研结案、实验开关、调研文档、
    文档订正、阶段一交付。
-2. `git status` 应干净；本地比 `origin/main` 领先 2 个提交（图标 `38bdaa3` + 本次退出还原，未推送）。
+2. `git status` 应干净；本地比 `origin/main` 领先 3 个提交（图标 `38bdaa3`、退出还原 `9b26121`、
+   文档对齐 `2aba741`，均未推送）。
    `cargo test --release --workspace` 应全绿
    （**298 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 15 + barwright-app 14 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
