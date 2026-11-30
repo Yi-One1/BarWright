@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684`、G4 着色抽成 `wb-recolor` `dbfa488`、G5a 栏匠接壳常驻托盘 `5299150`、G5b 两个开关接实功能 `9b8f646` 并实机修复 `be20cc8`；按组推进）
+> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684`、G4 着色抽成 `wb-recolor` `dbfa488`、G5a 栏匠接壳常驻托盘 `5299150`、G5b 两个开关接实功能 `9b8f646` 并实机修复 `be20cc8`、文档收尾 `107f843`；已推送 origin/main）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
@@ -18,13 +18,13 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为 G5b 修复提交 `be20cc8`（隐藏标签实机加固），
-   其下依次是 G5b `9b8f646`（两个开关接实功能）、G5a `5299150`（栏匠接壳常驻托盘）、
+1. `git log -12 --oneline` —— HEAD 为文档收尾提交 `107f843`，其下是 G5b 修复 `be20cc8`
+   （隐藏标签实机加固）、G5b `9b8f646`（两个开关接实功能）、G5a `5299150`（栏匠接壳常驻托盘）、
    G4 `dbfa488`（着色抽成 `wb-recolor`，日志与载荷释放搬入 `wb-shell`）、
    G3 `a653684`（托盘与单实例迁入 `wb-shell`）、G2 `025062a`（新建共享壳）、
    G1 `9da6ab4`（config.json 增加显式 `schema` 字段）、调研结案、实验开关、调研文档、
    文档订正、阶段一交付。
-2. `git status` 应干净；本地领先 `origin/main` 若干提交（按用户规则，全部任务完成后再统一推送）。
+2. `git status` 应干净（仅 `resources/` 下 3 个未跟踪图标文件，未入库）；本地与 `origin/main` 同步。
    `cargo test --release --workspace` 应全绿
    （**297 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 15 + barwright-app 13 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
