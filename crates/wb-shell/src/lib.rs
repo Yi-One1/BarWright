@@ -4,7 +4,7 @@
 //! 谁带哪个功能由两个 `*-app` 的 `main.rs` 决定。
 //!
 //! 已落地：配置落盘（[`config_store`]）、单实例与激活投递（[`single_instance`]）、
-//! 托盘机制（[`tray`]）；日志与注入宿主按阶段二的分组陆续搬入。
+//! 托盘机制（[`tray`]）、日志追加写（[`logging`]）、内嵌载荷释放（[`payload`]）。
 
 #![cfg_attr(
     not(test),
@@ -14,5 +14,7 @@
 #![warn(missing_docs)]
 
 pub mod config_store;
+pub mod logging;
+pub mod payload;
 pub mod single_instance;
 pub mod tray;

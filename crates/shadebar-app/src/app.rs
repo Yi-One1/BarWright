@@ -166,7 +166,7 @@ impl App {
         if slot.is_some() {
             return;
         }
-        let cfg = crate::recolor::RuntimeCfg::from_config(&self.config());
+        let cfg = crate::recolor::runtime_cfg(&self.config());
         // 总开关关闭时不必注入：等用户打开开关再起（`sync_recolor` 会补上）
         if !cfg.enabled {
             return;
@@ -181,12 +181,43 @@ impl App {
             self.mark_degraded(true, "payload dll unavailable");
             return;
         };
-        match crate::recolor::RecolorService::start(
-            dll,
-            cfg,
-            Arc::clone(&self.diag_live),
-            Arc::clone(&self.hwnd_bits),
-        ) {
+        // 功能本体不认识产品日志、诊断视图与窗口消息，三件事都从这里注入。
+        let hooks = crate::recolor::Hooks {
+            log: note,
+            diag: {
+                let diag = Arc::clone(&self.diag_live);
+                Box::new(move |u: &crate::recolor::DiagUpdate| {
+                    if let Ok(mut d) = diag.lock() {
+                        d.has_data = true;
+                        d.seq = d.seq.wrapping_add(1);
+                        if let Some(v) = u.y_milli {
+                            d.y_milli = v;
+                            d.push_y(v);
+                        }
+                        if let Some(rep) = u.rep {
+                            d.rep_color = rep;
+                            d.contrast_milli =
+                                (wb_core::engine::contrast_ratio(rep, u.decision) * 1000.0) as u32;
+                        }
+                        d.decision_color = u.decision;
+                        d.valid_px = u.valid_px;
+                        d.cost_us = u.cost_us;
+                        d.samples = d.samples.wrapping_add(1);
+                        d.timestamp_ms = u.timestamp_ms;
+                    }
+                })
+            },
+            notify: {
+                let bits = Arc::clone(&self.hwnd_bits);
+                Box::new(move || {
+                    let bits = bits.load(Ordering::Relaxed);
+                    if bits != 0 {
+                        let _ = post_to_main(HWND(bits as *mut c_void), WM_SHADEBAR_DIAG, 0, 0);
+                    }
+                })
+            },
+        };
+        match crate::recolor::RecolorService::start(dll, cfg, hooks) {
             Ok(svc) => *slot = Some(svc),
             Err(e) => {
                 drop(slot);
@@ -200,7 +231,7 @@ impl App {
     ///
     /// 总开关从关到开会按需拉起服务；开启状态下只做热更新，不重建线程。
     pub fn sync_recolor(&self) {
-        let cfg = crate::recolor::RuntimeCfg::from_config(&self.config());
+        let cfg = crate::recolor::runtime_cfg(&self.config());
         let running = self.recolor.lock().map(|g| g.is_some()).unwrap_or(false);
         if !running {
             if cfg.enabled {

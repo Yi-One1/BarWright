@@ -1,0 +1,21 @@
+[package]
+name = "wb-recolor"
+description = "随影的着色功能本体：分区采样、判定、IPC 下发、载荷注入与服务线程（不依赖壳）"
+# 继承 workspace 版本：内部库版本，不是任何产品的对外版本。
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+wb-core = { path = "../wb-core" }
+
+# 与其余 crate 锁同一版本（=0.58.0，升级须单独 PR + 回归体积）。
+# 着色采样需要：Gdi（BitBlt / DIB）与 Foundation（HWND）。
+windows = { version = "=0.58.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+] }

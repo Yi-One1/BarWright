@@ -4,8 +4,18 @@
 //!
 //! 1. **采样**：在任务栏上方取三段（时钟区 / 托盘区 / 图标区）的壁纸亮度；
 //! 2. **策略**：按分区亮度各自二值化（可切换全局统一），产出四个元素的颜色；
-//! 3. **下发**：把颜色写进共享内存，注入载荷（`ShadeBarTap.dll`）读取并上屏；
+//! 3. **下发**：把颜色写进共享内存，注入载荷读取并上屏；
 //! 4. **兜底**：explorer 重启后自动重新注入；退出时下发还原指令。
+//!
+//! # 边界（`docs/00-repo-layout.md`）
+//!
+//! 本 crate 是**功能本体**：只依赖 `wb-core` + 第三方，**不依赖壳**，也不认识
+//! 产品设置表与界面。三样本 crate 不该知道的事由装配层（产品 exe）注入：
+//!
+//! * 日志出口 [`LogFn`]；
+//! * 每拍诊断快照的落点 [`Hooks::diag`]；
+//! * 1 Hz 唤醒 UI 的动作 [`Hooks::notify`]；
+//! * 内嵌载荷的释放路径（装配层用壳的 `payload` 释放后把路径传进 [`RecolorService::start`]）。
 //!
 //! # 为什么用自声明 FFI
 //!
@@ -17,6 +27,13 @@
 //! 独立线程，500 ms 一拍；不碰 UI 线程、不持有窗口句柄。退出由
 //! [`RecolorService::stop`] 置位标志，线程自行下发还原并 join。
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+#![deny(unsafe_op_in_unsafe_fn)]
+#![warn(missing_docs)]
+
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,10 +42,15 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use wb_core::color::Rgba;
-
-use crate::config::{argb_to_rgba, Config, SettingKey};
-use crate::engine::screen::GdiScreenSource;
 use wb_core::engine::ScreenBuffer;
+
+pub mod screen;
+
+use crate::screen::GdiScreenSource;
+
+/// 日志出口。装配层传入自己的日志实现（通常是壳的 `logging::note`），
+/// 功能本体因此不含产品名、不拼日志路径。
+pub type LogFn = fn(&str);
 
 // ---------------------------------------------------------------------------
 // 原始 FFI
@@ -102,69 +124,34 @@ const _STATUS_READY: i32 = 1;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShadeBarIpc {
+    /// 魔数，用于识别本产品创建的映射。
     pub magic: u32,
+    /// 协议版本。
     pub version: u32,
+    /// 下发序号，每次写入 +1。
     pub seq: i32,
+    /// 是否启用着色（1 = 启用）。
     pub enabled: i32,
+    /// 宿主退出信号（1 = 要求载荷还原并退出）。
     pub shutdown: i32,
+    /// 宿主心跳，载荷据此判断宿主是否存活。
     pub heartbeat: i32,
+    /// 载荷回报状态。
     pub status: i32,
+    /// 载荷已应用的序号。
     pub tap_seq: i32,
+    /// 时间文字颜色（`0xAARRGGBB`）。
     pub time_color: u32,
+    /// 日期文字颜色（`0xAARRGGBB`）。
     pub date_color: u32,
+    /// 托盘字形图标颜色（`0xAARRGGBB`）。
     pub tray_glyph_color: u32,
+    /// 正常态指示条颜色（`0xAARRGGBB`）。
     pub indicator_normal_color: u32,
+    /// 选中态指示条颜色（`0xAARRGGBB`）。
     pub indicator_selected_color: u32,
+    /// 保留槽位，契约见结构体文档。
     pub reserved: [u32; 7],
-}
-
-// ---------------------------------------------------------------------------
-// 载荷 DLL 释放
-// ---------------------------------------------------------------------------
-
-/// 内嵌的载荷 DLL。构建前必须先产出 `payload/build/ShadeBarTap.dll`。
-static PAYLOAD_DLL: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../payload/build/ShadeBarTap.dll"
-));
-
-/// 把内嵌载荷释放到 `%LOCALAPPDATA%\ShadeBar\ShadeBarTap.dll` 并返回路径。
-///
-/// 每次启动都覆盖写：避免旧版本 DLL 残留导致协议不匹配。
-/// 同一时间只允许一个实例（单实例守卫已保证），因此不存在覆盖正在使用的文件。
-#[must_use]
-pub fn ensure_payload_dll() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")?;
-    let dir = std::path::PathBuf::from(base).join("ShadeBar");
-    if std::fs::create_dir_all(&dir).is_err() {
-        return None;
-    }
-    // 文件名带版本：explorer 已加载同名模块时 LoadLibrary 不会再跑 DllMain，
-    // 版本化文件名可保证升级后一定加载到新代码（v1.1 实测踩坑）。
-    // 文件名带版本 + 内容指纹：explorer 已加载同名模块时 LoadLibrary 不会再跑
-    // DllMain，指纹可保证**内容变了就一定加载新代码**（v1.1 实测踩坑）。
-    let name = format!(
-        "ShadeBarTap_v{}_{}.dll",
-        env!("CARGO_PKG_VERSION"),
-        env!("SB_PAYLOAD_TAG")
-    );
-    let path = dir.join(name);
-    // 文件名已含内容指纹，因此"同名"即"同内容"，复用是安全的；
-    // 早期版本还有"大小相同则复用"的判断，那会在内容变化但尺寸巧合时复用旧 DLL
-    // （v1.1 实测踩坑），指纹文件名从根本上消除了这个隐患。
-    //
-    // 先写：正常情况下去覆盖旧文件，保证磁盘上的就是当前版本。
-    if std::fs::write(&path, PAYLOAD_DLL).is_ok() {
-        return Some(path);
-    }
-    // 写失败的最常见原因是**该文件已被 explorer 映射**（按需加载锁）。
-    // 此时不能当作失败——同名即同内容，直接复用即可。
-    // 早期版本在这里直接返回 None，导致"第二次启动随影后彻底不工作"，
-    // 且没有任何日志（v1.1 实测踩坑，排查耗时最久的一个）。
-    match std::fs::metadata(&path) {
-        Ok(m) if m.len() == PAYLOAD_DLL.len() as u64 => Some(path),
-        _ => None,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -274,32 +261,6 @@ impl Default for PolicyCfg {
     }
 }
 
-impl PolicyCfg {
-    /// 由用户配置派生策略（S-10/S-12/S-13/S-14/S-15/S-18）。
-    ///
-    /// 判定始终是自动的；S-13/S-14/S-15 只影响"暗背景用哪种浅色 / 亮背景用哪种深色"，
-    /// 不构成手动指定颜色的路径。
-    #[must_use]
-    pub fn from_config(c: &Config) -> Self {
-        let mut p = Self::default();
-        p.threshold = c.get(SettingKey::S12) as f32 / 1000.0;
-        p.ewma_alpha = (c.get(SettingKey::S18) as f32 / 1000.0).clamp(0.05, 1.0);
-        p.normal_alpha = alpha_pct_to_u8(c.get(SettingKey::S60));
-        if c.get(SettingKey::S13) != 0 {
-            p.on_dark = argb_to_rgba(c.get(SettingKey::S14));
-            p.on_light = argb_to_rgba(c.get(SettingKey::S15));
-        }
-        // S-10：强制端色。用"直接返回端色"实现，而不是把阈值推到 0/1 ——
-        // 阈值加减迟滞带后仍会落进区间，实测强制不彻底（v1.1 修）。
-        p.force = match c.get(SettingKey::S10) {
-            1 => 1,
-            2 => 2,
-            _ => 0,
-        };
-        p
-    }
-}
-
 /// 分区配色（S-52 ~ S-59）：4 项内容 × 2 背景态。
 ///
 /// "偏暗"= 背景偏暗时使用（浅色），"偏亮"= 背景偏亮时使用（深色）。
@@ -337,23 +298,6 @@ impl Default for ItemColors {
             tray_on_light: dark,
             clock_on_dark: light,
             clock_on_light: dark,
-        }
-    }
-}
-
-impl ItemColors {
-    /// 由用户配置派生（S-52 ~ S-59）。
-    #[must_use]
-    pub fn from_config(c: &Config) -> Self {
-        Self {
-            normal_on_dark: argb_to_rgba(c.get(SettingKey::S52)),
-            normal_on_light: argb_to_rgba(c.get(SettingKey::S53)),
-            selected_on_dark: argb_to_rgba(c.get(SettingKey::S54)),
-            selected_on_light: argb_to_rgba(c.get(SettingKey::S55)),
-            tray_on_dark: argb_to_rgba(c.get(SettingKey::S56)),
-            tray_on_light: argb_to_rgba(c.get(SettingKey::S57)),
-            clock_on_dark: argb_to_rgba(c.get(SettingKey::S58)),
-            clock_on_light: argb_to_rgba(c.get(SettingKey::S59)),
         }
     }
 }
@@ -420,6 +364,7 @@ impl RegionJudge {
 pub struct Ipc {
     map: raw::Handle,
     view: *mut ShadeBarIpc,
+    log: LogFn,
 }
 
 // SAFETY: 视图指针指向进程内映射内存，仅本结构访问；跨线程使用由调用方保证不并发写。
@@ -430,7 +375,7 @@ impl Ipc {
     ///
     /// # Errors
     /// 映射失败时返回错误描述。
-    pub fn create() -> Result<Self, String> {
+    pub fn create(log: LogFn) -> Result<Self, String> {
         let name: Vec<u16> = IPC_NAME.encode_utf16().chain(std::iter::once(0)).collect();
         let size = std::mem::size_of::<ShadeBarIpc>();
         // SAFETY: 参数均为本进程合法值；文件句柄用 INVALID_HANDLE_VALUE 表示匿名页文件。
@@ -454,7 +399,7 @@ impl Ipc {
             unsafe { raw::CloseHandle(map) };
             return Err(format!("MapViewOfFile failed: {}", std::io::Error::last_os_error()));
         }
-        let this = Self { map, view: view.cast::<ShadeBarIpc>() };
+        let this = Self { map, view: view.cast::<ShadeBarIpc>(), log };
         // SAFETY: 视图已按 ShadeBarIpc 大小映射；首次创建时清零初始化。
         unsafe {
             let p = this.view;
@@ -465,7 +410,7 @@ impl Ipc {
             } else {
                 // 复用上一次会话的内存：必须清掉 shutdown，否则载荷会在启动瞬间
                 // 又执行一次"宿主已退出"的还原流程（v1.1 实测：先还原再立刻被覆盖）
-                crate::config::note(&format!(
+                (this.log)(&format!(
                     "ipc create: reuse, clear shutdown (was={} enabled={} hb={})",
                     (*p).shutdown, (*p).enabled, (*p).heartbeat
                 ));
@@ -521,7 +466,7 @@ impl Ipc {
         // SAFETY: 同上。
         unsafe {
             let p = self.view;
-            crate::config::note(&format!(
+            (self.log)(&format!(
                 "ipc shutdown: write shutdown=1 (thread={:?} seq={} hb={} enabled={})",
                 std::thread::current().name().unwrap_or("unnamed"),
                 (*p).seq, (*p).heartbeat, (*p).enabled
@@ -595,13 +540,18 @@ fn probe_trigger_path() -> Option<std::path::PathBuf> {
     #[cfg(not(test))]
     {
         let base = std::env::var_os("LOCALAPPDATA")?;
-        Some(std::path::PathBuf::from(base).join("ShadeBar").join(PROBE_TRIGGER_FILE))
+        // 目录名取自当前产品身份，与配置/日志落在同一个数据目录。
+        Some(
+            std::path::PathBuf::from(base)
+                .join(wb_core::identity::current().data_dir)
+                .join(PROBE_TRIGGER_FILE),
+        )
     }
 }
 
 /// 检测并取走探针哨兵。只有成功删除才返回 `true`，保证一次创建恰好触发一次，
 /// 删除失败（权限/占用）时不触发，避免每拍重复探测把日志刷爆。
-fn take_probe_trigger() -> bool {
+fn take_probe_trigger(log: LogFn) -> bool {
     let Some(path) = probe_trigger_path() else { return false };
     if !path.is_file() {
         return false;
@@ -609,7 +559,7 @@ fn take_probe_trigger() -> bool {
     match std::fs::remove_file(&path) {
         Ok(()) => true,
         Err(e) => {
-            crate::config::note(&format!("probe trigger: cannot remove sentinel: {e}"));
+            log(&format!("probe trigger: cannot remove sentinel: {e}"));
             false
         }
     }
@@ -781,16 +731,6 @@ impl Default for RegionCfg {
 }
 
 impl RegionCfg {
-    /// 由用户配置派生。
-    #[must_use]
-    pub fn from_config(c: &Config) -> Self {
-        Self {
-            icons_start_pct: c.get(SettingKey::S20) as u8,
-            icons_width_pct: c.get(SettingKey::S21) as u8,
-            top_offset_px: c.get(SettingKey::S22) as u8,
-        }
-    }
-
     /// 图标区水平范围（百分比）。
     #[must_use]
     fn icons_span(self) -> (f32, f32) {
@@ -982,40 +922,37 @@ impl Default for RuntimeCfg {
     }
 }
 
-impl RuntimeCfg {
-    /// 由用户配置派生。这是"设置 → 配色服务"的唯一换算点。
-    #[must_use]
-    pub fn from_config(c: &Config) -> Self {
-        // 掩码 = 元素开关（S-30~S-33）与分区开关（S-48~S-50）的"与"。
-        // 任一关掉，该区元素就不下发颜色，载荷会把它们写回系统原色。
-        let clock_on = c.get(SettingKey::S48) != 0;
-        let tray_on = c.get(SettingKey::S49) != 0;
-        let icons_on = c.get(SettingKey::S50) != 0;
-        let mut mask = 0u32;
-        if clock_on && c.get(SettingKey::S30) != 0 {
-            mask |= elem_mask::TIME;
-        }
-        if clock_on && c.get(SettingKey::S31) != 0 {
-            mask |= elem_mask::DATE;
-        }
-        if tray_on && c.get(SettingKey::S32) != 0 {
-            mask |= elem_mask::TRAY;
-        }
-        if icons_on && c.get(SettingKey::S33) != 0 {
-            mask |= elem_mask::INDICATOR;
-        }
-        Self {
-            enabled: c.get(SettingKey::S01) != 0,
-            follow: c.get(SettingKey::S11) != 0,
-            interval_ms: (c.get(SettingKey::S16) as u32).clamp(200, 5000),
-            // S-47：0 = 分区独立（默认），1 = 全任务栏统一。
-            mode: if c.get(SettingKey::S47) == 0 { JudgeMode::PerRegion } else { JudgeMode::Global },
-            policy: PolicyCfg::from_config(c),
-            items: ItemColors::from_config(c),
-            region: RegionCfg::from_config(c),
-            mask,
-        }
-    }
+// ---------------------------------------------------------------------------
+// 宿主回调
+// ---------------------------------------------------------------------------
+
+/// 一拍的诊断快照（着色线程产出，装配层决定写进哪个视图）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DiagUpdate {
+    /// 图标区亮度（`y * 1000`）；本拍没采到新亮度时为 `None`。
+    pub y_milli: Option<u32>,
+    /// 图标区代表色；本拍没采到时为 `None`。
+    pub rep: Option<Rgba>,
+    /// 本拍判定色（正常态指示条颜色）。
+    pub decision: Rgba,
+    /// 图标区有效像素数。
+    pub valid_px: u32,
+    /// 本拍采样耗时（微秒）。
+    pub cost_us: u64,
+    /// 本拍的单调毫秒（`ticks * interval_ms`）。
+    pub timestamp_ms: u64,
+}
+
+/// 装配层注入的回调：日志、诊断快照、1 Hz 唤醒。
+///
+/// 本 crate 不依赖壳，也不知道产品名与界面，因此这三件事都从这里出去。
+pub struct Hooks {
+    /// 写一行日志（装配层通常接壳的 `logging::note`）。
+    pub log: LogFn,
+    /// 回传一拍的诊断快照。
+    pub diag: Box<dyn Fn(&DiagUpdate) + Send>,
+    /// 采样线程每秒唤醒一次 UI（是否真的投递消息由装配层决定）。
+    pub notify: Box<dyn Fn() + Send>,
 }
 
 /// 配色服务：owns IPC + 采样线程 + 注入生命周期。
@@ -1035,17 +972,15 @@ impl RecolorService {
     pub fn start(
         dll_path: std::path::PathBuf,
         cfg: RuntimeCfg,
-        diag: Arc<Mutex<crate::ui::pages::diagnostics::DiagView>>,
-        hwnd_bits: Arc<std::sync::atomic::AtomicIsize>,
+        hooks: Hooks,
     ) -> Result<Self, String> {
-        let mut ipc = Ipc::create()?;
+        let mut ipc = Ipc::create(hooks.log)?;
         // 初始下发"未启用"，等第一拍判定后再 apply
         ipc.restore();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = Arc::clone(&stop);
         let shared = Arc::new(Mutex::new(cfg));
         let cfg_thread = Arc::clone(&shared);
-        let diag_thread = Arc::clone(&diag);
 
         let handle = std::thread::Builder::new()
             .name("shadebar-recolor".to_string())
@@ -1055,8 +990,7 @@ impl RecolorService {
                     &dll_path,
                     &cfg_thread,
                     &stop_thread,
-                    &diag_thread,
-                    &hwnd_bits,
+                    &hooks,
                 );
             })
             .map_err(|e| format!("spawn recolor thread failed: {e}"))?;
@@ -1089,7 +1023,7 @@ impl Drop for RecolorService {
 
 /// 由三个判定器选出四项颜色：时间/日期用时钟区判定，托盘用托盘区，
 /// 正常态 / 选中态指示条用图标区。判定器来自分区还是统一，由调用方决定。
-fn four_colors(
+pub fn four_colors(
     cfg: &RuntimeCfg,
     j_clock: &RegionJudge,
     j_tray: &RegionJudge,
@@ -1108,9 +1042,9 @@ fn run_loop(
     dll_path: &std::path::Path,
     shared: &Mutex<RuntimeCfg>,
     stop: &AtomicBool,
-    diag: &Mutex<crate::ui::pages::diagnostics::DiagView>,
-    hwnd_bits: &std::sync::atomic::AtomicIsize,
+    hooks: &Hooks,
 ) {
+    let log = hooks.log;
     let mut j_clock = RegionJudge::default();
     let mut j_tray = RegionJudge::default();
     let mut j_icons = RegionJudge::default();
@@ -1150,7 +1084,7 @@ fn run_loop(
                 injected_pid = cur;
                 last_plan = ColorPlan::NONE;
                 last_inject_err = None;
-                crate::config::note(&format!("payload alive: explorer pid={cur}, skip inject"));
+                log(&format!("payload alive: explorer pid={cur}, skip inject"));
             } else {
                 // 注入失败以前是**静默**的（只把 injected_pid 归零），现场表现就是
                 // "改色整片失效、日志里什么都没有"。这里至少留一行，便于定位是
@@ -1160,13 +1094,13 @@ fn run_loop(
                         injected_pid = pid;
                         last_plan = ColorPlan::NONE;
                         if last_inject_err.take().is_some() || pid != 0 {
-                            crate::config::note(&format!("inject ok: explorer pid={pid}"));
+                            log(&format!("inject ok: explorer pid={pid}"));
                         }
                     }
                     Err(e) => {
                         injected_pid = 0;
                         if last_inject_err.as_deref() != Some(e.as_str()) {
-                            crate::config::note(&format!("inject failed: {e}"));
+                            log(&format!("inject failed: {e}"));
                             last_inject_err = Some(e);
                         }
                     }
@@ -1177,9 +1111,9 @@ fn run_loop(
         // 1.5) HitTest 只读探针（冷开机取证）：用户创建
         //      %LOCALAPPDATA%\ShadeBar\probe.trigger 即触发一次，取走哨兵后下发。
         //      要求总开关开启且载荷已确认存活，否则不消费哨兵（留给下次机会）。
-        if cfg.enabled && injected_pid != 0 && take_probe_trigger() {
+        if cfg.enabled && injected_pid != 0 && take_probe_trigger(log) {
             ipc.request_probe();
-            crate::config::note("hittest probe: sentinel detected, request_probe sent");
+            log("hittest probe: sentinel detected, request_probe sent");
         }
 
         // 2) 采样 + 判定（S-11 关闭时不再采样，沿用上次判定色）
@@ -1227,39 +1161,21 @@ fn run_loop(
             mask: cfg.mask,
         };
 
-        // 3.5) 回传诊断数据（只写纯数据；UI 线程自己决定何时重绘）
+        // 3.5) 回传诊断数据（只产出纯数据；装配层决定写进哪个视图）
         if cfg.follow {
-            if let Ok(mut d) = diag.lock() {
-                d.has_data = true;
-                d.seq = d.seq.wrapping_add(1);
-                if let Some(v) = luma.icons {
-                    let ym = (v * 1000.0) as u32;
-                    d.y_milli = ym;
-                    d.push_y(ym);
-                }
-                if let Some(rep) = luma.icons_rep {
-                    d.rep_color = rep;
-                    d.contrast_milli = (wb_core::engine::contrast_ratio(rep, c_normal) * 1000.0) as u32;
-                }
-                d.decision_color = c_normal;
-                d.valid_px = luma.icons_px;
-                d.cost_us = cost_us;
-                d.samples = d.samples.wrapping_add(1);
-                d.timestamp_ms = ticks as u64 * u64::from(cfg.interval_ms);
-            }
+            (hooks.diag)(&DiagUpdate {
+                y_milli: luma.icons.map(|v| (v * 1000.0) as u32),
+                rep: luma.icons_rep,
+                decision: c_normal,
+                valid_px: luma.icons_px,
+                cost_us,
+                timestamp_ms: ticks as u64 * u64::from(cfg.interval_ms),
+            });
             // 1 Hz 唤醒 UI：视图与托盘色点都靠这条消息刷新。
             // v1.1 之前由引擎线程发；采样搬到这里后没人发了，面板与色点会一直不更新。
             if last_diag_post.elapsed() >= Duration::from_millis(1000) {
                 last_diag_post = std::time::Instant::now();
-                let bits = hwnd_bits.load(Ordering::Relaxed);
-                if bits != 0 {
-                    crate::ipc_server::post_to_main(
-                        windows::Win32::Foundation::HWND(bits as *mut core::ffi::c_void),
-                        crate::ipc_server::WM_SHADEBAR_DIAG,
-                        0,
-                        0,
-                    );
-                }
+                (hooks.notify)();
             }
         }
 
@@ -1313,29 +1229,10 @@ mod tests {
         assert!(!occupied.contains(&PROBE_TRIGGER_INDEX));
         // 单测下哨兵路径必须为空：不得读用户的 LOCALAPPDATA。
         assert!(probe_trigger_path().is_none());
-        assert!(!take_probe_trigger());
+        assert!(!take_probe_trigger(test_log));
     }
 
-    #[test]
-    fn s47_selects_judge_mode() {
-        let mut c = Config::default();
-        assert_eq!(RuntimeCfg::from_config(&c).mode, JudgeMode::PerRegion, "默认必须是分区独立");
-        assert!(c.set(SettingKey::S47, 1));
-        assert_eq!(RuntimeCfg::from_config(&c).mode, JudgeMode::Global);
-        assert!(c.set(SettingKey::S47, 0));
-        assert_eq!(RuntimeCfg::from_config(&c).mode, JudgeMode::PerRegion);
-    }
-
-    #[test]
-    fn legacy_config_without_s47_loads_with_defaults() {
-        // 旧版本写出的 35 项数组：不能判损坏（否则升级即清空用户设置），
-        // 且 S-47 必须取默认值 0（分区独立）。
-        let old = format!("{{\"version\":1,\"values\":[{}]}}", vec!["0"; 35].join(","));
-        let parsed = Config::from_json(&old).expect("旧配置必须可读");
-        assert_eq!(parsed.get(SettingKey::S47), 0);
-        // 过短的数组仍按损坏处理（NFR-16）。
-        assert!(Config::from_json("{\"values\":[1,2,3]}").is_none());
-    }
+    fn test_log(_line: &str) {}
 
     /// 问题 1：分项色按"本分区判定端"选，S-10 强制端色优先。
     #[test]
@@ -1354,79 +1251,6 @@ mod tests {
         let mut forced_dark = PolicyCfg::default();
         forced_dark.force = 2;
         assert_eq!(j.item_color(dark, light, &forced_dark), light, "强制暗端 = 背景偏亮");
-    }
-
-    /// 问题 1：S-52~S-59 的读取与 S-60 的百分比换算。
-    #[test]
-    fn item_colors_and_opacity_come_from_config() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S52, 0xFFFF_0000));
-        assert!(c.set(SettingKey::S59, 0xFF00_FF00));
-        assert!(c.set(SettingKey::S60, 50));
-        let items = ItemColors::from_config(&c);
-        assert_eq!(items.normal_on_dark, Rgba::opaque(0xFF, 0x00, 0x00));
-        assert_eq!(items.clock_on_light, Rgba::opaque(0x00, 0xFF, 0x00));
-        assert_eq!(alpha_pct_to_u8(45), 0x72, "默认 45% 必须等于旧常量 0x72");
-        assert_eq!(alpha_pct_to_u8(0), 0);
-        assert_eq!(alpha_pct_to_u8(100), 255);
-        assert_eq!(RuntimeCfg::from_config(&c).policy.normal_alpha, 127);
-    }
-
-    /// 问题 2：统一判定下仍按 4 项各自配色，S-14/S-15 不再决定颜色。
-    #[test]
-    fn global_mode_still_uses_per_item_colors() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S47, 1));
-        assert!(c.set(SettingKey::S14, 0xFF12_3456));
-        assert!(c.set(SettingKey::S15, 0xFF65_4321));
-        for (key, argb) in [
-            (SettingKey::S52, 0xFF11_0000u32),
-            (SettingKey::S53, 0xFF22_0000),
-            (SettingKey::S54, 0xFF33_0000),
-            (SettingKey::S55, 0xFF44_0000),
-            (SettingKey::S56, 0xFF55_0000),
-            (SettingKey::S57, 0xFF66_0000),
-            (SettingKey::S58, 0xFF77_0000),
-            (SettingKey::S59, 0xFF88_0000),
-        ] {
-            assert!(c.set(key, i64::from(argb)));
-        }
-        let cfg = RuntimeCfg::from_config(&c);
-        assert_eq!(cfg.mode, JudgeMode::Global);
-
-        // 统一判定为暗背景 → 四项都取"偏暗"列
-        let j = RegionJudge { is_light: false, luma: 0.0 };
-        let (clock, tray, normal, selected) = four_colors(&cfg, &j, &j, &j);
-        assert_eq!(clock, Rgba::opaque(0x77, 0, 0), "时钟用 S-58");
-        assert_eq!(tray, Rgba::opaque(0x55, 0, 0), "托盘用 S-56");
-        assert_eq!(normal, Rgba::opaque(0x11, 0, 0), "正常态指示条用 S-52");
-        assert_eq!(selected, Rgba::opaque(0x33, 0, 0), "选中态指示条用 S-54");
-
-        // 统一判定为亮背景 → 四项切到"偏亮"列
-        let j = RegionJudge { is_light: true, luma: 1.0 };
-        let (clock, tray, normal, selected) = four_colors(&cfg, &j, &j, &j);
-        assert_eq!(clock, Rgba::opaque(0x88, 0, 0), "时钟用 S-59");
-        assert_eq!(tray, Rgba::opaque(0x66, 0, 0), "托盘用 S-57");
-        assert_eq!(normal, Rgba::opaque(0x22, 0, 0), "正常态指示条用 S-53");
-        assert_eq!(selected, Rgba::opaque(0x44, 0, 0), "选中态指示条用 S-55");
-    }
-
-    /// 问题 2：分区独立时每项按**自己分区**的判定端取色。
-    #[test]
-    fn per_region_colors_follow_each_region_side() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S58, 0xFF77_0000));
-        assert!(c.set(SettingKey::S59, 0xFF88_0000));
-        assert!(c.set(SettingKey::S56, 0xFF55_0000));
-        assert!(c.set(SettingKey::S57, 0xFF66_0000));
-        let cfg = RuntimeCfg::from_config(&c);
-        assert_eq!(cfg.mode, JudgeMode::PerRegion);
-
-        let light = RegionJudge { is_light: true, luma: 1.0 };
-        let dark = RegionJudge { is_light: false, luma: 0.0 };
-        let (clock, tray, _, _) = four_colors(&cfg, &dark, &light, &dark);
-        assert_eq!(clock, Rgba::opaque(0x77, 0, 0), "时钟区暗背景用 S-58");
-        assert_eq!(tray, Rgba::opaque(0x66, 0, 0), "托盘区亮背景用 S-57");
     }
 
     #[test]
@@ -1460,50 +1284,6 @@ mod tests {
     }
 
     #[test]
-    fn region_switches_gate_element_mask() {
-        // 默认：三个分区都开，掩码全开
-        let c = Config::default();
-        assert_eq!(RuntimeCfg::from_config(&c).mask, elem_mask::ALL);
-
-        // 关时钟区：时间与日期都不下发，托盘与指示条不受影响
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S48, 0));
-        let m = RuntimeCfg::from_config(&c).mask;
-        assert_eq!(m & elem_mask::TIME, 0, "时钟区关掉后时间不得再下发");
-        assert_eq!(m & elem_mask::DATE, 0, "日期与时间同区，必须一起关");
-        assert_eq!(m & elem_mask::TRAY, elem_mask::TRAY);
-        assert_eq!(m & elem_mask::INDICATOR, elem_mask::INDICATOR);
-
-        // 关托盘区：只影响托盘字形图标
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S49, 0));
-        let m = RuntimeCfg::from_config(&c).mask;
-        assert_eq!(m & elem_mask::TRAY, 0);
-        assert_eq!(m & elem_mask::TIME, elem_mask::TIME);
-
-        // 关图标区：只影响运行指示条
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S50, 0));
-        let m = RuntimeCfg::from_config(&c).mask;
-        assert_eq!(m & elem_mask::INDICATOR, 0);
-        assert_eq!(m & elem_mask::TRAY, elem_mask::TRAY);
-    }
-
-    #[test]
-    fn element_switch_and_region_switch_are_both_required() {
-        // 分区开、元素关 → 不下发；分区关、元素开 → 也不下发。
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S33, 0));
-        assert_eq!(RuntimeCfg::from_config(&c).mask & elem_mask::INDICATOR, 0);
-
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S50, 0));
-        // S-33 默认就是开，这里只是把它写明，避免测试依赖默认值
-        assert_eq!(c.get(SettingKey::S33), 1);
-        assert_eq!(RuntimeCfg::from_config(&c).mask & elem_mask::INDICATOR, 0);
-    }
-
-    #[test]
     fn icons_span_never_reaches_tray_region() {
         // 默认 0/100：上限必须停在托盘区起点，否则左深右浅的壁纸会把左侧判定带偏
         let (a, b) = RegionCfg { icons_start_pct: 0, icons_width_pct: 100, top_offset_px: 0 }
@@ -1521,16 +1301,5 @@ mod tests {
             .icons_span();
         assert!((a - 0.10).abs() < 1e-6);
         assert!((b - 0.40).abs() < 1e-6);
-    }
-
-    #[test]
-    fn legacy_config_without_region_switches_defaults_to_on() {
-        // 36 项（S01~S47）的旧文件：三个分区开关必须补 1（开），
-        // 否则升级后用户会以为"颜色突然不跟着背景走了"。
-        let old = format!("{{\"version\":1,\"values\":[{}]}}", vec!["0"; 36].join(","));
-        let parsed = Config::from_json(&old).expect("旧配置必须可读");
-        assert_eq!(parsed.get(SettingKey::S48), 1);
-        assert_eq!(parsed.get(SettingKey::S49), 1);
-        assert_eq!(parsed.get(SettingKey::S50), 1);
     }
 }

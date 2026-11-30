@@ -2,7 +2,8 @@
 #
 # 本仓库同时容纳两个产品（目录与依赖规则见 docs/00-repo-layout.md）：
 #   crates/wb-core         共享库（无 UI、无窗口、可单测）：采样/判定/身份/功能契约
-#   crates/wb-shell        共享壳（产品无关）：配置落盘；托盘/日志/注入宿主后续搬入
+#   crates/wb-shell        共享壳（产品无关）：配置落盘、托盘、日志、载荷释放
+#   crates/wb-recolor      随影的着色功能本体（只依赖 wb-core）
 #   crates/wb-glom         「不合并与隐藏标签」功能模块（栏匠，阶段二实现）
 #   crates/shadebar-app    随影 ShadeBar 主 exe（bin）
 #   crates/barwright-app   栏匠 BarWright 主 exe（bin）
@@ -16,6 +17,7 @@ resolver = "2"
 members = [
     "crates/wb-core",
     "crates/wb-shell",
+    "crates/wb-recolor",
     "crates/wb-glom",
     "crates/shadebar-app",
     "crates/barwright-app",

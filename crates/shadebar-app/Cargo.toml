@@ -38,6 +38,7 @@ no-en = []
 [dependencies]
 wb-core = { path = "../wb-core" }
 wb-shell = { path = "../wb-shell" }
+wb-recolor = { path = "../wb-recolor" }
 
 # 版本锁定 =0.58.0（升级须单独 PR + 回归体积，§9.1）。
 # 本组 feature 是 T03.1 渲染骨架的最小集合：

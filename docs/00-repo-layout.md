@@ -14,9 +14,9 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 │  ├─ wb-core/                 # 现状 纯逻辑核心：color/engine/win/error + identity + feature 契约；将来只加"两产品都要"的东西，不加 UI 与窗口
 │  ├─ wb-glom/                 # 现状 栏匠功能：只落地契约，availability 恒为 Unsupported；阶段二装"不合并 + 隐藏标签"
 │  ├─ barwright-app/           # 现状 栏匠 exe 0.1.0：只有 CLI 骨架（--version / --status），无托盘；阶段二加托盘与设置窗口
-│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 recolor/ ui/ tray/ config.rs；阶段二只剩 main.rs（装配点）
-│  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制已落地；日志/注入宿主阶段二陆续搬入；设置窗口等重设计，不搬旧页面
-│  └─ wb-recolor/              # 阶段二 尚未存在 从 shadebar-app 的 recolor/ 提出，随影专用
+│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 ui/ tray/ config.rs engine/；着色只剩装配适配层 recolor.rs（载荷内嵌 + 设置换算）；阶段二只剩 main.rs（装配点）
+│  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制、日志追加写、内嵌载荷释放已落地；设置窗口等重设计，不搬旧页面
+│  └─ wb-recolor/              # 现状 随影专用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
 ├─ payload/                    注入 DLL（ShadeBarTap）源码 # 阶段二 拆 payload/<product>/
 ├─ resources/                  图标、manifest、中英 TSV 文案 # 阶段二 按产品分目录
 ├─ docs/                       需求、架构、发布说明；本文件是布局领域的唯一定义
@@ -64,7 +64,7 @@ pub trait Feature {
 
 **2. 壳不认识任何功能。** 壳只做所有产品都要的事。若壳依赖 `wb-recolor`：加第 N 个功能要改壳，于是每次改壳都要回归两个产品的托盘与设置页；栏匠用 glom 时壳被迫拖上 recolor，栏匠的托盘菜单里会冒出"着色"；删功能删不干净，壳的 i18n 表里永远留着死文案。可查：阶段二 `cargo tree -p wb-shell` 只有 `wb-core` 加第三方。
 
-**3. 功能之间互不依赖。** 若 `wb-glom` 依赖 `wb-recolor`：栏匠想用 glom 就必须拖上 recolor，而"不合并 + 隐藏标签"根本不需要着色；两个功能从此版本同进同退，"随影单独发版"这条前提当场失效；一个功能的编译错误会同时卡死两个产品的构建。可查：`cargo tree -p wb-glom` 只有 `wb-core` 加第三方。
+**3. 功能之间互不依赖。** 若 `wb-glom` 依赖 `wb-recolor`：栏匠想用 glom 就必须拖上 recolor，而"不合并 + 隐藏标签"根本不需要着色；两个功能从此版本同进同退，"随影单独发版"这条前提当场失效；一个功能的编译错误会同时卡死两个产品的构建。可查：`cargo tree -p wb-glom` 只有 `wb-core` 加第三方。同理 `cargo tree -p wb-recolor` 也只有 `wb-core` 加第三方——着色需要的日志、诊断回传与 UI 唤醒由装配层以回调注入，功能 crate 不反向依赖壳。
 
 **4. `*-app` 是唯一装配点。** `main.rs` 用一份清单列出"这个产品带哪些功能"，其它任何文件不许出现功能名、不许 `if product == …`。若功能名散落进壳或工具函数：换产品要满仓库搜 `recolor`；某产品不想带某功能时无法靠删一行依赖实现，只能加编译分支；`cargo tree` 再也答不出"这个 exe 到底带了什么"。可查：`cargo tree -p shadebar-app` 不含 `wb-glom`；`cargo tree -p barwright-app` 不含 `shadebar-app`。
 
@@ -127,7 +127,7 @@ grep -rnP "$PAT2" $ZONE --include="*.rs" | grep -v "ShadeBarTap\.dll"   # 功能
 | `config.rs` | 1064 | → wb-shell（+各功能设置段） | 见 4.1—4.3，它是整个阶段二的次序瓶颈 |
 | `engine/` | 4260 | → wb-recolor | 采样、判定、UIA、截图取证都是着色专用；其中窗口查找、DPI、进程信息这类纯 Win32 小工具下沉 `wb-core::win` |
 | `ipc_server.rs` | 135 | 拆：单实例与激活 → wb-shell；判定下发 → wb-recolor | 单实例互斥体与激活管道属于产品身份（每产品一套）；判定管道是着色内部协议。不拆就会出现"栏匠的进程被随影的激活消息唤到" |
-| `recolor/` | 1536 | → wb-recolor | 功能本体，整体搬家；最省事，也应当最先做 |
+| `recolor/` | 1536 | → wb-recolor（**已落地**） | 功能本体，整体搬家；最省事，也应当最先做。落地时同迁 `engine/screen.rs`（`GdiScreenSource`），`shadebar-app` 侧保留同名 re-export，其余调用点零改动 |
 | `render.rs` | 680 | → wb-shell | 设置窗口的 D2D 渲染上下文；任务栏上的画由注入 DLL 负责，与本文件无关 |
 | `tray.rs` | 726 | → wb-shell | 托盘是壳；菜单里的功能项必须由 `Feature` 提供，不许在托盘里硬编码设置项编号 |
 | `ui/` | 3944 | → wb-shell（页面内容按功能分段） | 控件、布局、主题、i18n 是壳；设置页的着色分组由 wb-recolor 提供设置段与预览，壳只负责渲染 |

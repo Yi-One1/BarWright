@@ -33,6 +33,7 @@ name = "shadebar-app"
 version = "1.5.6"
 dependencies = [
  "wb-core",
+ "wb-recolor",
  "wb-shell",
  "windows",
 ]
@@ -66,6 +67,14 @@ name = "wb-glom"
 version = "1.5.5"
 dependencies = [
  "wb-core",
+]
+
+[[package]]
+name = "wb-recolor"
+version = "1.5.5"
+dependencies = [
+ "wb-core",
+ "windows",
 ]
 
 [[package]]
