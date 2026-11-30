@@ -913,10 +913,15 @@ mod tests {
     use crate::config::Lang;
 
     /// 组 5 回归：导出成功提示必须带落盘路径，否则用户不知道文件在哪。
+    ///
+    /// 诊断包落在 `%LOCALAPPDATA%\<数据目录名>\diagnostics\`（数据目录名由
+    /// `identity` 决定，随影是 `ShadeBar`、栏匠是 `BarWright`）。这里用占位写法，
+    /// 免得把具体产品名写死在壳层里——「标识符不外溢检查」要求壳层的字符串里
+    /// 不出现产品名。
     #[test]
     fn export_toast_carries_full_path() {
         let p = Path::new(
-            r"C:\Users\me\AppData\Local\ShadeBar\diagnostics\shadebar-diag-1763800000.zip",
+            r"C:\Users\me\AppData\Local\<data-dir>\diagnostics\shadebar-diag-1763800000.zip",
         );
         let zh = export_toast_text(Lang::Zh, p);
         assert!(zh.contains("诊断包已导出至"), "缺失中文提示：{zh}");
