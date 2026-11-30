@@ -27,8 +27,9 @@
    G3 `a653684`（托盘与单实例迁入 `wb-shell`）、G2 `025062a`（新建共享壳）、
    G1 `9da6ab4`（config.json 增加显式 `schema` 字段）、调研结案、实验开关、调研文档、
    文档订正、阶段一交付。
-2. `git status` 应干净；本地比 `origin/main` 领先 3 个提交（图标 `38bdaa3`、退出还原 `9b26121`、
-   文档对齐 `2aba741`，均未推送）。
+2. `git status` 应干净；本地领先 `origin/main` 的提交全部**未推送**，按时间从旧到新：
+   图标 `38bdaa3` → 退出还原 `9b26121` → 文档对齐 `2aba741` → 本进度记录。
+   （这里不写"领先 N 个"——每提交一次这个数字就失效一次。）
    `cargo test --release --workspace` 应全绿
    （**298 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 15 + barwright-app 14 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
