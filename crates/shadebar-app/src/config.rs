@@ -23,18 +23,16 @@ use std::path::{Path, PathBuf};
 use wb_core::color::Rgba;
 use wb_core::engine::{EngineConfig, RegionCfg};
 use wb_core::{SbError, SbResult};
+use wb_shell::config_store::LoadOutcome;
 
 use crate::ui::i18n;
 
 /// 设置项总数（§6 口径，S-35/S-37 的 ARGB alpha 滑块是控件内置能力，不另计数）。
 pub const SETTING_COUNT: usize = 49;
 
-/// 落盘格式版本（`config.json` 的 `"schema"` 字段）。
-///
-/// * `1` = 扁平位置数组 `{"schema":1,"version":N,"values":[...49 项]}`；
-///   v1.5.6 及更早写出的文件没有该字段，读取时等价于 1。
-/// * 将来把表切成按功能分节时再升到 `2` 并写迁移，不要在格式不变时凭空加一。
-pub const SCHEMA_VERSION: u32 = 1;
+/// 落盘格式版本。定义在壳里（[`wb_shell::config_store::SCHEMA_VERSION`]），
+/// 这里再导出一次，方便本模块文档与测试引用。
+pub use wb_shell::config_store::SCHEMA_VERSION;
 
 /// 设置项编号。顺序与 §6 表格一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -543,87 +541,54 @@ impl Config {
         cfg
     }
 
-    /// 序列化为单行 JSON（显式带 `"schema"`，老版本解析器按 `"values"` 定位，不受影响）。
+    /// 序列化为单行 JSON（带 `"schema"`；落盘细节见 `wb_shell::config_store`）。
     #[must_use]
     pub fn to_json(&self) -> String {
-        let mut s = String::with_capacity(340);
-        s.push_str("{\"schema\":");
-        push_u64(&mut s, u64::from(SCHEMA_VERSION));
-        s.push_str(",\"version\":");
-        push_u64(&mut s, self.version);
-        s.push_str(",\"values\":[");
-        for (i, v) in self.values.iter().enumerate() {
-            if i > 0 {
-                s.push(',');
-            }
-            push_i64(&mut s, *v);
-        }
-        s.push_str("]}\n");
-        s
+        wb_shell::config_store::encode(self.version, &self.values)
     }
 
     /// 从 JSON 文本解析。缺失的尾部配置项按默认值补齐；结构/数值异常返回 `None`。
     ///
     /// `"schema"` 缺省按 1 处理（v1.5.6 及更早的落盘形态）；高于
-    /// [`SCHEMA_VERSION`] 的未知版本不安全猜测，返回 `None` 由调用方走兜底。
+    /// [`SCHEMA_VERSION`] 的未知版本不猜测，返回 `None` 由调用方走兜底。
     #[must_use]
     pub fn from_json(text: &str) -> Option<Self> {
-        if !(1..=SCHEMA_VERSION).contains(&parse_schema(text)?) {
-            return None;
-        }
-        let marker = "\"values\"";
-        let key_at = text.find(marker)?;
-        let rest = &text[key_at + marker.len()..];
-        let open = rest.find('[')?;
-        let body_start = &rest[open + 1..];
-        let close = body_start.find(']')?;
-        let body = &body_start[..close];
-        // 以默认值为底：旧版本的 config.json 缺 S-47 等新增项时，尾部取默认值。
-        let mut cfg = Self::default();
-        let mut count = 0usize;
-        for token in body.split(',') {
-            let t = token.trim();
-            if t.is_empty() {
-                continue;
-            }
-            let v = t.parse::<i64>().ok()?;
-            if count >= SETTING_COUNT {
-                return None;
-            }
-            cfg.values[count] = v;
-            count += 1;
-        }
-        if count < MIN_LEGACY_COUNT || count > SETTING_COUNT {
-            return None;
-        }
-        cfg.version = 1;
-        cfg.sanitize();
-        Some(cfg)
+        let parsed = wb_shell::config_store::parse(text, MIN_LEGACY_COUNT, SETTING_COUNT)?;
+        Some(Self::from_parsed(parsed))
     }
 
-    /// 产品数据目录：`%LOCALAPPDATA%\ShadeBar\`。
+    /// 把壳解析出的值表填进定长数组：尾部缺项保留默认值，再统一规范化。
+    fn from_parsed(parsed: wb_shell::config_store::Parsed) -> Self {
+        // 以默认值为底：旧版本的 config.json 缺 S-47 等新增项时，尾部取默认值。
+        let mut cfg = Self::default();
+        for (slot, v) in cfg.values.iter_mut().zip(parsed.values.iter()) {
+            *slot = *v;
+        }
+        // 加载后热重载计数从 1 重新开始（A-10 只关心"变没变"，不关心绝对值）。
+        cfg.version = 1;
+        cfg.sanitize();
+        cfg
+    }
+
+    /// 产品数据目录：`%LOCALAPPDATA%\<产品数据目录>\`。
     ///
-    /// 取不到 `LOCALAPPDATA` 时回退到当前工作目录下的 `.shadebar\`，
-    /// 对应 A-11「exe 放在 Program Files 时回退到可写目录」。
+    /// 实际路径由 `wb-shell` 按当前产品身份拼出（随影 = `%LOCALAPPDATA%\ShadeBar\`）；
+    /// 取不到 `LOCALAPPDATA` 时回退到当前工作目录下的同名目录（A-11）。
     #[must_use]
     pub fn data_dir() -> PathBuf {
-        if let Some(base) = std::env::var_os("LOCALAPPDATA") {
-            PathBuf::from(base).join(wb_core::DATA_DIR_NAME)
-        } else {
-            PathBuf::from(".").join(".shadebar")
-        }
+        wb_shell::config_store::data_dir()
     }
 
     /// 配置文件路径。
     #[must_use]
     pub fn config_path() -> PathBuf {
-        Self::data_dir().join("config.json")
+        wb_shell::config_store::config_path()
     }
 
     /// 配置导出文件路径（`%LOCALAPPDATA%\ShadeBar\config-export.json`）。
     #[must_use]
     pub fn export_file_path() -> PathBuf {
-        Self::data_dir().join("config-export.json")
+        wb_shell::config_store::export_path()
     }
 
     /// 导出当前配置到指定路径（测试传临时路径，不污染真实配置）。
@@ -632,13 +597,7 @@ impl Config {
     ///
     /// 目录不可建或文件不可写时返回 `PathNotWritable` / `ConfigSerialize`。
     pub fn export_to(&self, path: &Path) -> SbResult<()> {
-        let dir = path.parent().unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(dir).map_err(|e| SbError::PathNotWritable {
-            path: format!("{}: {e}", dir.display()),
-        })?;
-        std::fs::write(path, self.to_json()).map_err(|e| SbError::ConfigSerialize {
-            detail: format!("{}: {e}", path.display()),
-        })
+        wb_shell::config_store::write_text(path, &self.to_json())
     }
 
     /// 从指定路径读回配置（走同一个 `from_json` + `sanitize`，手改坏文件不崩）。
@@ -662,18 +621,19 @@ impl Config {
     /// 从磁盘加载；损坏/越界/不可读时回退默认并把损坏文件改名为 `.bak`（NFR-16）。
     #[must_use]
     pub fn load() -> Self {
-        let path = Self::config_path();
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return Self::default();
-        };
-        if let Some(cfg) = Self::from_json(&text) {
-            return cfg;
+        match wb_shell::config_store::load(&Self::config_path(), MIN_LEGACY_COUNT, SETTING_COUNT) {
+            LoadOutcome::Missing => Self::default(),
+            LoadOutcome::Ok(parsed) => Self::from_parsed(parsed),
+            LoadOutcome::Corrupt { backup } => {
+                // 损坏文件保留现场，不静默覆盖。
+                let where_ = backup.as_ref().map_or_else(
+                    || "backup failed".to_string(),
+                    |p| format!("backup={}", p.display()),
+                );
+                note(&format!("config corrupted, fallback to defaults; {where_}"));
+                Self::default()
+            }
         }
-        // 损坏文件保留现场，不静默覆盖。
-        let bak = path.with_extension("json.bak");
-        let _ = std::fs::rename(&path, &bak);
-        note(&format!("config corrupted, fallback to defaults; backup={}", bak.display()));
-        Self::default()
     }
 
     /// 落盘（原子替换：先写 `.tmp` 再改名，避免写一半留下损坏文件）。
@@ -682,19 +642,7 @@ impl Config {
     ///
     /// 目录不可建或文件不可写时返回 `SbError::PathNotWritable`。
     pub fn save(&self) -> SbResult<()> {
-        let dir = Self::data_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| SbError::PathNotWritable {
-            path: format!("{}: {e}", dir.display()),
-        })?;
-        let path = Self::config_path();
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, self.to_json()).map_err(|e| SbError::PathNotWritable {
-            path: format!("{}: {e}", tmp.display()),
-        })?;
-        std::fs::rename(&tmp, &path).map_err(|e| SbError::PathNotWritable {
-            path: format!("{}: {e}", path.display()),
-        })?;
-        Ok(())
+        wb_shell::config_store::save_atomic(&Self::config_path(), &self.to_json())
     }
 }
 
@@ -748,65 +696,6 @@ fn local_stamp() -> String {
         st.wSecond,
         st.wMilliseconds
     )
-}
-
-fn push_u64(out: &mut String, mut v: u64) {
-    let mut buf = [0u8; 20];
-    let mut i = buf.len();
-    loop {
-        i -= 1;
-        buf[i] = b'0' + (v % 10) as u8;
-        v /= 10;
-        if v == 0 {
-            break;
-        }
-    }
-    for &b in &buf[i..] {
-        out.push(char::from(b));
-    }
-}
-
-fn push_i64(out: &mut String, v: i64) {
-    if v < 0 {
-        out.push('-');
-        // i64::MIN 的绝对值溢出，先转 u128 再取十进制。
-        push_u128(out, (v as i128).unsigned_abs());
-    } else {
-        push_u64(out, v as u64);
-    }
-}
-
-fn push_u128(out: &mut String, mut v: u128) {
-    let mut buf = [0u8; 40];
-    let mut i = buf.len();
-    loop {
-        i -= 1;
-        buf[i] = b'0' + (v % 10) as u8;
-        v /= 10;
-        if v == 0 {
-            break;
-        }
-    }
-    for &b in &buf[i..] {
-        out.push(char::from(b));
-    }
-}
-
-/// 读取 `config.json` 顶层 `"schema"` 字段的数值。
-///
-/// 字段缺省返回 1——v1.5.6 及更早的文件没有这个字段，其格式就是 schema 1；
-/// 字段存在但不是非负整数则返回 `None`（按损坏处理）。
-fn parse_schema(text: &str) -> Option<u32> {
-    const KEY: &str = "\"schema\"";
-    let Some(pos) = text.find(KEY) else {
-        return Some(1);
-    };
-    let rest = text[pos + KEY.len()..].trim_start().strip_prefix(':')?.trim_start();
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    digits.parse().ok()
 }
 
 #[cfg(test)]
@@ -1147,12 +1036,5 @@ mod tests {
         assert!(cfg.import_from(&path).is_err(), "短数组必须被拒");
         assert_eq!(cfg, before, "导入失败不得改变现有配置");
         let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn neg_push_helpers_handle_min() {
-        let mut s = String::new();
-        push_i64(&mut s, i64::MIN);
-        assert_eq!(s, i64::MIN.to_string());
     }
 }

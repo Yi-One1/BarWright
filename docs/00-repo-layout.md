@@ -15,7 +15,7 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 │  ├─ wb-glom/                 # 现状 栏匠功能：只落地契约，availability 恒为 Unsupported；阶段二装"不合并 + 隐藏标签"
 │  ├─ barwright-app/           # 现状 栏匠 exe 0.1.0：只有 CLI 骨架（--version / --status），无托盘；阶段二加托盘与设置窗口
 │  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 recolor/ ui/ tray/ config.rs；阶段二只剩 main.rs（装配点）
-│  ├─ wb-shell/                # 阶段二 尚未存在 壳：托盘/设置窗口/配置落盘/i18n/日志/注入宿主
+│  ├─ wb-shell/                # 现状 壳：配置落盘已落地；托盘/日志/注入宿主阶段二陆续搬入；设置窗口等重设计，不搬旧页面
 │  └─ wb-recolor/              # 阶段二 尚未存在 从 shadebar-app 的 recolor/ 提出，随影专用
 ├─ payload/                    注入 DLL（ShadeBarTap）源码 # 阶段二 拆 payload/<product>/
 ├─ resources/                  图标、manifest、中英 TSV 文案 # 阶段二 按产品分目录
@@ -91,7 +91,7 @@ pub trait Feature {
 ```bash
 PAT='//[^\n]*(*SKIP)(*F)|"[^"\n]*(?:随影|栏匠|ShadeBar|BarWright)[^"\n]*"|"[^"\n]*"(*SKIP)(*F)'
 PAT2='//[^\n]*(*SKIP)(*F)|"[^"\n]*(?:wb[-_]glom|[Rr]ecolor|ShadeBarTap)[^"\n]*"|"[^"\n]*"(*SKIP)(*F)'
-ZONE="crates/wb-core/src/engine crates/wb-core/src/color.rs crates/wb-core/src/feature.rs crates/shadebar-app/src/ui crates/shadebar-app/src/tray.rs crates/shadebar-app/src/config.rs crates/shadebar-app/src/render.rs crates/shadebar-app/src/window.rs"
+ZONE="crates/wb-core/src/engine crates/wb-core/src/color.rs crates/wb-core/src/feature.rs crates/wb-shell/src crates/shadebar-app/src/ui crates/shadebar-app/src/tray.rs crates/shadebar-app/src/config.rs crates/shadebar-app/src/render.rs crates/shadebar-app/src/window.rs"
 grep -rnP "$PAT"  $ZONE --include="*.rs" | grep -v "ShadeBarTap\.dll"   # 产品名：预期 0 行
 grep -rnP "$PAT2" $ZONE --include="*.rs" | grep -v "ShadeBarTap\.dll"   # 功能名：预期 0 行
 ```
