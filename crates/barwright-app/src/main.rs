@@ -1,17 +1,24 @@
-//! 栏匠 BarWright 进程入口 —— **阶段二 G5a：接共享壳，常驻托盘**。
+//! 栏匠 BarWright 进程入口 —— **阶段二 G5b：两个开关都接到真实系统**。
 //!
 //! # 现在有什么
 //!
 //! * 双击 = 单实例常驻托盘（无设置窗口）：第二次双击只唤醒既有实例；
-//! * 托盘右键菜单：功能开关（不可用时灰显）+ 退出；
+//! * 托盘右键菜单：两个功能开关（不可用时灰显）+ 退出；
+//! * 「不合并」= 写系统 `TaskbarGlomLevel=2` 并广播，关闭时还原用户原值；
+//! * 「隐藏标签」= 释放并注入独立载荷 `GlomTap`，状态经 `labels.state` 下发给载荷；
 //! * 配置落 `%LOCALAPPDATA%\BarWright\config.json`，日志落同目录；
 //! * `--version` / `--status` / `--help` 保留，供脚本与验收使用。
 //!
 //! # 现在没有什么（以及为什么）
 //!
 //! * **没有设置页面**：两个产品的设置页要统一重做，现在搬旧页面等于搬两遍。
-//! * **功能尚未接线**：`wb-glom` 的 `availability` 仍是"不可用"，菜单项据此灰显；
-//!   真正的「不合并 + 隐藏标签」在下一组接入。
+//!
+//! # 退出时的系统还原
+//!
+//! * 「隐藏标签」退出前写回 `show`：载荷常驻 explorer，不留一个"标签永远不见"
+//!   的状态给下一次启动之外的时机收拾；
+//! * 「不合并」**不**随退出还原：它是用户选定的系统设置，托盘退出不等于关功能；
+//!   只有用户在菜单里关掉开关才写回原值。
 //!
 //! # 退出码
 //!
@@ -26,11 +33,12 @@
 mod icon;
 mod settings;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use wb_core::feature::Feature;
 use wb_core::identity::{self, ProductIdentity, BARWRIGHT};
-use wb_glom::GlomFeature;
+use wb_glom::{labels, unmerge, GlomFeature};
 use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
 use wb_shell::tray::{IconPixels, MenuItem, TrayIcon, TrayOutcome, TrayRequest, TRAY_LBUTTONUP};
@@ -62,6 +70,21 @@ const EXIT_IDENTITY: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 /// 运行时失败（窗口创建不出来）。
 const EXIT_RUNTIME: u8 = 3;
+
+/// 内嵌的「隐藏标签」载荷。构建前必须先产出 `payload/build/GlomTap.dll`。
+static PAYLOAD_DLL: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../payload/build/GlomTap.dll"
+));
+
+/// 把内嵌载荷释放到产品数据目录并返回可用路径。
+///
+/// 文件名带版本 + 内容指纹：explorer 已加载同名模块时 `DllMain` 不会再执行，
+/// 指纹保证内容变了就一定换一个文件名、加载新代码。
+fn ensure_payload_dll() -> Option<PathBuf> {
+    let name = format!("GlomTap_v{}_{}.dll", VERSION, env!("BW_GLOM_TAG"));
+    wb_shell::payload::ensure_embedded(&name, PAYLOAD_DLL)
+}
 
 fn main() -> ExitCode {
     // 身份是第一件事：它决定互斥体与数据目录，晚于任何窗口做都不安全。
@@ -117,6 +140,7 @@ fn run_app(id: &'static ProductIdentity) -> ExitCode {
     };
     app.hwnd = Some(host.hwnd());
     app.ensure_tray();
+    app.sync_from_settings();
 
     // 处理函数接管 App 的所有权；消息循环结束时一并释放。
     let code = host.run(Box::new(move |message| app.handle(message)));
@@ -183,6 +207,7 @@ impl App {
             }
             HostMessage::TaskbarCreated => {
                 self.reattach_tray();
+                self.on_taskbar_created();
                 HostAction::Continue
             }
         }
@@ -202,6 +227,7 @@ impl App {
                 if let Some(hwnd) = self.hwnd {
                     self.tray.remove(hwnd, TRAY_UID);
                 }
+                self.stop_hide_labels();
                 self.note("退出", "用户从托盘菜单退出");
                 HostAction::Exit
             }
@@ -219,7 +245,7 @@ impl App {
         };
         let feature = GlomFeature;
         let ready = feature.availability().is_ready();
-        let unmerge_label = format!("启用「{}」", feature.display_name());
+        let unmerge_label = String::from("不合并任务栏按钮");
         let hide_label = String::from("隐藏任务栏标签");
         let quit_label = String::from("退出");
         let (checked, grayed) = menu_flags(&self.settings, ready);
@@ -252,6 +278,7 @@ impl App {
         }
         self.settings.unmerge = !self.settings.unmerge;
         self.persist("不合并", self.settings.unmerge);
+        self.apply_unmerge(self.settings.unmerge);
     }
 
     fn toggle_hide_labels(&mut self) {
@@ -260,6 +287,72 @@ impl App {
         }
         self.settings.hide_labels = !self.settings.hide_labels;
         self.persist("隐藏标签", self.settings.hide_labels);
+        self.apply_hide_labels(self.settings.hide_labels);
+    }
+
+    /// 启动时把系统状态收敛到配置：功能可用才动系统。
+    fn sync_from_settings(&mut self) {
+        if !self.feature_ready() {
+            return;
+        }
+        let (unmerge_on, hide_on) = (self.settings.unmerge, self.settings.hide_labels);
+        self.apply_unmerge(unmerge_on);
+        self.apply_hide_labels(hide_on);
+    }
+
+    /// explorer 重启后：注册表设置由系统自己重读，但托盘图标要重挂、
+    /// 载荷随旧 explorer 一起没了，需要按当前配置重新下发并注入。
+    fn on_taskbar_created(&mut self) {
+        if !self.feature_ready() {
+            return;
+        }
+        if self.settings.unmerge {
+            self.apply_unmerge(true);
+        }
+        if self.settings.hide_labels {
+            self.apply_hide_labels(true);
+        }
+    }
+
+    /// 写/还原系统「合并任务栏按钮」等级。
+    fn apply_unmerge(&mut self, on: bool) {
+        match unmerge::apply(on) {
+            Ok(line) => self.note("不合并", &line),
+            Err(e) => self.note("不合并", &format!("应用失败：{e}")),
+        }
+    }
+
+    /// 下发「隐藏标签」状态；打开时额外确保载荷已注入。
+    fn apply_hide_labels(&mut self, on: bool) {
+        if let Err(e) = labels::set_hidden(on) {
+            self.note("标签", &format!("写状态文件失败：{e}"));
+            return;
+        }
+        if !on {
+            self.note("标签", "已下发「显示标签」");
+            return;
+        }
+        let Some(path) = ensure_payload_dll() else {
+            self.note("标签", "载荷释放失败，本次无法隐藏标签");
+            return;
+        };
+        match labels::ensure_injected(&path) {
+            Ok(labels::Injected::AlreadyLoaded) => {
+                self.note("标签", "载荷已在 explorer 中，状态已下发");
+            }
+            Ok(labels::Injected::Injected(pid)) => {
+                self.note("标签", &format!("载荷已注入 explorer（pid={pid}），状态已下发"));
+            }
+            Err(e) => self.note("标签", &format!("载荷注入失败：{e}")),
+        }
+    }
+
+    /// 退出前恢复标签显示。载荷无法卸载，也不值得为它重启 explorer；
+    /// 让它留在 explorer 里按状态文件待命即可。
+    fn stop_hide_labels(&mut self) {
+        if let Err(e) = labels::set_hidden(false) {
+            self.note("标签", &format!("退出前恢复显示失败：{e}"));
+        }
     }
 
     /// 功能可用性闸门：不可用时记一行日志并拒绝改动配置。
@@ -462,7 +555,9 @@ mod tests {
             "激活管道行缺失：{lines}"
         );
         assert!(lines.contains("不合并与隐藏标签"), "功能名缺失：{lines}");
-        assert!(lines.contains("阶段二"), "功能不可用原因缺失：{lines}");
+        // 可用性随本机版本变化（Ready → "可用"，低版本 → 需要 23H2），
+        // 这里只锁"这一行存在且带结论"，不锁具体文案。
+        assert!(lines.contains("功能 glom"), "功能可用性行缺失：{lines}");
         assert!(lines.contains("常驻托盘"), "启动形态缺失：{lines}");
         assert!(lines.contains("不合并=开"), "配置状态缺失：{lines}");
     }

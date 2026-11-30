@@ -1,0 +1,4 @@
+LIBRARY GlomTap
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE

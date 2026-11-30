@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# 随影 ShadeBar — 注入载荷构建（Git Bash，直接调 cl.exe，绕开 vcvars/reg.exe）
+# 注入载荷构建（Git Bash，直接调 cl.exe，绕开 vcvars/reg.exe）
 #
-# 产物：payload/build/ShadeBarTap.dll
+# 产物：
+#   payload/build/ShadeBarTap.dll  随影着色载荷
+#   payload/build/GlomTap.dll      栏匠「隐藏标签」载荷（与着色完全独立）
 # 约束：静态 CRT、无 VCRUNTIME 依赖、x64、体积尽量小
 #
 # 工具链自动探测：优先用 VSWHERE / MSVC_ROOT / SDK_ROOT 环境变量覆盖，
@@ -57,26 +59,33 @@ echo "=== 工具链 ==="
 echo "  MSVC : $MW_W"
 echo "  SDK  : $S_W\\$V"
 
-echo "=== 编译 ShadeBarTap.dll ==="
-"$CL" -nologo -utf-8 -LD -MT -O1 -Os -std:c++17 -EHsc -GS- \
-      -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN \
-      -Fd:ShadeBarTap.pdb \
-      ../ShadeBarTap.cpp \
-      -Fe:ShadeBarTap.dll \
-      -link -DLL -DEF:../ShadeBarTap.def -RELEASE \
-      ole32.lib oleaut32.lib uuid.lib user32.lib uiautomationcore.lib
-rc=$?
-if [ $rc -ne 0 ]; then echo "[x] 编译失败 rc=$rc"; exit 2; fi
+# build_dll <源文件> <def> <输出名>
+build_dll() {
+    local src="$1" def="$2" out="$3" pdb="${3%.dll}.pdb"
+    echo "=== 编译 $out ==="
+    "$CL" -nologo -utf-8 -LD -MT -O1 -Os -std:c++17 -EHsc -GS- \
+          -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN \
+          -Fd:"$pdb" \
+          "$src" \
+          -Fe:"$out" \
+          -link -DLL -DEF:"$def" -RELEASE \
+          ole32.lib oleaut32.lib uuid.lib user32.lib uiautomationcore.lib
+    local rc=$?
+    if [ $rc -ne 0 ]; then echo "[x] $out 编译失败 rc=$rc"; exit 2; fi
 
-echo "=== 结果 ==="
-ls -la ShadeBarTap.dll
-echo "=== 依赖检查（不得出现 VCRUNTIME/MSVCP）==="
-DUMPBIN="$(dirname "$CL")/dumpbin.exe"
-if [ -x "$DUMPBIN" ]; then
-    "$DUMPBIN" //nologo //dependents ShadeBarTap.dll | grep -iE "VCRUNTIME|MSVCP" && {
-        echo "[x] 出现动态 CRT 依赖"; exit 2; }
-    echo "  静态 CRT，导入表仅系统 DLL"
-else
-    strings ShadeBarTap.dll 2>/dev/null | grep -aiE "^(VCRUNTIME|MSVCP)[0-9]*\.dll$" | sort -u || true
-fi
+    echo "=== 结果 ==="
+    ls -la "$out"
+    echo "=== 依赖检查（不得出现 VCRUNTIME/MSVCP）==="
+    local dumpbin="$(dirname "$CL")/dumpbin.exe"
+    if [ -x "$dumpbin" ]; then
+        "$dumpbin" //nologo //dependents "$out" | grep -iE "VCRUNTIME|MSVCP" && {
+            echo "[x] $out 出现动态 CRT 依赖"; exit 2; }
+        echo "  静态 CRT，导入表仅系统 DLL"
+    else
+        strings "$out" 2>/dev/null | grep -aiE "^(VCRUNTIME|MSVCP)[0-9]*\.dll$" | sort -u || true
+    fi
+}
+
+build_dll ../ShadeBarTap.cpp ../ShadeBarTap.def ShadeBarTap.dll
+build_dll ../GlomTap.cpp ../GlomTap.def GlomTap.dll
 echo "OK"

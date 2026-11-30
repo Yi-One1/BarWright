@@ -1,39 +1,41 @@
 //! 「任务栏按钮不合并 + 隐藏标签」功能（栏匠 BarWright）。
 //!
-//! # 本模块将来的实现路径，与着色**不同级**
+//! # 两条实现路径，**不同级**
 //!
-//! 随影的着色只改 XAML 的**视觉属性**（画刷/前景色）：注入 explorer 之后拿到
-//! `IVisualTreeService`，`SetProperty` 就完事，进程崩了任务栏也只是颜色不对，
-//! 失败域被限制在"视觉"里。
-//!
-//! 「不合并 + 隐藏标签」不一样，它有两个可能的实现路线，**都超出改属性的范畴**：
-//!
-//! 1. **explorer 二进制补丁**：改 `TaskbandHWND` 的合并策略判定处（`IsPinned` /
-//!    窗口组聚合逻辑）。explorer 版本一变，偏移全变；补丁错位会直接崩 explorer，
-//!    用户看到的是整个桌面重启。
-//! 2. **函数 hook**：在 explorer 进程内 hook 聚合/布局函数，改变分组与标签可见性。
-//!    与补丁同样受版本影响，且 hook 期间的任何未捕获异常都会带走宿主进程。
+//! * **不合并**：写系统原生设置（`HKCU\...\Explorer\Advanced\TaskbarGlomLevel`
+//!   = 2「从不合并」）并向所有顶层窗口广播 `WM_SETTINGCHANGE`（`"TraySettings"`），
+//!   即时生效。完全走官方接口，失败域只有一行注册表值。
+//! * **隐藏标签**：Windows 11 原生只提供「不合并 + 显示标签」与「合并 + 隐藏标签」
+//!   两种组合，目标组合是非原生的。实测可通过 XAML 诊断接口把任务栏按钮里
+//!   `LabelControl` 的 `Visibility` 写成 `Collapsed`，属于写视觉属性，与着色同级，
+//!   不需要二进制补丁或函数 hook。
 //!
 //! 因此在架构约束上：
 //!
-//! * **必须独立载荷**：不能与着色的注入载荷共用一个 DLL，否则定位失败会连带把着色一起弄挂；
-//! * **必须独立失败域**：本功能失败时着色照常工作，反之亦然；
-//! * **必须默认关闭**：装好不等于启用，用户显式打开才生效，且要能一键关回原状。
+//! * **独立载荷**：隐藏标签用单独的内嵌 DLL（`GlomTap`），不与着色载荷共用；
+//! * **独立失败域**：本功能失败时着色照常工作，反之亦然；
+//! * **默认关闭**：装好不等于启用，用户显式打开才生效，且能一键关回原状。
 //!
-//! # 阶段一状态
+//! # 本模块的职责
 //!
-//! 只落地契约（[`Feature`] 的四个方法），不接线、不加载、不碰 explorer。
-//! [`GlomFeature::availability`] 恒为 [`Availability::Unsupported`]，
-//! 产品界面据此把开关置灰并显示原因。
+//! * [`unmerge`]：读写系统「合并任务栏按钮」等级，记录并还原用户原值；
+//! * [`labels`]：维护「隐藏标签」状态文件、探测载荷是否驻留、把载荷注入 explorer；
+//! * [`GlomFeature`]：对外只暴露 [`wb_core::feature::Feature`] 契约与可用性判定。
 //!
-//! 阶段一 [`Feature::settings`] 返回空切片——这个功能目前**没有设置项**
-//! （不合并 / 隐藏标签都是开关本身，没有可调参数）。
-//! **阶段二接入时返回真实的设置项登记**（如「按窗口类型分别处理」「仅对固定窗口生效」
-//! 这类开关，会以 [`wb_core::feature::SettingSpec`] 登记键与中英标签）。
+//! 平台细节全部留在本 crate：`wb-core` 不认识注册表与 XAML，壳不认识本功能。
 
 #![warn(missing_docs)]
 
+pub mod labels;
+pub mod unmerge;
+
 use wb_core::feature::{Availability, Feature, SettingSpec};
+
+/// 支持「从不合并」的最早内部版本：Windows 11 23H2（22631）。
+///
+/// 更早的版本没有原生的「从不合并」档位，写了注册表也不会产生每窗口独立按钮；
+/// 因此低于这条线一律判为不可用，而不是"写了没效果"。
+pub const MIN_SUPPORTED_BUILD: u32 = 22631;
 
 /// 「不合并与隐藏标签」功能。
 ///
@@ -43,9 +45,6 @@ use wb_core::feature::{Availability, Feature, SettingSpec};
 pub struct GlomFeature;
 
 impl GlomFeature {
-    /// 阶段二之前不可用的原因，界面与 `--status` 共用这一句。
-    pub const UNSUPPORTED_REASON: &'static str = "需要 explorer 二进制补丁，阶段二实现";
-
     /// 构造一个功能句柄（等同 `GlomFeature`，为调用方写法统一）。
     #[must_use]
     pub const fn new() -> Self {
@@ -62,16 +61,94 @@ impl Feature for GlomFeature {
         "不合并与隐藏标签"
     }
 
+    /// 按当前系统内部版本判定。
+    ///
+    /// 读取失败（注册表被锁、键被裁剪）时按不可用处理：本功能要改的正是
+    /// 系统任务栏行为，连版本都确认不了时贸然启用风险大于收益。
     fn availability(&self) -> Availability {
-        Availability::Unsupported(Self::UNSUPPORTED_REASON)
+        availability_for(system_build())
     }
 
-    /// 阶段一**没有设置项**：不合并 / 隐藏标签本身就是开关，没有可调参数。
+    /// 本功能没有可调参数：两个开关本身就是功能，不登记设置项。
     ///
-    /// 阶段二接入时在这里返回真实的设置项登记
-    /// （[`wb_core::feature::SettingSpec`] 的静态切片）。
+    /// 开关状态由装配层（`barwright-app`）的配置保存，不属于功能契约。
     fn settings(&self) -> &'static [SettingSpec] {
         &[]
+    }
+}
+
+/// 纯函数：由一个内部版本号判定可用性。测试与 [`Feature::availability`] 共用。
+///
+/// `None` 表示读不到版本。
+#[must_use]
+pub fn availability_for(build: Option<u32>) -> Availability {
+    match build {
+        Some(b) if b >= MIN_SUPPORTED_BUILD => Availability::Ready,
+        Some(_) => Availability::Unsupported("需要 Windows 11 23H2（内部版本 22631）或更高版本"),
+        None => Availability::Unsupported("无法读取 Windows 内部版本，暂不启用"),
+    }
+}
+
+/// 读当前系统内部版本号（`HKLM\...\CurrentVersion\CurrentBuildNumber`，REG_SZ）。
+#[must_use]
+pub fn system_build() -> Option<u32> {
+    use windows::core::w;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
+        KEY_WOW64_64KEY, REG_SZ,
+    };
+
+    let mut key = HKEY::default();
+    // SAFETY: 静态子键名；写入的句柄在本函数内关闭。
+    let rc = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            0,
+            KEY_READ | KEY_WOW64_64KEY,
+            &mut key,
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return None;
+    }
+
+    let mut kind = REG_SZ;
+    let mut buf = [0u16; 64];
+    let mut len = (buf.len() * 2) as u32;
+    // SAFETY: buf 足够容纳构建号文本；len 以字节为单位。
+    let rc = unsafe {
+        RegQueryValueExW(
+            key,
+            w!("CurrentBuildNumber"),
+            None,
+            Some(&mut kind),
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut len),
+        )
+    };
+    // SAFETY: key 由上面的 RegOpenKeyExW 打开。
+    unsafe {
+        let _ = RegCloseKey(key);
+    }
+    if rc != ERROR_SUCCESS || kind != REG_SZ {
+        return None;
+    }
+    let units = (len as usize / 2).min(buf.len());
+    let text = String::from_utf16_lossy(&buf[..units]);
+    text.trim_matches('\0').trim().parse().ok()
+}
+
+/// 本功能的状态文件目录：`%LOCALAPPDATA%\<产品数据目录>\`。
+///
+/// 与壳的配置目录同一处，但本 crate 不依赖壳，故按身份常量自行拼接；
+/// 取不到 `LOCALAPPDATA` 时回退当前目录（与壳的 A-11 策略一致）。
+pub(crate) fn data_dir() -> std::path::PathBuf {
+    let name = wb_core::identity::current().data_dir;
+    match std::env::var_os("LOCALAPPDATA") {
+        Some(base) => std::path::PathBuf::from(base).join(name),
+        None => std::path::PathBuf::from(".").join(name),
     }
 }
 
@@ -90,30 +167,42 @@ mod tests {
         assert_eq!(GlomFeature.display_name(), "不合并与隐藏标签");
     }
 
+    /// 23H2（22631）起才有原生「从不合并」；低一版必须拒绝并说明原因。
     #[test]
-    fn availability_is_unsupported_with_reason_in_phase_one() {
+    fn availability_follows_internal_build() {
+        assert_eq!(availability_for(Some(22631)), Availability::Ready);
+        assert_eq!(availability_for(Some(26300)), Availability::Ready);
         assert_eq!(
-            GlomFeature.availability(),
-            Availability::Unsupported(GlomFeature::UNSUPPORTED_REASON)
+            availability_for(Some(22621)),
+            Availability::Unsupported(
+                "需要 Windows 11 23H2（内部版本 22631）或更高版本"
+            )
         );
-        // 原因必须能被界面直接显示，且不能是空壳占位文案。
-        let reason = GlomFeature.availability().describe();
-        assert!(
-            reason.contains("explorer"),
-            "原因需说明改动的是什么：{reason}"
-        );
-        assert!(reason.contains("阶段二"), "原因需给出何时可用：{reason}");
+        let reason = availability_for(Some(19045)).describe();
+        assert!(reason.contains("23H2"), "原因需给出所需版本：{reason}");
     }
 
-    /// 阶段一没有设置项：不合并 / 隐藏标签本身是开关，没有可调参数。
-    /// 壳按空切片渲染即可，不会多出空分组。
+    /// 读不到版本时不猜测，直接拒绝并给出可显示的原因。
     #[test]
-    fn settings_are_empty_in_phase_one() {
-        assert!(
-            GlomFeature.settings().is_empty(),
-            "阶段一不应有设置项，实际：{:?}",
-            GlomFeature.settings()
-        );
+    fn unknown_build_is_unsupported_with_reason() {
+        let a = availability_for(None);
+        assert!(!a.is_ready());
+        assert!(a.describe().contains("内部版本"), "{}", a.describe());
+    }
+
+    /// 本机版本读取必须给出一个合理的 Windows 11 构建号（≥ 22000）。
+    ///
+    /// 这是唯一依赖真实注册表的用例：读不到就失败，提示实现或权限有问题。
+    #[test]
+    fn system_build_is_readable_on_windows() {
+        let build = system_build().expect("必须能从注册表读出内部版本号");
+        assert!(build >= 22000, "内部版本号不合理：{build}");
+    }
+
+    /// 没有可调参数：壳按空切片渲染，不会多出空分组。
+    #[test]
+    fn settings_are_empty() {
+        assert!(GlomFeature.settings().is_empty());
     }
 
     /// 契约四项一起钉死：改 trait 的方法数或语义时，这条会第一个响。
@@ -122,10 +211,6 @@ mod tests {
         let f = GlomFeature;
         assert_eq!(f.id(), "glom");
         assert_eq!(f.display_name(), "不合并与隐藏标签");
-        assert_eq!(
-            f.availability(),
-            Availability::Unsupported("需要 explorer 二进制补丁，阶段二实现")
-        );
         assert!(f.settings().is_empty());
     }
 }

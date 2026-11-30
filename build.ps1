@@ -5,7 +5,7 @@
 #
 # This repo hosts two products sharing one workspace (see docs/00-repo-layout.md):
 #   shadebar   -> crates/shadebar-app   (Shipped, has resources + inject payload)
-#   barwright  -> crates/barwright-app  (Phase 1 CLI only: no build.rs, no payload)
+#   barwright  -> crates/barwright-app  (tray app; embeds GlomTap.dll via build.rs, no .rc resources yet)
 #
 # Steps (fixed order):
 #   0. verify no .ps1 in this repo is "non-ASCII without BOM"
@@ -74,7 +74,8 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSCommandPath
 Set-Location $Root
 
-# shadebar is the only product that currently owns resources / payload / features.
+# shadebar owns .rc resources / features; barwright embeds its C++ payload via build.rs.
+# The shadebar-inject cargo crate is shadebar-only.
 $isShadebar = ($Product -eq 'shadebar')
 
 # NFR-01 hard gate
@@ -249,7 +250,7 @@ if ($isShadebar) {
         Write-Host '    [skip] crates/shadebar-inject not present yet (arrives in T05); nothing embedded'
     }
 } else {
-    Write-Host '    [skip] inject payload: barwright has no payload in phase one'
+    Write-Host '    [skip] barwright: GlomTap.dll is built by payload/build.sh and embedded by build.rs'
 }
 
 # ---------------------------------------------------------------------------

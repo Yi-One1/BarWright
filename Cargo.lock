@@ -68,6 +68,7 @@ name = "wb-glom"
 version = "1.5.5"
 dependencies = [
  "wb-core",
+ "windows",
 ]
 
 [[package]]

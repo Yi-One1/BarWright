@@ -1,6 +1,6 @@
 [package]
 name = "wb-glom"
-description = "栏匠 BarWright「不合并与隐藏标签」功能模块（阶段一仅契约空壳）"
+description = "栏匠 BarWright「不合并与隐藏标签」功能模块"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +12,19 @@ publish.workspace = true
 [dependencies]
 # 只依赖共享核心（功能契约 + 身份），不依赖任何其他功能 crate。
 wb-core = { path = "../wb-core" }
+
+# 与其余 crate 锁同一版本（=0.58.0，升级须单独 PR + 回归体积）。
+# 注册表与版本判定：System_Registry、Foundation；
+# 系统设置广播与任务栏进程定位：UI_WindowsAndMessaging；
+# 载荷注入：System_Threading / System_Memory / System_LibraryLoader /
+# System_Diagnostics_Debug；载荷存活探测：System_Threading（OpenMutexW）。
+windows = { version = "=0.58.0", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }

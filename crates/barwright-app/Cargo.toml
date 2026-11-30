@@ -11,8 +11,8 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# 阶段一没有 build.rs、没有 resources（图标 / 清单 / VERSIONINFO 都还没有），
-# 也还没有注入载荷，故不声明 build 脚本。
+# build.rs 只做一件事：给内嵌的「隐藏标签」载荷算内容指纹。
+# 载荷 DLL 由 payload/build.sh 产出（不随仓库提交，构建前必须先跑一次）。
 
 [[bin]]
 name = "barwright-app"
