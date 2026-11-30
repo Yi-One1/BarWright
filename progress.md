@@ -1,71 +1,116 @@
-# 随影 ShadeBar · 项目进展快照
+# 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-11-30（v1.5.6 修缺陷 + 家族仓库骨架落地）
+> **最后更新**：2026-12-01（阶段一骨架落地并发布 v1.5.6；GitHub 仓库改名与推送完成）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
-> **状态一句话**：v1.5.5 的冷开机指示条修复已验收；v1.5.6 起本仓库升级为
-> 「栏匠 BarWright」家族仓库（随影 + 栏匠两个产品共用 `wb-core`），
-> 本轮修的是缺陷（`--version` 版本来源取错、`build.ps1` 覆盖 `dist\` 同版本历史件、
-> 文档过期），随影用户可见行为无变化。
+> **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
+> v1.5.6（已发布，可单独下载，行为与 v1.5.5 一致）与栏匠 BarWright v0.1.0（命令行骨架）。
+> 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
+>
+> **最重要的一句话**：栏匠第一个功能（任务栏不合并 + 隐藏标签）的可行性**尚未验证**——
+> 调研跑到一半被用户叫停，没有产出任何结论或文件。**下一个会话第一件事就是做这件事**，
+> 它可能推翻整个栏匠的功能设计。
 
 ---
 
 ## 0. 新对话先做这几件事
 
-1. `git log -8 --oneline` —— HEAD 为 v1.5.6 修缺陷提交，其下是家族仓库骨架与 v1.5.5 收尾。
-2. `cargo test --release` —— 应全绿（**250 项**：app 136 + wb-core 103 + wb-glom 3 + barwright-app 5 + doc 3，1 ignored）。
-3. 读 `evidence/INVESTIGATION-STATUS.md` —— 根因、实证数据与最终结论，别重走已排除方向。
-4. 预览：双击 `2. 随影ShadeBar一键启动预览.bat`（重编并启动 `target\` 最新版，不覆盖 `dist\`）。
-   打包：`powershell -ExecutionPolicy Bypass -File build.ps1`。
+1. `git log -12 --oneline` —— HEAD 为阶段一交付；其下是骨架、缺陷修复与 v1.5.5 收尾。
+2. `git status` 应干净、与 `origin/main` 零差距。`cargo test --release --workspace` 应全绿
+   （**258 项**：shadebar-app 139 + wb-core 106 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
+   `cargo clippy --workspace --all-targets` 应 0 error。
+3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
+4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
+5. 读 `docs/03-recolor-mechanism.md`、`evidence/INVESTIGATION-STATUS.md` —— 随影注入机制的
+   既有踩坑，任何新功能都要绕开这些坑。
+6. **做栏匠首个功能的可行性调研**（见 §4.1，要求已写全，可直接开工）。
 
 > **验收闸门**：用户要求每组实机验收，说「没问题」后才更新文档并进入下一组。
 > 汇报必须带任务清单与进度；发现问题先说清根因，再给方案。
 
 ---
 
-## 1. 当前版本与产物
+## 1. 当前版本、产物与远程
 
 | 项 | 值 |
 |---|---|
-| 版本号 | **1.5.6**（`crates/shadebar-app/Cargo.toml` → `[package] version`，产品版本的唯一来源；根 `Cargo.toml` 的 `[workspace.package] version` 只管内部库 `wb-core`/`wb-glom`，不参与产品版本） |
-| 发布产物 | `dist/随影ShadeBar_v1.5.5.exe`（已发布件存档，MD5 `6DD6DB2237AD7C711B1141FC4A367FDF`，与 GitHub Release `v1.5.5` 一致）；v1.5.6 由 `build.ps1` 出包，产物名 `随影ShadeBar_v1.5.6.exe` |
-| 载荷文件名 | `ShadeBarTap_v1.5.5_<内容指纹>.dll`（指纹保证内容变必换新文件；载荷是独立发版物，版本号不随 exe 走） |
-| 门禁 | 5/5（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标） |
+| 家族品牌 | 栏匠 BarWright（`wright` = 匠，与中文「木匠·铁匠·栏匠」同一构词法；中英文各自用本地后缀） |
+| 随影版本 | **1.5.6**（`crates/shadebar-app/Cargo.toml` → `[package] version`，产品版本唯一来源） |
+| 栏匠版本 | **0.1.0**（`crates/barwright-app/Cargo.toml`，显式版本） |
+| 内部库版本 | workspace `[workspace.package] version = 1.5.5`，**只管内部 crate**，不参与产品版本 |
+| GitHub 仓库 | `Yi-One1/BarWright`（原名 `Yi-One1/ShadeBar`，2026-11-30 改名，旧地址自动跳转，历史 Release 与下载链接全部保留） |
+| 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
+| 最新发布 | `v1.5.6`「随影 ShadeBar v1.5.6」，资产 `ShadeBar_v1.5.6.exe`（ASCII 名，沿用旧惯例），703488 B，SHA256 `C3A35ABE557C65B1C594F0127C75E3FC7613BC2B3A03C4822C035FFF53C7694A` |
+| 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
+| 载荷文件名 | `ShadeBarTap_v1.5.5_<内容指纹>.dll`（载荷独立发版，不随 exe 版本走） |
+| 门禁 | 随影五项全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）；栏匠阶段一跑 Gate1+2 |
 
-`dist/` 保留历史版本 exe（用户要求，便于回滚）；exe 不进仓库，只走 GitHub Releases。
-**`dist/` 是已发布件存档，不是构建输出目录**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，新构建另存为 `<产物名>.new.exe`。
+`dist/` 是**已发布件存档，不是构建输出**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，
+新构建另存为 `<产物名>.new.exe`。`dist/verify/`、`dist/compare/` 是对照产物，每次覆盖。
 版本规则：严格 SemVer 2.0.0，修 bug = PATCH，新功能 = MINOR。
 
 ---
 
 ## 2. 已完成事项
 
-### 2.1 冷开机指示条灰色（本次主线，已闭环）
+### 2.1 命名与产品边界（已拍板，勿再改名）
 
-| 阶段 | 结论 / 提交 |
+- **栏匠 BarWright** = 家族/套件品牌；**随影 ShadeBar** = 旗下独立产品兼功能模块名。
+  关系同 `Office / Word`、`Sysinternals / Process Explorer`。
+- 随影**仍可单独下载、单独发版、单独写 README**，用户不会被迫装栏匠。
+- 旧名失效的结构性原因：README 首句把整个产品定义为「文字与图标自适应着色工具」，
+  而新功能是**行为改造**（不合并 + 隐藏标签），两者没有共同语义落点——不是"不够准"，是名称不成立。
+
+### 2.2 阶段一骨架（2026-11-30，已发布）
+
+按"先落地地基、不碰功能逻辑"的原则完成：
+
+| 提交 | 内容 |
 |---|---|
-| 根因锁定 | XAML 诊断**后连接者独占增量 Add/Remove**；冷开机随影先连（17:56:01）、TTB 的 `ExplorerTAP.dll` 后连（17:56:03），新窗口事件全归 TTB |
-| A/B 实证 | 唯一消费者时开记事本 ind 9→10 且着色；TTB 后连接后开计算器/画图 0 个 Add，树停在 ind=9 |
-| 第 1 组 | `e2cca6b`：新线程 + 新连接名重连（不重订旧连接）、手动哨兵、清树顺序修正、R1–R9 + C9 |
-| 第 2 组 | `6acf2e5`：首连后 10 s 自动重连 + ExplorerTAP +2 s；`eb008dc`：修正一次性锁死，TTB **每次启动** +8 s 重连（实测用户场景：TTB 晚开 4 分钟仍能夺回） |
-| 真冷开机验收 | 2026-11-27 22:28 重启；22:29:27 首连 #1 → 22:29:31 TTB 启动 → 22:29:34 自动重连 #2 → 之后开程序 `[Add] RunningIndicator` 持续到达，指示条白色 |
-| 测试 | 235 项全绿；`check_reconnect_logic.py` R1–R12（含反向自测）、`check_payload_sync.py` C1–C9 全 PASS |
+| `16dc4fb` | `shadebar-core` → `wb-core`；新增 `identity`（产品身份）、`feature`（功能契约）；新增 `wb-glom` 空壳、`barwright-app` CLI；版本分离；`build.ps1 -Product` |
+| `31dc0ae` | 修三红：dist 覆盖策略、版本号来源、文档过期；随影 1.5.5 → 1.5.6（PATCH） |
+| `c483077` | clippy `approx_constant` 归零；`Feature` 契约补 `settings()` |
+| `6da983d` | 设置页标题跟随产品身份；随影启动显式绑定自己的身份 |
+| `d46d858` | 诊断包测试路径去掉产品名，让判据保持 0 命中 |
+| `aead4d1` 等 | 布局文档、验收报告入库（共 10 次提交，已全部推送） |
 
-### 2.2 其它已完成
+具体落地：
 
-- **shutdown=1 卡死**（`1dd539e`/`c776316`）：载荷忽略陈旧 shutdown，写还原顺序固化，日志加 PID/时间戳。
-- **测试污染**（`6bd7223`）：autostart 测试隔离，`cargo test` 不再写真实注册表 / 启动真实服务。
-- **HitTest 探针（只读、默认关闭）**：7 坐标 + 缓冲区 + 线程全排除，接口恒 `E_INVALIDARG`，已否决，代码保留作取证工具。
-- **证据归档**（`a393df7`）：三轮冷开机/探针原始日志 + FINDINGS + 接口论证。
+- `crates/wb-core` —— 纯逻辑 + `identity` + `feature`。产品身份（互斥体、数据目录、激活管道、
+  日志前缀、app_id、产品全名）由各自的 bin 注入；未 init 时默认随影，保证旧调用点行为不变。
+- `crates/wb-glom` —— 栏匠第一个功能位。`id="glom"`、`display_name="不合并与隐藏标签"`、
+  `availability=Unsupported("需要 explorer 二进制补丁，阶段二实现")`、`settings()` 返回 `&[]`。
+- `crates/barwright-app` —— 0.1.0 命令行骨架：`--version` / `--status` / `--help`，无托盘无设置页。
+- `Feature` 契约：`id()` / `display_name()` / `availability()` / `settings()`，
+  `SettingSpec { key, label_zh, label_en }`；**契约里不许出现 UI/窗口/Config 类型**。
+- 两个产品运行时资源隔离：
+  随影 `Local\ShadeBar.SingleInstance` / `%LOCALAPPDATA%\ShadeBar\` / `\\.\pipe\ShadeBar.activate`；
+  栏匠 `Local\BarWright.SingleInstance` / `%LOCALAPPDATA%\BarWright\` / `\\.\pipe\BarWright.activate`。
+  有单测 `status_of_two_products_share_no_runtime_resource` 机械守住。
+- 随影用户可见行为**逐字节未变**：`payload/` 零改动；身份六串一字未改；`config.rs` 仍落
+  `%LOCALAPPDATA%\ShadeBar\`；设置页标题改前改后同为 `随影 ShadeBar — 设置`（26 B，U+2014 EM DASH）。
 
-### 2.3 版本历史（近几版）
+### 2.3 验收（两轮，结论已收敛）
 
-- **v1.5.5**：冷开机事件流被 TTB 独占——自动新连接重连夺回（本次）。
-- **v1.5.4**：托盘箭头写 `Foreground`（后经用户澄清箭头一直是白的；针对箭头的
-  “改画刷 `Color`”尝试已回滚，直接写 `Foreground` 的代码保留，属误报修复）。
+- 第一轮 **No-Go**：本地 dist 副本被覆盖、验收判据永远不可能成立、`--version` 取错来源。
+- 整改后第二轮 **四项全通过**，报告在 `evidence/stage1-qa.md`（原 No-Go 记录一字未删）。
+- 最终：测试 **258 passed / 0 failed / 1 ignored**；clippy **0 error**；
+  标识符外溢判据产品名 **0** 行、功能名 **0** 行；工作树干净、本地与 `origin/main` 零差距。
+- 反证过的关键点：把 `wb-core` 版本临时改成 `9.9.9` 重编，随影仍报 1.5.6、栏匠仍报 0.1.0
+  → 产品版本与家族库版本**确已解耦**。
+- √2 常量替换（`1.414_213_6` → `std::f32::consts::SQRT_2`）：旧字面量比最近值大 1 ULP，
+  但两条阈值经 f32 舍入后**逐位相同**（14.585786819458008 / 17.414213180541992），
+  256 像素穷举差异 0。新测试经变异（常量改 2.0 / 0.5）验证过会真实失败，不是恒真测试。
+
+### 2.4 随影 v1.5.5 及更早（历史，保留结论）
+
+- **v1.5.5**：冷开机事件流被 TranslucentTB 独占——新线程 + 新连接名重连夺回，
+  真冷开机验收通过（22:29:27 首连 → 22:29:31 TTB 启动 → 22:29:34 自动重连 → 之后新程序指示条为白）。
+- **v1.5.4**：托盘箭头写 `Foreground`（后经用户澄清箭头一直是白的；"改画刷 Color"尝试已回滚，属误报修复）。
 - **v1.5.3**：宿主重复注入拿到失效连接——注入前读载荷活跃计数，存活则跳过。
 - **v1.5.2**：第二次 `Advise` 必返 `E_UNEXPECTED`——删除重放，只订阅一次。
 - **v1.5.1**：冷启动预热 + 重放方案，已被 v1.5.2 证伪并移除。
+- 其它已闭环：shutdown=1 卡死、测试污染、HitTest 探针（否决）、证据归档。
 
 ---
 
@@ -73,34 +118,72 @@
 
 | 决策 | 结论 | 理由 |
 |---|---|---|
-| 夺回事件流的方式 | **新线程 + 新连接名**重新 `InitializeXamlDiagnosticsEx` | 同一连接 `Unadvise` 后再 `Advise` 必 `E_UNEXPECTED`；失败线程复用无效 |
-| 旧连接处置 | 保持订阅、不退订 | 退订会破坏唯一有效通道；新连接接管后旧连接自然失效 |
-| 自动触发策略 | 首连 +10 s 兜底；TTB 进程启动 +8 s；`ExplorerTAP` 加载 +2 s（取最早） | 覆盖冷开机先/后连接、用户晚开 TTB 两类时序；不做无限周期重连 |
-| 触发可重复性 | TTB 每次启动都重新排程，**不设一次性锁死** | 实测：一次性逻辑下，TTB 晚开 4 分钟会再次抢走事件流 |
-| 重连间隔 | 两次自动重连至少间隔 10 s | 进程/模块信号可能叠加，避免连开两条会话 |
-| 手动哨兵 | 保留 `%LOCALAPPDATA%\ShadeBar\reconnect.req` | 非 TTB 的第三方工具极晚连接时的人工兜底 |
-| 清树时机 | `g_clearOnAdd` 在 `Advise` **之前**置位，失败回滚 | 快照在 `Advise` 内同步投递，晚置位会把整棵树误清（实测 n=10 → n=1） |
-| 元素树更新 | 同一条连接只订阅一次 + `Add/Remove` 增量 | 重放会破坏连接；重连只能开新连接 |
-| 探针代码 | 保留、只读、默认关闭 | 有回归测试，不参与染色 |
-| 托盘箭头 | **已回滚**，勿再查 | 用户澄清箭头一直是白的，问题在新开程序指示条 |
-| 分区配色粒度 | 判定粒度只决定明暗，配色始终用 8 色矩阵 | 用户拍板 |
+| 仓库形态 | **单仓多产品**（一仓、两个 bin crate、两个 tag、两个 Release、各自下载页） | 同步不是被优化，是被设计成不存在——只有一份代码。拆仓/submodule/cherry-pick 都要人工同步，正是要避免的动作 |
+| 目录层级 | 两个产品**平级并排**，不套娃 | 套娃会让文件归属说不清，且 `build.rs:32` 靠 `parent().parent()` 推根，多一层直接 panic |
+| 改名时机 | 用户已搬目录后一次性做完；GitHub 改名 + 推送已完成 | GitHub 改名自动跳转，star/issue/历史 Release 全保留 |
+| 共享层边界 | 壳（托盘/设置页/配置/i18n/日志/注入宿主）全共享；功能模块各自独立 | feature 只依赖 `wb-core` + 契约；`*-app` 是唯一装配点，功能名只许出现在 `main.rs` |
+| Feature 契约形状 | `settings()` 返回 `&'static [SettingSpec]`（键 + 中英标签），值类型留到阶段二 | 现在只有一个实现，改契约成本最低；等三个实现再改就要动三个 crate |
+| 身份冲突 | 产品身份由 bin 注入，重复 init 同身份幂等、不同身份报错且不覆盖 | 否则两个产品抢同一互斥体（第二个静默退出）并共用配置目录（互覆盖） |
+| 版本来源 | 产品版本取各自 `env!("CARGO_PKG_VERSION")`；workspace 版本只管内部库 | 取家族库版本会在库升级时让 exe 名 / About / VERSIONINFO 三处漂移，违反 FR-16 |
+| dist 语义 | 已发布件存档，同名不覆盖、新构建另存 `.new.exe` | 原行为会用本地新构建悄悄换掉线上已发布件 |
+| exe 比对口径 | **必须用 `tools/compare-exe-builds.py`（内容口径），禁用 `Get-FileHash`** | LTO(fat)+codegen-units=1 会把 .text 整体重排，同样代码搬到不同地址；按位置比误报"改了 99%"，实测体积完全相同、内容只差 0.78% |
+| 标识符判据 | PCRE 三段式：注释整段跳过 / 含词字符串报告 / 其余字符串跳过 | 不"剥注释"，字符串里的 `//` 不会被误当注释起点。注释里写产品名必须在 `///` 首行；字符串字面量（含测试样例）一律不许写死产品名或目录名 |
+| 验收判据本身 | 每条判据必须能敲出来、能跑过 | 曾有"两次构建 md5 必须相同"这条永远不成立的判据，比没有判据更坏 |
+| 证据口径 | 日志/报告保留被否掉的过程结论，不删原记录 | 过程证据比结果更值钱；QA 在第一轮写下的 No-Go 一字未删 |
+| 栏匠载荷 | 必须与随影载荷**分离**：两个 DLL、各自指纹名、独立失败域；glom 默认关闭、未知 build 号拒绝启用 | 着色只改视觉属性，失败=颜色不对；不合并改 explorer 组合行为，可能崩 explorer、杀软检测严得多 |
+| 随影既有身份值 | `PRODUCT_NAME`/`APP_ID`/`SINGLE_INSTANCE_MUTEX`/`DATA_DIR_NAME`/`ACTIVATE_PIPE_NAME`/`LOG_FILE_PREFIX` **不得改** | 载荷 DLL 硬编码了 `%LOCALAPPDATA%\ShadeBar\`（`payload/ShadeBarTap.cpp` 拼 `L"\\ShadeBar"`，`ShadeBarIpc.h` 定义 `Local\\ShadeBar.Ipc.v1`）。改一个字节着色链路静默断掉 |
+| 夺回事件流 | 新线程 + 新连接名重新 `InitializeXamlDiagnosticsEx`；同一连接 `Unadvise` 后再 `Advise` 必 `E_UNEXPECTED` | 失败线程复用无效；旧连接保持订阅、不退订 |
+| 自动重连触发 | 首连 +10 s 兜底；TTB 进程启动 +8 s；`ExplorerTAP` 加载 +2 s（取最早），两次自动重连至少间隔 10 s | 一次性逻辑下 TTB 晚开 4 分钟会再次抢走事件流 |
+| 清树时机 | `g_clearOnAdd` 在 `Advise` **之前**置位，失败回滚 | 快照在 `Advise` 内同步投递，晚置位会把整棵树误清 |
+| 元素定位 | 按 Name 定位（`TimeInnerTextBlock` 等），只认 `AdaptiveTextBlock` 的 `Base` 层 `InnerTextBlock` | 不依赖符号/偏移/版本；其余层透明或强调覆盖 |
 | 指示条状态检测 | UI 线程 250 ms（空闲 1 s）轮询 `ActualWidth` | `OnElementStateChanged` 对指示条不触发 |
 | 正常/选中指示条 | 正常态改元素 `Fill`（共享画刷）；选中态改画刷 `Color` | 选中态 `Fill` 被 VisualState 压住 |
-| 托盘字形定位 | 只认 `AdaptiveTextBlock` 的 `Base` 层 `InnerTextBlock` | 其余两层透明/强调覆盖 |
 | 开机自启 | HKCU Run，不注册 schtasks | 零 UAC |
 | 版本 / 验收 | 严格 SemVer；每组实机验收 | 用户长期规则 |
 
 ---
 
-## 4. 未完成待办（用户没催，不要主动扩范围）
+## 4. 未完成待办
 
+### 4.1 P0：栏匠首个功能可行性调研（被中止，零结论）
+
+**2026-12-01 00:08 用户叫停**：调研跑了 25 分钟被中止，`docs/spike-glom-feasibility.md`
+**没有生成**，一个字的结论都没有。下一个会话**先做这件事**，它决定栏匠能不能做、怎么做。
+
+可直接复用的调研要求：
+
+1. **Q1 旧注册表开关**：`HKCU\...\Explorer\Advanced\TaskbarGlomLevel`（0=从不合并、1=合并时隐藏标签、2=合并显示）在 Windows 11 26H2 Build 26300.9711 上是否仍被消费？分三档结论：完全无效 / 有效但需重启 explorer / 有效。只读验证，不改注册表。
+2. **Q2 社区工具**：ExplorerPatcher 与 Windhawk 的 Uncombine 类 mod 用什么手段（IL patch explorer.exe？hook 哪个 API？改哪个 XAML 模板？）、需要什么权限、在 26H2 上是否仍可用、与随影注入是否冲突。**不下载/运行第三方二进制**。
+3. **Q3 轻路径**：随影已有的 `IXamlDiagnostics` + `IVisualTreeService::SetProperty` 能否定位并改任务栏按钮的布局属性（宽度/模板/可见性/列定义），还是合并逻辑在 C++ 侧根本改不了？给明确"能 / 不能 / 部分能"。
+4. **Q4 风险**：崩 explorer 的形态与恢复、杀软/EDR 检测面、Windows 大版本更新必然失效、与 TranslucentTB/Windhawk 共存冲突。
+5. **Q5 最小验证步骤**：编号表格（步骤 / 动作 / 预期 / 判定 / 回滚）。**第一步必须只读或极低风险**（读注册表、枚举控件树打印 Name/类型），不许一上来就 patch explorer.exe。第一步失败要说明哪条路径出局、下一条是什么。
+
+纪律：只读；不改系统状态；不装软件；查不到写"未核实"，不许编造 API 名与版本号。
+
+### 4.2 阶段二：抽共享壳（依赖 4.1 的结论）
+
+- 把托盘、设置页、配置落盘、i18n、日志、注入宿主抽成 `crates/wb-shell`；
+  着色从 `shadebar-app` 抽成 `crates/wb-recolor`。
+- **`config.rs`（1064 行、`SettingKey` 单枚举）必须先拆**，否则壳与功能循环依赖。
+  拆法分两步且不许合并：第一步只搬归属、**落盘字节不动**（键仍用 `"S-13"` 与老文件对齐）；
+  第二步才切分表 `{"schema":2,...}` + 纯函数迁移。
+- **必须先补真正的 schema 版本字段**：现在 `config.json` 里的 `version` 是"改一次加一"的
+  **热重载计数，不是 schema 版本**。阶段二改配置结构前不补，老用户升级就有读坏配置的风险。
+- 迁移防回归：fixture 前后逐项断言；tmp → 改名旧文件 v1 → 改名正式；load 兜底顺序先新后旧最后才判损坏；
+  数据目录仍是 `%LOCALAPPDATA%\ShadeBar\`；真机装 v1.5.5 改 5 项后升级逐项比对。
+- 阶段二完成后，托盘常驻判据才能执行；阶段一不要用"两者都必须常驻"当判据。
+
+### 4.3 其它待办
+
+- **README 里还留着旧仓库地址** `github.com/Yi-One1/ShadeBar`，需要改成 `BarWright`（README 是随影门面，先让用户过目新版文案）。
 - 悬停高亮块（S-32 / S-34~S-37）：生产载荷尚未实现。
 - 多显示器：1.x 只处理含任务栏的主屏。
 - 崩溃恢复：`RegisterApplicationRestart` 仅在注释里，未接线。
 - 日志：单文件追加 + 262144 字节轮转，未实现按天切分。
 - 载荷副本：`%LOCALAPPDATA%\ShadeBar\ShadeBarTap_v*.dll` 无清理（有意设计）。
-- 自启项跟随“最后运行的那个 exe”：从 `target\` 启动过就指回 `target\`。
+- 自启项跟随"最后运行的那个 exe"：从 `target\` 启动过就指回 `target\`。
 - 非 TTB 的第三方诊断消费者若在随影自动重连之后才连接，仍需手动哨兵兜底。
+- 既有 clippy 风格 warning 约 70 条（dead_code 46 + 风格 lint 若干），**本轮零新增**，未清。
 
 ---
 
@@ -115,13 +198,18 @@
 | 开机后指示条不着色（旧） | 首拍重放 + `Advise` 返 `E_UNEXPECTED` | v1.5.2 起只订阅一次 |
 | 一部分指示条永远不亮（旧） | 宿主重复注入拿到失效连接 | v1.5.3 注入前探测存活 |
 | 指示条状态切换色滞后 ~2 s | `OnElementStateChanged` 对指示条不触发 | 250 ms 轮询 `ActualWidth` |
-| 托盘图标“改了没变” | 只有 `Base` 层 `InnerTextBlock` 可见 | 按父级名收 `Base` 层 |
-| 托盘箭头“改了没变”（**误报**） | 箭头一直是白的 | 勿再查箭头 |
+| 托盘图标"改了没变" | 只有 `Base` 层 `InnerTextBlock` 可见 | 按父级名收 `Base` 层 |
+| 托盘箭头"改了没变"（**误报**） | 箭头一直是白的 | 勿再查箭头 |
 | 以为写入成功就生效 | `SetProperty` 返回 `S_OK` 只代表写进去 | 写完回读画刷 `Color` |
 | 跑完 `cargo test` 机器着色全失效 | 测试启动真实服务 / 写真实注册表 | 已隔离（`6bd7223` 等） |
 | 日志证据消失 | `payload.log` 262144 字节轮转 | 取证前先归档 |
 | `HitTest` 恒 `E_INVALIDARG` | 此 Win11 诊断会话下不可用 | 已否决 |
 | 软件在跑、托盘没图标 | 不响应 `TaskbarCreated`；`added` 失败不清零 | 广播补挂 + 失败归零 |
+| **打包覆盖已发布件** | `build.ps1` 用新构建覆盖同名 `dist` 文件 | 同名不覆盖、另存 `.new.exe`；已发布原件从 Release 下回并校验 md5 |
+| **exe 比对误报 49%** | LTO 重排让代码搬家，按字节位置比 | 用 `tools/compare-exe-builds.py` 内容口径；体积其实一字不差 |
+| **验收判据永远不成立** | "两次构建 md5 相同"无视 PE TimeDateStamp | 换四条可执行判据；判据本身也要被验收 |
+| **壳层硬编码产品名** | 设置页标题写死"随影 ShadeBar" | 改成 `identity::current().full_name()`；字符串字面量不许写死产品名 |
+| **版本号取错来源** | `--version` 读家族库版本 | 统一取产品 crate 的 `CARGO_PKG_VERSION` |
 
 ---
 
@@ -130,23 +218,27 @@
 ### 6.1 构建与测试
 
 ```bash
-cd "<repo>"
+cd "E:\Projects\BarWright"
 
 # 载荷（C++，必须先编，宿主编译期内嵌它）
 & 'C:\Program Files\Git\bin\bash.exe' payload/build.sh
 
 # 宿主 / 测试 / 打包
-cargo build --release
-cargo test --release            # 235 项
-powershell -ExecutionPolicy Bypass -File build.ps1
+cargo build --release --bin shadebar-app --bin barwright-app
+cargo test --release --workspace       # 258 passed, 1 ignored
+cargo clippy --workspace --all-targets # 0 error
+powershell -ExecutionPolicy Bypass -File build.ps1                  # 随影
+powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright
 
 # 回归分析（均带 --self-test）
 python tools/check_payload_sync.py
 python tools/check_reconnect_logic.py --self-test
 python tools/check_shutdown_logic.py --self-test
 python tools/check_indicator_coldboot.py --self-test
+python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 ```
 
+预览：双击根目录 `2. 随影ShadeBar一键启动预览.bat`（重编并启动 `target\` 最新版，不覆盖 `dist\`）。
 `payload/build/`、`dist/verify/`、`dist/compare/` 是构建中间物，不进仓库。
 
 ### 6.2 本机硬限制（踩过）
@@ -154,17 +246,21 @@ python tools/check_indicator_coldboot.py --self-test
 - 工具调用起的 GUI 进程会被回收：启动与断言必须写在同一命令里。
 - 截图必须先征得用户同意（用户长期规则）。
 - 工具链：VS `D:\APP\VS2026`（MSVC 14.52.37025）、Windows SDK 10.0.26100.0。
-- Git 远端 `git@github.com:Yi-One1/ShadeBar.git`（SSH 可用）；`gh` CLI 已安装并登录（Yi-One1）。
+- Git 远端 `git@github.com:Yi-One1/BarWright.git`（**SSH 可用；HTTPS 报 `Empty reply from server`**）；
+  `gh` CLI 已登录 Yi-One1，用它查 Release / 仓库信息正常；**`curl` 在本机不通**（exit 7）。
+- Bash 里不能调 PowerShell（安全策略拦截）；打包要用 PowerShell 工具。
+- PowerShell 输出中文路径会显示乱码（编码问题），不影响实际文件。
 - dist 版进程名 `随影ShadeBar_v<ver>`，`target` 版是 `shadebar-app`；单实例互斥会让后者启动即退出——测新代码前先按 PID 停旧实例。
-- Bash 里不能调 PowerShell；Win+R 不支持 `type` 等 cmd 内置命令。
+- Win+R 不支持 `type` 等 cmd 内置命令。
 
 ### 6.3 数据与路径
 
-- 配置：`%LOCALAPPDATA%\ShadeBar\config.json`（49 项编号）
+- 配置：`%LOCALAPPDATA%\ShadeBar\config.json`（49 项编号；`version` 字段是热重载计数，不是 schema 版本）
 - 日志：`payload.log`（载荷，带毫秒时间戳，262144 字节轮转）、`shadebar.log`（宿主）
 - 载荷副本：`%LOCALAPPDATA%\ShadeBar\ShadeBarTap_v<ver>_<指纹>.dll`
 - 手动重连哨兵：`%LOCALAPPDATA%\ShadeBar\reconnect.req`（创建即触发，载荷消费后删除）
 - 探针触发：`%LOCALAPPDATA%\ShadeBar\probe.trigger`（只读探针，默认关闭）
+- 栏匠数据目录（阶段一已隔离）：`%LOCALAPPDATA%\BarWright\`
 - 采样分区：时钟 93–99%、托盘 84–93%、图标区 0–84%
 
 ### 6.4 关键参数
@@ -172,29 +268,35 @@ python tools/check_indicator_coldboot.py --self-test
 - IPC `ShadeBarIpc` **80 字节**；`reserved[0]` 元素掩码、`[1]` 代际、`[2]` 探针触发、`[6]` 载荷活跃计数。
 - `SettingKey as usize` 队列位序，新增项只能追加末尾（`SETTING_COUNT`=49）。
 - 分项色：S-52/53 正常条、S-54/55 选中条、S-56/57 托盘、S-58/59 时间日期；S-60 正常条不透明度。
-- 采样必须用屏幕 DC，不能用窗口 DC；体积约 672 KB；`windows` 锁 `=0.58.0`。
+- 采样必须用屏幕 DC，不能用窗口 DC；体积约 687 KB（v1.5.6 实测 703488 B）；`windows` 锁 `=0.58.0`。
 
 ---
 
 ## 7. 用户偏好（长期有效）
 
 - 语言：简体中文。
-- 截图前必须询问并取得同意。
+- 截图前必须询问并取得同意（保护个人隐私，任何窗口/区域/全屏/录屏都算）。
 - 安装软件先问、由用户选路径；删除文件先列清单、说明影响、获授权后再删。
 - 版本号严格 SemVer 2.0.0；修 bug 是 PATCH，新功能是 MINOR。
 - 每组实机验收，说「没问题」才继续；汇报带任务清单与进度。
-- 不要替用户判断“这个不重要”；发现问题先说清根因，再给方案。
-- 不要用“应该没问题”交差，必须有证据。
+- 用户自述是外行：解释要给结论和理由，避免术语堆砌；不可逆操作先问。
+- 不要替用户判断"这个不重要"；发现问题先说清根因，再给方案。
+- 不要用"应该没问题"交差，必须有证据。禁止 emoji 图标。
 
 ---
 
-## 8. 证据索引
+## 8. 证据与文档索引
 
 | 路径 | 内容 |
 |---|---|
-| `evidence/INVESTIGATION-STATUS.md` | 总览：根因、实证、修复闭环 |
+| `docs/00-repo-layout.md` | 仓库布局与依赖规则**唯一定义**；四条判据、标识符外溢检查、命名沿革、exe 比对口径 |
+| `evidence/stage1-qa.md` | 阶段一验收与两轮复验全过程（原 No-Go 记录保留） |
+| `docs/03-recolor-mechanism.md` | 随影改色机制、元素定位表与全部踩坑 |
+| `docs/02-architecture.md` | 架构规格（**顶部有历史命名提示**；文中 crate 名为历史命名，现状以 00-repo-layout.md 为准） |
+| `evidence/INVESTIGATION-STATUS.md` | 冷开机根因、实证数据与最终结论 |
 | `evidence/coldboot-20261127/FINDINGS.md` | 冷开机根因首证（Add 停在 201、ind 恒为 1） |
 | `evidence/coldboot-20261127/IVTS-feasibility.md` | 接口论证（含官方来源） |
 | `evidence/coldboot-20261127/{before,after}/` | 首轮冷开机前后日志 |
 | `evidence/probe*-coldboot-20261127/` | HitTest 探针两轮记录（已否决） |
 | `evidence/tap-consume-20261127/` | 唯一消费者 A/B 实证（**本地保留，未入库**，含机器路径） |
+| `tools/compare-exe-builds.py` | exe 内容口径比对（禁 `Get-FileHash` 的直接原因） |
