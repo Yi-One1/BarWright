@@ -28,7 +28,7 @@
 |---|---|---|
 | Q1 旧注册表开关在 26H2 是否仍被消费 | **倾向"仍在读、但 26H2 未实机确认"**。本机 `TaskbarGlomLevel` 存在且为 0；社区 mod 通过覆盖该值的读取来改变合并行为，说明任务栏代码仍在读它。 | 本机读取=已核实；"是否生效"=未核实 |
 | Q2 社区工具用什么手段 | ExplorerPatcher：`dxgi.dll` 搜索顺序劫持（需管理员写 `C:\Windows`），恢复 Win10 任务栏；Windhawk：服务注入 explorer + 符号扫描 hook + XAML 元素操作 + 覆盖注册表读取。两者都依赖未公开符号。 | 公开资料=已核实；26H2 可用性=未核实 |
-| Q3 现有 `IXamlDiagnostics` 轻路径能否做到 | **部分能**：定位任务栏按钮、改元素属性（宽度/可见性/前景色）**可能可行**；改变"分组本身"**不能**——分组在任务栏数据/布局层，`SetProperty` 只改元素属性。 | 代码与文档已核实；实际效果=未实测 |
+| Q3 现有 `IXamlDiagnostics` 轻路径能否做到 | **部分能**：定位任务栏按钮、改元素属性（宽度/可见性/前景色）**可能可行**；改变"分组本身"**不能**。隐藏标签在社区成熟实现里是 **hook `HasLabel` getter**，不是元素属性，纯 `SetProperty` 能否稳定替代未验证。 | 代码与文档已核实；实际效果=未实测 |
 | Q4 风险 | 原生设置路线风险低；hook / 补丁路线会崩 explorer、被杀软盯上、随 Windows 更新必然失效，并与随影的 XAML 诊断抢同一进程。 | 推断 + 历史实证 |
 | Q5 最小验证步骤 | 见 §6。第一步只读；第二步是"看设置页是否有三档"（零改动）；第三步改设置页需你授权，可一键回滚。 | 本机只读部分已完成 |
 
@@ -38,6 +38,17 @@
 - 产品需要先回答一个问题：**「不合并」时标签能不能接受显示？**
   - 能接受 → 栏匠第一个功能可能降级为"写系统设置 + 重启 explorer"，零注入，和随影完全不是一个风险等级。
   - 不能接受（必须隐藏标签）→ 才需要进入 hook 路线，才需要独立载荷、独立失败域、默认关闭这些约束。
+
+### 0.4 用户实机确认（2026-12-01，决定性输入）
+
+用户在本机设置页确认：**「合并任务栏按钮并隐藏标签」只有两档——「不合并 + 显示标签」与「合并 + 隐藏标签」**。
+因此：
+
+1. **26H2 原生「不合并」确实存在**（此前"是否还有该能力"的疑问关闭）；
+2. **产品目标就是非原生组合**：用户明确表示"正是因为缺「不合并 + 隐藏标签」才做这个功能"；
+3. 「只写系统设置」的零注入方案**出局**，必须解决"不合并状态下隐藏标签"；
+4. 后续技术验证只围绕一个问题：**隐藏标签用 XAML 属性够不够，还是必须 hook 任务栏的 ViewModel / 布局函数。**
+
 
 ---
 
@@ -53,6 +64,7 @@
 | `HKCU\...\Explorer\Advanced\TaskbarGlomming` | 不存在 | 旧 Win10 键，未使用 |
 | `HKCU\...\Explorer\Advanced\SystemSettings_DesktopTaskbar_GroupingMode` | 不存在 | 见 §2.3 的文档歧义 |
 | `HKCU\...\Explorer\Taskband` | 存在（Favorites* 等） | 任务栏固定项数据 |
+| `Taskbar.View.dll` | `2609.12001.100.0`（9.9 MB） | `C:\Windows\SystemApps\MicrosoftWindows.Client.Core_cw5n1h2txyewy\`；本机无 PDB |
 | `TaskbarDa` / `TaskbarSd` | 0 / 1 | 小组件 / 搜索，与本功能无关 |
 
 > 采集方式：PowerShell `Get-ItemProperty`，只读。未修改任何值，未重启 explorer。
@@ -156,17 +168,37 @@
 | 定位任务栏按钮（`TaskListButton`）及标签元素 | **能（高置信）** | 任务栏是 XAML 树；Windhawk 的自定义实现就是直接操作 `IconPanel` / `TaskListButton` 的 XAML 元素 |
 | 改元素宽度、可见性、前景色等视觉属性 | **可能能，但会被覆盖** | `SetProperty` 只改元素属性；布局 pass、VisualState、数据绑定都可能把它改回去。写完必须回读并观察一段时间 |
 | 把"已合并的一个按钮"拆成多个独立按钮 | **不能** | 分组由任务栏的数据/布局层决定（`CTaskGroup`、`CTaskListWnd_GroupChanged` 等），`SetProperty` 改不了 ItemsSource 或分组模型 |
-| 在"不合并"状态下隐藏标签 | **可能能，但非原生** | Windhawk 走的是 `ITaskbarAppItemViewModel_HasLabels` 或自定义 `TextBlock`；纯 XAML 隐藏可能被 VisualState 恢复，需实测 |
+| 在"不合并"状态下隐藏标签 | **社区实现不是改元素，而是 hook getter** | Windhawk 的 `noLabelsWithoutCombining` 模式：hook `ITaskbarAppItemViewModel::get_HasLabel` 并令其返回 false（见 §4.3）。纯 XAML 隐藏是待验证的替代方案，未证实稳定 |
 
-### 4.3 结论：能 / 不能 / 部分能
+### 4.3 决定性证据：标签可见性由 ViewModel getter 决定
+
+2026-12-01 直接阅读 Windhawk Taskbar Labels mod 源码（GPLv3，仅作原理参考，不复制代码）确认：
+
+- 目标组合 `noLabelsWithoutCombining` 的实现是两步：
+  1. **分组**：hook `RegGetValueW`，把 `TaskbarGlomLevel` / `MMTaskbarGlomLevel`
+     的读取结果从 0 改成 2（强制"从不合并"）；这证明任务栏代码确实在运行时读这两个值。
+  2. **标签**：hook `TaskListWindowViewModel_ITaskbarAppItemViewModel_get_HasLabel`
+     与 `TaskListGroupViewModel_..._get_HasLabel`，在原函数返回后把 `*hasLabels` 改成 false。
+- 也就是说：**标签显不显示由 ViewModel 的 `HasLabel` getter 决定，不是 XAML 元素的普通属性。**
+  纯 `SetProperty` 想达到同样效果，只能事后改标签元素的可见性/宽度，是否会被布局或
+  绑定刷回，必须实机验证。
+- 本机环境：`Taskbar.View.dll` 位于
+  `C:\Windows\SystemApps\MicrosoftWindows.Client.Core_cw5n1h2txyewy\Taskbar.View.dll`，
+  版本 `2609.12001.100.0`，约 9.9 MB；**本机没有 PDB 符号文件**（系统目录与常见符号缓存均无）。
+  Windhawk 能 hook 这些内部函数，靠的是符号服务器解析 PDB；自研产品要复刻，
+  需要自己解决"符号解析或特征码扫描"这一层。
+
+
+### 4.4 结论：能 / 不能 / 部分能
 
 **部分能。**
 
 - "不合并"本身：`SetProperty` 做不到，必须靠①系统原生设置，或②hook 任务栏分组逻辑。
-- "隐藏标签"：在"不合并"前提下，纯 XAML 有可能做到（隐藏标签元素），但稳定性未验证；Windhawk 选择了 hook ViewModel 属性，说明纯属性路径可能不够稳。
-- 因此存在一条**混合路径**（候选，未验证）：
-  **原生设置开启"不合并" → 用 XAML 隐藏标签**。
-  这条路径不需要二进制补丁，但需要实机验证"隐藏标签是否会被重新布局刷回"。
+- "隐藏标签"：社区成熟方案（Windhawk）是 hook `HasLabel` getter；纯 XAML 事后隐藏是**待验证的替代方案**，可能被布局或绑定刷回。
+- 因此有两条候选路径（都要实机验证）：
+  1. **低风险候选**：原生设置开启"不合并" → 用 XAML `SetProperty` 隐藏标签并调整按钮宽度；若稳定，不需要任何内部 hook。
+  2. **高成本候选**：原生设置开启"不合并" → hook `Taskbar.View.dll` 的 `HasLabel` getter；需要符号解析/特征码扫描，随 Windows 更新易失效。
+- 两条路径都要先确认一个前提：**"不合并"可以通过系统设置稳定开启**（§0.4 已确认选项存在，效果待你实测）。
 
 ---
 
@@ -191,22 +223,24 @@
 | # | 动作 | 预期 | 判定 | 回滚 | 风险 |
 |---|---|---|---|---|---|
 | 1 | 已做：读系统版本与 `TaskbarGlomLevel` | 26H2 / 26300.9974；DWORD=0 | 已完成，见 §1 | 无 | 零 |
-| 2 | 你打开「设置 → 个性化 → 任务栏 → 任务栏行为」，看「合并任务栏按钮并隐藏标签」是否有三档、当前是哪一档 | 若有"从不"选项，说明 26H2 原生支持不合并 | 有三档=原生能力存在；只有两档=26H2 可能移除了该能力（则 Q1 转向"无效"） | 不改任何东西 | 零 |
+| 2 | 已做（用户确认）：设置页「合并任务栏按钮并隐藏标签」的档位 | 只有「不合并 + 显示标签」「合并 + 隐藏标签」两档 | **已确认**：26H2 原生「不合并」存在；目标组合非原生，见 §0.4 | 未改动 | 零 |
 | 3 | （需授权）在同一个设置页把该选项改成「从不」，观察任务栏 | 每个窗口一个按钮、显示标签 | 生效=不合并可行，且无需补丁；不生效=原生路线出局 | 改回原档位（如"始终"），可即时恢复 | 低（可逆，仅系统设置） |
 | 4 | （需授权）用现有只读探针枚举任务栏 XAML 树，打印 `TaskListButton` / 标签元素的 Name 与类型 | 能看到按钮与标签元素 | 能枚举=Q3 的"定位"成立；不能=轻路径出局 | 停止探针，不写任何属性 | 中（注入，但只读） |
 | 5 | （需授权）在受控会话里 `SetProperty` 隐藏一个标签元素，观察 10 分钟 | 标签消失且不被刷回 | 稳定=混合路径可行；被刷回=必须 hook | `ClearProperty` 还原；explorer 异常则重启 explorer | 中高（写 XAML） |
 
-**若第 3 步证明"不合并"原生可用，第 1 个功能建议先交付"不合并（显示标签）"；"隐藏标签"作为第二个开关单独评估。**
+**用户已明确只接受「不合并 + 隐藏标签」，因此第 3 步只是建立验证基线（先让系统进入不合并），不是交付方案；真正的关键在第 4–5 步：标签元素能否定位、隐藏后能否保持。**
 
 ---
 
 ## 7. 未核实清单（不许当结论用）
 
 1. 26H2（26300.9974）是否仍消费 `TaskbarGlomLevel`，以及写 REG_SZ `SystemSettings_DesktopTaskbar_GroupingMode` 是否才是正确入口。
-2. 26H2 的设置页是否仍提供「从不合并」三档。
+2. ~~26H2 的设置页是否仍提供「从不合并」三档~~ **已确认：只有两档，原生不合并存在（§0.4）。**
 3. Windhawk / EP 在 26H2 上是否仍可用。
 4. `SetProperty` 隐藏任务栏标签后，能否在布局刷新/窗口增减后保持。
 5. 栏匠独立载荷与随影载荷同时驻留 explorer 的稳定性（未实测）。
+6. 本机没有 `Taskbar.View.dll` 的 PDB，`HasLabel` 等内部符号能否稳定解析（需符号服务器或特征码扫描）。
+7. 原生「不合并」切换后的实际效果与持久性（选项已确认存在，效果待实测）。
 
 ---
 
@@ -220,6 +254,7 @@
 - [Pureinfotech：Taskbar labels and never combine](https://pureinfotech.com/show-taskbar-labels-never-combine-windows-11/)
 - [WindowsDebloat：Combine taskbar never](https://windowsdebloat.com/tweaks/combine-taskbar-never)
 - [Windhawk Taskbar Labels mod 源码](https://mods.windhawk.net/mods/taskbar-labels.wh.cpp)
+- [Windhawk Taskbar Labels 源码（GitHub，`HasLabel` hook 与 `RegGetValueW` 覆盖见 §4.3）](https://github.com/m417z/my-windhawk-mods/blob/master/mods/taskbar-labels.wh.cpp)
 - [DeepWiki：Windhawk Taskbar Labels 实现解析](https://deepwiki.com/m417z/my-windhawk-mods/5.2-taskbar-labels)
 - [DeepWiki：ExplorerPatcher 注入机制](https://deepwiki.com/valinet/ExplorerPatcher/1-overview)
 - [DeepWiki：ExplorerPatcher 任务栏定制](https://deepwiki.com/zetaloop/ExplorerPatcher/4.1-taskbar-customization)
