@@ -41,7 +41,7 @@
 #define GLOM_DATA_DIR   L"\\BarWright"
 #define GLOM_LOG_NAME   L"glom-payload.log"
 #define GLOM_STATE_NAME L"labels.state"
-#define GLOM_MUTEX_NAME L"Local\\BarWright.GlomTap.Loaded"
+#define GLOM_MUTEX_NAME L"Local\\BarWright.GlomTap.Loaded.v1"
 
 // ---------------------------------------------------------------- 日志
 
@@ -238,6 +238,12 @@ public:
                     if (lh == element.Handle) { dup = true; break; }
                 }
                 if (!dup) g_labelHandles.push_back(element.Handle);
+                static LONG logged = 0;
+                if (InterlockedIncrement(&logged) <= 5) {
+                    LogW(L"[Glom] label type=%s handle=%llu",
+                         element.Type ? element.Type : L"?",
+                         (unsigned long long)element.Handle);
+                }
                 if (g_wantHide) InterlockedExchange(&g_dirty, 1);
             }
             (void)relation;
@@ -348,20 +354,19 @@ static void ApplyLabels() {
     if (g_wantHide) {
         int okN = 0, failN = 0;
         for (InstanceHandle lh : labels) {
-            if (g_hiddenLabels.find(lh) != g_hiddenLabels.end()) continue;
+            // 每次都重写：任务栏的视觉状态/布局 pass 可能把 Visibility 刷回去，
+            // 只写一次会出现"日志成功、屏幕没变"。每 2 秒重写一次（见 Worker）。
             const bool ok = SetVisibility(lh, L"Collapsed");
             g_hiddenLabels[lh] = ok ? 1 : 0;
             if (ok) ++okN; else ++failN;
         }
-        if (okN || failN) {
+        // 重写是常态，只在数量/失败数变化时打日志，避免每秒刷屏。
+        static size_t lastKnown = (size_t)-1;
+        static int lastFail = -1;
+        if (g_hiddenLabels.size() != lastKnown || failN != lastFail) {
+            lastKnown = g_hiddenLabels.size();
+            lastFail = failN;
             LogW(L"[Glom] hide labels ok=%d fail=%d known=%zu", okN, failN, g_hiddenLabels.size());
-        }
-        // 期间可能又有新标签进来：再扫一遍标记（句柄来自回调，不跨时点持有）。
-        for (InstanceHandle lh : labels) {
-            if (g_hiddenLabels.find(lh) == g_hiddenLabels.end()) {
-                InterlockedExchange(&g_dirty, 1);
-                break;
-            }
         }
     } else if (!g_hiddenLabels.empty()) {
         int okN = 0, failN = 0;
@@ -548,6 +553,7 @@ static DWORD WINAPI Worker(LPVOID) {
 
     bool connecting = false;
     ULONGLONG lastInit = 0;
+    ULONGLONG lastApply = 0;
 
     for (;;) {
         const ULONGLONG now = GetTickCount64();
@@ -559,6 +565,13 @@ static DWORD WINAPI Worker(LPVOID) {
             const bool ok = InitTap();
             connecting = false;
             LogW(L"[Init] 连接%s", ok ? L"成功" : L"失败，稍后重试");
+            InterlockedExchange(&g_dirty, 1);
+        }
+
+        // 隐藏期间每 2 秒重写一次 Visibility：任务栏的视觉状态可能把它刷回去，
+        // 单次写入会出现"日志成功、屏幕不变"。
+        if (g_advised && g_wantHide && now - lastApply >= 2000) {
+            lastApply = now;
             InterlockedExchange(&g_dirty, 1);
         }
 

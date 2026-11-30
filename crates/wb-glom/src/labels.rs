@@ -49,7 +49,10 @@ use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProces
 pub const STATE_FILE_NAME: &str = "labels.state";
 
 /// 载荷加载后创建的命名互斥体。宿主据此判断"这个 explorer 里已有载荷"。
-pub const PAYLOAD_MUTEX: &str = r"Local\BarWright.GlomTap.Loaded";
+///
+/// 带协议版本 `.v1`：控制通道语义变了就升级版本，旧载荷不会挡住新载荷；
+/// 通道不变时保持同名，避免同一功能在 explorer 里叠多份。
+pub const PAYLOAD_MUTEX: &str = r"Local\BarWright.GlomTap.Loaded.v1";
 
 const HIDE_TEXT: &str = "hide\n";
 const SHOW_TEXT: &str = "show\n";
