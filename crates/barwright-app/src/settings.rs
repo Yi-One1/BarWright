@@ -1,23 +1,32 @@
-//! 栏匠自己的配置项：两项开关，落盘走共享壳（[`wb_shell::config_store`]）。
+//! 栏匠自己的配置项，落盘走共享壳（[`wb_shell::config_store`]）。
 //!
-//! 落盘是**位置数组**，下标含义见 [`ITEM_UNMERGE`] / [`ITEM_HIDE_LABELS`]；
-//! 数组长度与顺序一旦发布就不可变，新增项只能追加在尾部。
+//! 落盘是**位置数组**，前两项见 [`ITEM_UNMERGE`] / [`ITEM_HIDE_LABELS`]，
+//! 其后紧跟着色功能的布尔项（顺序由 [`ColorSettings`] 决定，见
+//! [`wb_recolor::settings::ColorSwitch::ALL`]）。
 //!
-//! 两项**默认关闭**：功能装好不等于启用，必须由用户在托盘菜单里显式打开。
+//! 数组长度与顺序一旦发布就不可变，新增项只能追加在尾部——否则旧配置文件里
+//! 的下标会整体错位，用户升级后会发现"我明明关了的开关自己开了"。
+//!
+//! 注意总开关**默认关闭**：功能装好不等于启用，用户显式打开才动系统。
+//! （着色项里只有总开关默认关，其余默认开，这样一打开总开关就是一套合理配置。）
 
 use std::path::Path;
 
 use wb_core::SbResult;
+use wb_recolor::settings::ColorSettings;
 use wb_shell::config_store;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = 2;
+pub const ITEM_COUNT: usize = 2 + ColorSettings::COUNT;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
 
 /// 下标 1：「隐藏任务栏标签」开关。
 pub const ITEM_HIDE_LABELS: usize = 1;
+
+/// 着色布尔项的起始下标；其后顺序与 [`wb_recolor::settings::ColorSwitch::ALL`] 一致。
+pub const ITEM_COLOR_BASE: usize = 2;
 
 /// 栏匠的配置值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,6 +35,8 @@ pub struct Settings {
     pub unmerge: bool,
     /// 隐藏任务栏按钮上的标签。
     pub hide_labels: bool,
+    /// 着色功能的布尔项。
+    pub color: ColorSettings,
 }
 
 impl Settings {
@@ -34,16 +45,23 @@ impl Settings {
     /// 缺项不做补齐写回：写回由调用方在用户改动时触发，避免启动即改写用户文件。
     #[must_use]
     pub fn from_values(values: &[i64]) -> Self {
+        // 切片越界由 `ColorSettings::from_values` 自己处理（缺项取默认值），
+        // 所以旧的两项配置文件读进来仍是"两项按原值、着色按默认"。
+        let tail = values.get(ITEM_COLOR_BASE..).unwrap_or(&[]);
         Self {
             unmerge: is_on(values.get(ITEM_UNMERGE)),
             hide_labels: is_on(values.get(ITEM_HIDE_LABELS)),
+            color: ColorSettings::from_values(tail),
         }
     }
 
     /// 序列化为位置数组（长度恒为 [`ITEM_COUNT`]）。
     #[must_use]
     pub fn to_values(self) -> Vec<i64> {
-        vec![on_off(self.unmerge), on_off(self.hide_labels)]
+        let mut values = vec![on_off(self.unmerge), on_off(self.hide_labels)];
+        values.extend(self.color.to_values());
+        debug_assert_eq!(values.len(), ITEM_COUNT);
+        values
     }
 }
 
@@ -96,7 +114,15 @@ mod tests {
     #[test]
     fn defaults_are_both_off() {
         assert_eq!(Settings::default(), Settings::from_values(&[]));
-        assert_eq!(Settings::default().to_values(), vec![0, 0]);
+        let values = Settings::default().to_values();
+        assert_eq!(values.len(), ITEM_COUNT, "落盘数组长度必须等于项数");
+        assert_eq!(&values[..2], &[0, 0], "两个任务栏开关默认关");
+        // 着色项：总开关关，其余默认开。
+        assert_eq!(values[ITEM_COLOR_BASE], 0, "着色总开关默认关");
+        assert!(
+            values[ITEM_COLOR_BASE + 1..].iter().all(|v| *v == 1),
+            "着色子项默认全部打开"
+        );
     }
 
     #[test]
@@ -104,11 +130,21 @@ mod tests {
         let settings = Settings {
             unmerge: true,
             hide_labels: false,
+            ..Settings::default()
         };
-        assert_eq!(settings.to_values(), vec![1, 0]);
+        assert_eq!(&settings.to_values()[..2], &[1, 0]);
         assert_eq!(Settings::from_values(&settings.to_values()), settings);
         // 非 0 即开：手工编辑成 2 也按开处理。
         assert!(Settings::from_values(&[2, 0]).unmerge);
+    }
+
+    /// 旧的两项配置文件读进来：两项按原值，着色项取默认——不判损坏、不清空。
+    #[test]
+    fn legacy_two_item_config_keeps_values_and_defaults_color() {
+        let parsed = Settings::from_values(&[1, 0]);
+        assert!(parsed.unmerge);
+        assert!(!parsed.hide_labels);
+        assert_eq!(parsed.color, ColorSettings::default(), "着色项缺失时取默认");
     }
 
     #[test]
@@ -126,6 +162,7 @@ mod tests {
         let settings = Settings {
             unmerge: true,
             hide_labels: true,
+            ..Settings::default()
         };
         save(&path, 3, settings).expect("落盘必须成功");
         let (loaded, outcome) = load(&path);

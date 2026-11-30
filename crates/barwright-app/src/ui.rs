@@ -8,13 +8,18 @@
 //!
 //! ```text
 //!   托盘消息循环 ──┐
-//!                  ├── Arc<Mutex<Runtime>> ── 配置 / 日志 / 系统操作
+//!                  ├── Arc<Mutex<Runtime>> ── 配置 / 日志 / 系统操作 / 着色服务
 //!   窗口线程 ──────┘
 //! ```
 //!
 //! 锁的边界就是 [`Runtime`] 的边界：**持有锁期间不做窗口操作、不再取锁**，
-//! 所以不会死锁。系统操作（写注册表、注入载荷）在锁内做——它们本身很快，
-//! 而且本来就该串行：两个线程同时改同一个开关是没意义的。
+//! 所以不会死锁。系统操作在锁内做——它们本身很快，而且本来就该串行。
+//!
+//! # 开关的键为什么是字符串
+//!
+//! 窗口层（`wb-ui`）服务两个产品，不能认识任何功能名，所以 `ItemId` 是字符串。
+//! 拼错的代价在这里补回来：[`Key`] 是"字符串 → 具体动作"**唯一**的转换点，
+//! 未知字符串一律拒绝并记日志。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,9 +28,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use wb_core::feature::{Availability, Feature};
 use wb_core::identity::ProductIdentity;
 use wb_glom::{labels, unmerge, GlomFeature};
+use wb_recolor::settings::ColorSwitch;
+use wb_recolor::{Hooks, RecolorService};
 use wb_shell::{config_store, logging};
 use wb_ui::{
-    assemble, Capabilities, Group, Model, ProductInfo, SectionContent, SectionId, Toggle, ToggleId,
+    assemble, Capabilities, Group, ItemId, Model, ProductInfo, SectionContent, SectionId, Toggle,
     UiCommand, UiHost,
 };
 
@@ -33,10 +40,53 @@ use crate::settings;
 use crate::VERSION;
 
 /// 内嵌的「隐藏标签」载荷。构建前必须先产出 `payload/build/GlomTap.dll`。
-static PAYLOAD_DLL: &[u8] = include_bytes!(concat!(
+static GLOM_DLL: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../payload/build/GlomTap.dll"
 ));
+
+/// 内嵌的着色载荷。与随影是**同一个 DLL**，但释放到栏匠自己的数据目录，
+/// 文件名带栏匠的版本与内容指纹——两个产品各有一份拷贝，互不覆盖。
+static TAP_DLL: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../payload/build/ShadeBarTap.dll"
+));
+
+/// 栏匠认识的全部开关。
+///
+/// 这是"窗口发来的字符串"与"具体动作"之间唯一的转换点：新加开关要同时改这里、
+/// [`Key::from_id`] 与 [`build_model_with`]，漏一处测试就会红。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// 任务栏按钮不合并。
+    Unmerge,
+    /// 隐藏任务栏标签。
+    HideLabels,
+    /// 着色功能的一个布尔开关。
+    Color(ColorSwitch),
+}
+
+impl Key {
+    /// 窗口里用的稳定 ID。
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Unmerge => "unmerge",
+            Self::HideLabels => "hide-labels",
+            Self::Color(switch) => switch.key(),
+        }
+    }
+
+    /// 由窗口发来的 ID 反查。未知 ID 返回 `None`，调用方据此拒绝。
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "unmerge" => Some(Self::Unmerge),
+            "hide-labels" => Some(Self::HideLabels),
+            other => ColorSwitch::from_key(other).map(Self::Color),
+        }
+    }
+}
 
 /// 托盘与窗口共享的运行期状态。
 pub struct Runtime {
@@ -44,10 +94,12 @@ pub struct Runtime {
     id: &'static ProductIdentity,
     /// 运行日志文件名（相对数据目录）。
     log_file: String,
-    /// 两个开关的当前值。
+    /// 两个任务栏开关 + 着色的一组开关。
     pub settings: settings::Settings,
     /// 配置热重载计数：每次落盘 +1。
     config_version: u64,
+    /// 着色服务。`None` = 没在跑（总开关关着，或启动失败）。
+    service: Option<RecolorService>,
 }
 
 impl Runtime {
@@ -59,6 +111,7 @@ impl Runtime {
             log_file: log_file_name(id),
             settings,
             config_version: 1,
+            service: None,
         }
     }
 
@@ -73,47 +126,49 @@ impl Runtime {
         logging::note(&self.log_file, tag, line);
     }
 
-    /// 把一个开关设成指定值：改配置 → 落盘 → 动系统。托盘与窗口共用这一条路径。
+    /// 把一个开关设成指定值：改配置 → 落盘 → 动系统。
     ///
-    /// 语义是"设为"而不是"取反"：同一条命令重复发送结果相同。
+    /// 托盘与窗口共用这一条路径，**不存在第二套实现**。
     ///
     /// # Errors
     ///
-    /// 功能当前不可用时返回原因（`available=false` 的开关本来也不该被点到，
-    /// 这里是第二道闸）。
-    pub fn set_toggle(&mut self, id: ToggleId, on: bool) -> Result<(), String> {
-        self.set_toggle_with(id, on, GlomFeature.availability())
+    /// 未知 ID；或该功能当前不可用（返回带原因的错误）。
+    pub fn set_toggle(&mut self, id: &ItemId, on: bool) -> Result<(), String> {
+        let key = Key::from_id(id.as_str()).ok_or_else(|| format!("未知开关：{id}"))?;
+        self.set_key(key, on, GlomFeature.availability())
     }
 
     /// [`Runtime::set_toggle`] 的本体，可用性由调用方指定。
     ///
     /// 把可用性抽成参数是为了让"不可用时一个字都不许改"这条能被确定性地测出来——
-    /// 真机上这个功能通常是可用的，测不到那一支。
+    /// 真机上 glom 通常是可用的，测不到那一支。
     ///
     /// # Errors
     ///
-    /// 功能不可用时返回带原因的错误。
-    pub fn set_toggle_with(
-        &mut self,
-        id: ToggleId,
-        on: bool,
-        availability: Availability,
-    ) -> Result<(), String> {
-        if !availability.is_ready() {
-            return Err(format!(
-                "{} 当前不可用：{}",
-                GlomFeature.display_name(),
-                availability.describe()
-            ));
-        }
-        match id {
-            ToggleId::Unmerge => {
-                self.store_toggle(id, on);
-                self.apply_unmerge(on);
+    /// glom 功能不可用时返回带原因的错误。
+    pub fn set_key(&mut self, key: Key, on: bool, availability: Availability) -> Result<(), String> {
+        match key {
+            Key::Unmerge | Key::HideLabels => {
+                if !availability.is_ready() {
+                    return Err(format!(
+                        "{} 当前不可用：{}",
+                        GlomFeature.display_name(),
+                        availability.describe()
+                    ));
+                }
+                self.store(key, on);
+                if key == Key::Unmerge {
+                    self.apply_unmerge(on);
+                } else {
+                    self.apply_hide_labels(on);
+                }
             }
-            ToggleId::HideLabels => {
-                self.store_toggle(id, on);
-                self.apply_hide_labels(on);
+            Key::Color(switch) => {
+                if let Some(next) = apply_to_settings(self.settings, key, on) {
+                    self.settings = next;
+                    self.persist(switch.label(), on);
+                }
+                self.apply_color();
             }
         }
         Ok(())
@@ -122,42 +177,45 @@ impl Runtime {
     /// 把新值写进配置并落盘；值没变就什么都不做。
     ///
     /// **只碰配置，不碰系统**——系统那一步在调用方，测试因此可以只测这一段。
-    fn store_toggle(&mut self, id: ToggleId, on: bool) {
-        let Some(next) = apply_to_settings(self.settings, id, on) else {
+    fn store(&mut self, key: Key, on: bool) {
+        let Some(next) = apply_to_settings(self.settings, key, on) else {
             return;
         };
         self.settings = next;
-        let label = match id {
-            ToggleId::Unmerge => "不合并",
-            ToggleId::HideLabels => "隐藏标签",
+        let label = match key {
+            Key::Unmerge => "不合并",
+            Key::HideLabels => "隐藏标签",
+            Key::Color(switch) => switch.label(),
         };
         self.persist(label, on);
     }
 
     /// 启动时把系统状态收敛到配置：功能可用才动系统。
     pub fn sync_from_settings(&mut self) {
-        if !self.ready() {
-            return;
+        if self.ready() {
+            let (unmerge_on, hide_on) = (self.settings.unmerge, self.settings.hide_labels);
+            self.apply_unmerge(unmerge_on);
+            self.apply_hide_labels(hide_on);
         }
-        let (unmerge_on, hide_on) = (self.settings.unmerge, self.settings.hide_labels);
-        self.apply_unmerge(unmerge_on);
-        self.apply_hide_labels(hide_on);
+        self.apply_color();
     }
 
     /// explorer 重启后：注册表由系统自己重读，托盘要重挂，载荷要重新注入。
+    ///
+    /// 着色服务自己会重连载荷，这里只要把配置再推一遍。
     pub fn reapply_enabled(&mut self) {
-        if !self.ready() {
-            return;
+        if self.ready() {
+            if self.settings.unmerge {
+                self.apply_unmerge(true);
+            }
+            if self.settings.hide_labels {
+                self.apply_hide_labels(true);
+            }
         }
-        if self.settings.unmerge {
-            self.apply_unmerge(true);
-        }
-        if self.settings.hide_labels {
-            self.apply_hide_labels(true);
-        }
+        self.apply_color();
     }
 
-    /// 退出前把系统还给原状：标签恢复显示，不合并写回原值。
+    /// 退出前把系统还给原状：标签恢复显示，不合并写回原值，着色还原。
     ///
     /// **不改配置**：下次启动仍按配置重新应用。
     pub fn restore_system_on_exit(&mut self) {
@@ -166,6 +224,49 @@ impl Runtime {
         }
         if crate::should_restore_unmerge(&self.settings) {
             self.apply_unmerge(false);
+        }
+        self.stop_color("退出");
+    }
+
+    /// 按当前配置启动 / 更新 / 停止着色服务。
+    ///
+    /// 三种情况一条路径：总开关关着就停；已在跑就**热更新**（不重启线程，
+    /// 重启会让任务栏闪一下原色）；没在跑就启动。
+    fn apply_color(&mut self) {
+        let cfg = self.settings.color.to_runtime_cfg();
+        if !cfg.enabled {
+            self.stop_color("总开关关闭");
+            return;
+        }
+        if let Some(service) = &self.service {
+            service.update(cfg);
+            return;
+        }
+        let Some(path) = ensure_tap_dll(self.id) else {
+            self.note("着色", "载荷释放失败，本次无法着色");
+            return;
+        };
+        let hooks = Hooks {
+            log: recolor_log,
+            // 新窗口不展示实时诊断（用户已决定删掉诊断页），这里不回传快照。
+            diag: Box::new(|_| {}),
+            // 窗口靠获得焦点时重读模型刷新，不需要 1 Hz 唤醒。
+            notify: Box::new(|| {}),
+        };
+        match RecolorService::start(path, cfg, hooks) {
+            Ok(service) => {
+                self.service = Some(service);
+                self.note("着色", "着色服务已启动");
+            }
+            Err(e) => self.note("着色", &format!("着色服务启动失败：{e}")),
+        }
+    }
+
+    /// 停掉着色服务（它会自己把颜色还原并关闭载荷）。
+    fn stop_color(&mut self, why: &str) {
+        if let Some(mut service) = self.service.take() {
+            service.stop();
+            self.note("着色", &format!("着色服务已停止（{why}），颜色已还原"));
         }
     }
 
@@ -185,7 +286,7 @@ impl Runtime {
             self.note("标签", "已下发「显示标签」");
             return;
         }
-        let Some(path) = ensure_payload_dll(self.id) else {
+        let Some(path) = ensure_glom_dll(self.id) else {
             self.note("标签", "载荷释放失败，本次无法隐藏标签");
             return;
         };
@@ -214,6 +315,21 @@ impl Runtime {
     }
 }
 
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        // 兜底：进程以任何方式结束，着色都必须把颜色还原，别把任务栏留在半截状态。
+        self.stop_color("进程结束");
+    }
+}
+
+/// 着色服务的日志出口。
+///
+/// `wb-recolor` 只接受 `fn(&str)`（不捕获环境），而日志路径是运行期数据，
+/// 所以这里用产品身份重新算一次文件名——[`log_file_name`] 是唯一来源，不会分叉。
+fn recolor_log(line: &str) {
+    logging::note(&log_file_name(&wb_core::identity::BARWRIGHT), "着色", line);
+}
+
 /// 把一个开关的新值套到配置上。**值没变就返回 `None`**——调用方据此跳过落盘。
 ///
 /// 抽成纯函数是因为"哪个开关写哪个字段"最容易写错：复制粘贴时忘了改字段名，
@@ -221,13 +337,19 @@ impl Runtime {
 /// 落盘或注册表副作用就没法在单测里碰了。
 fn apply_to_settings(
     current: settings::Settings,
-    id: ToggleId,
+    key: Key,
     on: bool,
 ) -> Option<settings::Settings> {
     let mut next = current;
-    match id {
-        ToggleId::Unmerge => next.unmerge = on,
-        ToggleId::HideLabels => next.hide_labels = on,
+    match key {
+        Key::Unmerge => next.unmerge = on,
+        Key::HideLabels => next.hide_labels = on,
+        Key::Color(switch) => {
+            if !next.color.set(switch, on) {
+                return None;
+            }
+            return Some(next);
+        }
     }
     (next != current).then_some(next)
 }
@@ -241,13 +363,19 @@ pub fn log_file_name(id: &ProductIdentity) -> String {
     format!("{}runtime.log", id.log_prefix)
 }
 
-/// 把内嵌载荷释放到产品数据目录并返回可用路径。
-///
-/// 文件名带版本 + 内容指纹：explorer 已加载同名模块时 `DllMain` 不会再执行，
-/// 指纹保证内容变了就一定换一个文件名、加载新代码。
-fn ensure_payload_dll(_id: &ProductIdentity) -> Option<PathBuf> {
+/// 释放「隐藏标签」载荷。
+fn ensure_glom_dll(_id: &ProductIdentity) -> Option<PathBuf> {
     let name = format!("GlomTap_v{}_{}.dll", VERSION, env!("BW_GLOM_TAG"));
-    wb_shell::payload::ensure_embedded(&name, PAYLOAD_DLL)
+    wb_shell::payload::ensure_embedded(&name, GLOM_DLL)
+}
+
+/// 释放着色载荷。
+///
+/// 文件名前缀 `ShadeBarTap` 不变（载荷自身与随影共用），但落在栏匠的数据目录、
+/// 带栏匠的版本与内容指纹，所以两个产品各有一份，谁升级都不会覆盖对方。
+fn ensure_tap_dll(_id: &ProductIdentity) -> Option<PathBuf> {
+    let name = format!("ShadeBarTap_v{}_{}.dll", VERSION, env!("BW_TAP_TAG"));
+    wb_shell::payload::ensure_embedded(&name, TAP_DLL)
 }
 
 /// 窗口那头看到的装配点。
@@ -290,7 +418,7 @@ impl UiHost for WindowHost {
 
     fn command(&self, cmd: UiCommand) -> Result<(), String> {
         let UiCommand::SetToggle { id, on } = cmd;
-        self.lock().set_toggle(id, on)
+        self.lock().set_toggle(&id, on)
     }
 
     fn data_dir(&self) -> Option<PathBuf> {
@@ -305,8 +433,44 @@ pub fn build_model(rt: &Runtime) -> Model {
 
 /// 按指定的可用性建模型。测试用它覆盖"功能不可用"这一支。
 pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
-    let groups = vec![Group::new("behaviour", "行为", toggles(rt, availability))
-        .with_note("改完立刻生效，不需要重启资源管理器。")];
+    let taskbar = vec![
+        Group::new("behaviour", "行为", glom_toggles(rt, availability))
+            .with_note("改完立刻生效，不需要重启资源管理器。"),
+    ];
+    let color = vec![
+        Group::new(
+            "color-basic",
+            "基本",
+            color_toggles(rt, &[ColorSwitch::Enabled, ColorSwitch::Follow]),
+        ),
+        Group::new(
+            "color-elements",
+            "跟随配色的元素",
+            color_toggles(
+                rt,
+                &[
+                    ColorSwitch::Time,
+                    ColorSwitch::Date,
+                    ColorSwitch::Tray,
+                    ColorSwitch::Indicator,
+                ],
+            ),
+        )
+        .with_note("关掉的元素保持系统原色，不受自动配色影响。"),
+        Group::new(
+            "color-regions",
+            "参与判定的区域",
+            color_toggles(
+                rt,
+                &[
+                    ColorSwitch::RegionClock,
+                    ColorSwitch::RegionTray,
+                    ColorSwitch::RegionIcons,
+                ],
+            ),
+        )
+        .with_note("整块关掉时，该区的元素也会一并停用。"),
+    ];
 
     assemble(
         ProductInfo {
@@ -314,25 +478,28 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
             version: VERSION.to_string(),
             data_dir: display_data_dir(rt.id),
         },
-        // 栏匠只带「任务栏」。着色（「颜色」节）在 G2 接进来，这里先不开。
         Capabilities {
             taskbar: true,
+            color: true,
             ..Capabilities::none()
         },
-        vec![SectionContent::new(SectionId::Taskbar, groups)],
+        vec![
+            SectionContent::new(SectionId::Taskbar, taskbar),
+            SectionContent::new(SectionId::Color, color),
+        ],
     )
 }
 
-fn toggles(rt: &Runtime, availability: Availability) -> Vec<Toggle> {
+fn glom_toggles(rt: &Runtime, availability: Availability) -> Vec<Toggle> {
     let specs = [
         (
-            ToggleId::Unmerge,
+            Key::Unmerge,
             "不合并任务栏按钮",
             rt.settings.unmerge,
             "任务栏上的窗口按钮逐个排开，不再折叠成一组。",
         ),
         (
-            ToggleId::HideLabels,
+            Key::HideLabels,
             "隐藏任务栏标签",
             rt.settings.hide_labels,
             "只留图标，去掉按钮上的文字。",
@@ -340,11 +507,31 @@ fn toggles(rt: &Runtime, availability: Availability) -> Vec<Toggle> {
     ];
     specs
         .into_iter()
-        .map(|(id, label, on, hint)| {
+        .map(|(key, label, on, hint)| {
             if availability.is_ready() {
-                Toggle::new(id, label, on).with_hint(hint)
+                Toggle::new(ItemId::new(key.id()), label, on).with_hint(hint)
             } else {
-                Toggle::unavailable(id, label, on, availability.describe()).with_hint(hint)
+                Toggle::unavailable(ItemId::new(key.id()), label, on, availability.describe())
+                    .with_hint(hint)
+            }
+        })
+        .collect()
+}
+
+fn color_toggles(rt: &Runtime, switches: &[ColorSwitch]) -> Vec<Toggle> {
+    switches
+        .iter()
+        .map(|switch| {
+            let toggle = Toggle::new(
+                ItemId::new(switch.key()),
+                switch.label(),
+                rt.settings.color.get(*switch),
+            );
+            let hint = switch.hint();
+            if hint.is_empty() {
+                toggle
+            } else {
+                toggle.with_hint(hint)
             }
         })
         .collect()
@@ -367,6 +554,7 @@ fn data_dir_of(id: &ProductIdentity) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use wb_core::identity::BARWRIGHT;
+    use wb_recolor::settings::ColorSettings;
 
     fn runtime(unmerge: bool, hide_labels: bool) -> Runtime {
         Runtime::new(
@@ -374,120 +562,163 @@ mod tests {
             settings::Settings {
                 unmerge,
                 hide_labels,
+                ..settings::Settings::default()
             },
         )
     }
 
-    /// 栏匠的窗口只有「任务栏」与「关于」两节。
+    fn on(model: &Model, key: &str) -> Option<bool> {
+        model.toggle(&ItemId::new(key)).map(|t| t.on)
+    }
+
+    /// 窗口里出现的开关必须都能反查回动作，且数量等于 [`Key`] 的全集。
+    ///
+    /// 这条是字符串化 ID 的兜底：模型里冒出一个 `from_id` 认不出的键，
+    /// 用户点它只会得到一句"未知开关"。
     #[test]
-    fn model_exposes_taskbar_and_about_only() {
+    fn every_model_toggle_resolves_back_to_a_key() {
+        let model = build_model_with(&runtime(false, false), Availability::Ready);
+        let mut seen = 0;
+        for toggle in model
+            .sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .flat_map(|g| g.toggles.iter())
+        {
+            assert!(
+                Key::from_id(toggle.id.as_str()).is_some(),
+                "模型里的开关 {} 无法反查成动作",
+                toggle.id
+            );
+            seen += 1;
+        }
+        assert_eq!(
+            seen,
+            2 + ColorSettings::COUNT,
+            "开关数量必须等于 Key 的全集（2 个任务栏项 + 着色项）"
+        );
+    }
+
+    /// 栏匠的窗口：任务栏 + 颜色 + 关于，没有「程序」。
+    #[test]
+    fn model_exposes_taskbar_color_and_about() {
         let model = build_model(&runtime(false, false));
         let ids: Vec<SectionId> = model.sections.iter().map(|s| s.id).collect();
-        assert_eq!(ids, vec![SectionId::Taskbar, SectionId::About]);
+        assert_eq!(
+            ids,
+            vec![SectionId::Taskbar, SectionId::Color, SectionId::About]
+        );
         assert!(
-            !model.has_section(SectionId::Color),
-            "着色在 G2 才接进来，现在不该出现「颜色」节"
+            !model.has_section(SectionId::App),
+            "「程序」节要等自启与语言接进来才出现"
         );
     }
 
     /// 窗口上看到的开关状态必须就是配置里的值，不能各存一份。
     #[test]
     fn toggle_state_mirrors_settings() {
-        let model = build_model_with(
-            &runtime(true, false),
-            Availability::Ready,
-        );
-        assert_eq!(model.toggle(ToggleId::Unmerge).map(|t| t.on), Some(true));
+        let model = build_model_with(&runtime(true, false), Availability::Ready);
+        assert_eq!(on(&model, "unmerge"), Some(true));
+        assert_eq!(on(&model, "hide-labels"), Some(false));
         assert_eq!(
-            model.toggle(ToggleId::HideLabels).map(|t| t.on),
-            Some(false)
+            on(&model, "color.enabled"),
+            Some(false),
+            "着色总开关默认关"
         );
 
         let flipped = build_model_with(&runtime(false, true), Availability::Ready);
-        assert_eq!(
-            flipped.toggle(ToggleId::Unmerge).map(|t| t.on),
-            Some(false)
-        );
-        assert_eq!(
-            flipped.toggle(ToggleId::HideLabels).map(|t| t.on),
-            Some(true)
-        );
+        assert_eq!(on(&flipped, "unmerge"), Some(false));
+        assert_eq!(on(&flipped, "hide-labels"), Some(true));
     }
 
-    /// 功能不可用时两个开关都灰显，且都带原因——界面要能解释"为什么点不动"。
+    /// glom 不可用时只灰显两个任务栏开关；着色与它无关，不该被连坐。
     #[test]
-    fn unavailable_feature_greys_out_every_toggle() {
+    fn unavailable_glom_does_not_grey_out_color() {
         let model = build_model_with(
             &runtime(true, true),
             Availability::Unsupported("需要 Windows 11 23H2 及以上"),
         );
-        let toggles: Vec<&Toggle> = model
-            .sections
-            .iter()
-            .flat_map(|s| s.groups.iter())
-            .flat_map(|g| g.toggles.iter())
-            .collect();
-        assert_eq!(toggles.len(), 2, "两个开关都要显示（灰显，不隐藏）");
-        for toggle in toggles {
-            assert!(!toggle.available, "{} 应当灰显", toggle.label);
+        for key in ["unmerge", "hide-labels"] {
+            let toggle = model.toggle(&ItemId::new(key)).expect("开关必须存在");
+            assert!(!toggle.available, "{key} 应当灰显");
             assert_eq!(
                 toggle.unavailable_reason.as_deref(),
-                Some("需要 Windows 11 23H2 及以上"),
-                "{} 缺少原因",
-                toggle.label
+                Some("需要 Windows 11 23H2 及以上")
             );
-            // 灰显不影响显示当前值：用户仍要知道"它现在是开还是关"。
-            assert!(toggle.on, "{} 应保留当前值", toggle.label);
         }
+        let color = model
+            .toggle(&ItemId::new("color.enabled"))
+            .expect("着色开关必须存在");
+        assert!(color.available, "着色不该被 glom 的不可用连坐");
     }
 
     /// 每个开关只改自己的字段。复制粘贴改错字段名时这条会立刻红。
     #[test]
     fn each_toggle_maps_to_its_own_field() {
-        let base = settings::Settings {
-            unmerge: false,
-            hide_labels: false,
-        };
+        let base = settings::Settings::default();
 
-        let after = apply_to_settings(base, ToggleId::Unmerge, true).expect("值变了要返回新配置");
+        let after = apply_to_settings(base, Key::Unmerge, true).expect("值变了要返回新配置");
         assert!(after.unmerge, "「不合并」必须写 unmerge");
         assert!(!after.hide_labels, "「不合并」不许碰 hide_labels");
 
-        let after =
-            apply_to_settings(base, ToggleId::HideLabels, true).expect("值变了要返回新配置");
+        let after = apply_to_settings(base, Key::HideLabels, true).expect("值变了要返回新配置");
         assert!(after.hide_labels, "「隐藏标签」必须写 hide_labels");
         assert!(!after.unmerge, "「隐藏标签」不许碰 unmerge");
+
+        let after = apply_to_settings(base, Key::Color(ColorSwitch::Follow), false)
+            .expect("值变了要返回新配置");
+        assert!(!after.color.get(ColorSwitch::Follow));
+        assert_eq!(
+            after.color.get(ColorSwitch::Enabled),
+            base.color.get(ColorSwitch::Enabled),
+            "改一项颜色开关不许动别的颜色开关"
+        );
+        assert!(!after.unmerge, "改颜色开关不许碰任务栏开关");
     }
 
     /// 值没变时返回 `None`：调用方据此跳过落盘，不产生无意义的写。
     #[test]
     fn unchanged_toggle_yields_none() {
-        let on = settings::Settings {
+        let current = settings::Settings {
             unmerge: true,
             hide_labels: false,
+            ..settings::Settings::default()
         };
-        assert_eq!(apply_to_settings(on, ToggleId::Unmerge, true), None);
-        assert_eq!(apply_to_settings(on, ToggleId::HideLabels, false), None);
-        // 真的要改时才给新配置。
-        assert!(apply_to_settings(on, ToggleId::Unmerge, false).is_some());
+        assert_eq!(apply_to_settings(current, Key::Unmerge, true), None);
+        assert_eq!(apply_to_settings(current, Key::HideLabels, false), None);
+        assert_eq!(
+            apply_to_settings(current, Key::Color(ColorSwitch::Follow), true),
+            None,
+            "着色项默认就是开，再设成开不算变化"
+        );
+        assert!(apply_to_settings(current, Key::Unmerge, false).is_some());
     }
 
-    /// 不可用时改任何开关都必须被拒，且配置一个字节都不动。
-    ///
-    /// 把可用性当参数传，所以这一支在真机上也能测——不必等到一台"功能不可用"的机器。
+    /// 未知 ID 必须被拒绝，而且是"拒绝"，不是"猜一个"。
     #[test]
-    fn set_toggle_is_refused_when_feature_unavailable() {
+    fn unknown_id_is_rejected() {
         let mut rt = runtime(false, false);
         let err = rt
-            .set_toggle_with(
-                ToggleId::Unmerge,
+            .set_toggle(&ItemId::new("color.nope"), true)
+            .expect_err("未知开关必须被拒绝");
+        assert!(err.contains("未知开关"), "错误要说清楚：{err}");
+        assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
+    }
+
+    /// glom 不可用时改任务栏开关必须被拒，且配置一个字节都不动。
+    #[test]
+    fn glom_toggle_is_refused_when_unavailable() {
+        let mut rt = runtime(false, false);
+        let err = rt
+            .set_key(
+                Key::Unmerge,
                 true,
                 Availability::Unsupported("需要 Windows 11 23H2 及以上"),
             )
             .expect_err("不可用时必须拒绝");
         assert!(
             err.contains("需要 Windows 11 23H2 及以上"),
-            "错误里要带原因，界面才能显示：{err}"
+            "错误里要带原因：{err}"
         );
         assert!(!rt.settings.unmerge, "被拒绝的命令不得改配置");
         assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
@@ -497,10 +728,7 @@ mod tests {
     #[test]
     fn data_dir_display_mentions_product() {
         let shown = display_data_dir(&BARWRIGHT);
-        assert!(
-            shown.contains("BarWright"),
-            "数据目录没带产品名：{shown}"
-        );
+        assert!(shown.contains("BarWright"), "数据目录没带产品名：{shown}");
         assert!(shown.ends_with('\\'), "展示形态以分隔符结尾：{shown}");
     }
 }

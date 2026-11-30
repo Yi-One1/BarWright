@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::model::{Model, ToggleId, UiCommand};
+use crate::model::{ItemId, Model, UiCommand};
 
 /// 窗口的尺寸与标题。产品自己决定，本 crate 不猜。
 #[derive(Debug, Clone, PartialEq)]
@@ -67,7 +67,7 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
     let current = host.model();
     match &cmd {
         UiCommand::SetToggle { id, on } => {
-            let Some(toggle) = current.toggle(*id) else {
+            let Some(toggle) = current.toggle(id) else {
                 return Err(format!("窗口发来了未知开关：{id:?}"));
             };
             if !toggle.available {
@@ -88,10 +88,10 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
 /// 免得各写一份"遍历节/组找开关"的代码。
 ///
 /// 找不到该开关时返回 `false`（调用方据此记日志）。
-pub fn set_toggle_value(model: &mut Model, id: ToggleId, on: bool) -> bool {
+pub fn set_toggle_value(model: &mut Model, id: &ItemId, on: bool) -> bool {
     for section in &mut model.sections {
         for group in &mut section.groups {
-            if let Some(toggle) = group.toggles.iter_mut().find(|t| t.id == id) {
+            if let Some(toggle) = group.toggles.iter_mut().find(|t| &t.id == id) {
                 toggle.on = on;
                 return true;
             }
@@ -103,9 +103,14 @@ pub fn set_toggle_value(model: &mut Model, id: ToggleId, on: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{assemble, Capabilities, Group, ProductInfo, SectionContent, SectionId, Toggle};
+    use crate::model::{assemble, Capabilities, Group, ItemId, ProductInfo, SectionContent, SectionId, Toggle};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+
+    /// 测试用的 ID。
+    fn fake_id(name: &str) -> ItemId {
+        ItemId::new(name)
+    }
 
     /// 假装配点：不碰系统，只记下收到的命令。
     struct FakeHost {
@@ -121,16 +126,16 @@ mod tests {
                 "行为",
                 vec![
                     if available {
-                        Toggle::new(ToggleId::Unmerge, "不合并任务栏按钮", false)
+                        Toggle::new(fake_id("unmerge"), "不合并任务栏按钮", false)
                     } else {
                         Toggle::unavailable(
-                            ToggleId::Unmerge,
+                            fake_id("unmerge"),
                             "不合并任务栏按钮",
                             false,
                             "需要 Windows 11 23H2",
                         )
                     },
-                    Toggle::new(ToggleId::HideLabels, "隐藏任务栏标签", false),
+                    Toggle::new(fake_id("hide-labels"), "隐藏任务栏标签", false),
                 ],
             )];
             let model = assemble(
@@ -166,7 +171,7 @@ mod tests {
             let UiCommand::SetToggle { id, on } = cmd;
             let mut model = self.model.lock().expect("模型锁被毒化");
             let _ = self.hide_labels_available;
-            if !set_toggle_value(&mut model, id, on) {
+            if !set_toggle_value(&mut model, &id, on) {
                 return Err(String::from("模型里没有这个开关"));
             }
             self.applied.fetch_add(1, Ordering::SeqCst);
@@ -184,15 +189,15 @@ mod tests {
         let model = dispatch(
             &host,
             UiCommand::SetToggle {
-                id: ToggleId::Unmerge,
+                id: fake_id("unmerge"),
                 on: true,
             },
         )
         .expect("可用开关必须能改");
         assert_eq!(host.applied(), 1);
-        assert_eq!(model.toggle(ToggleId::Unmerge).map(|t| t.on), Some(true));
+        assert_eq!(model.toggle(&fake_id("unmerge")).map(|t| t.on), Some(true));
         // 没被改的开关保持原值。
-        assert_eq!(model.toggle(ToggleId::HideLabels).map(|t| t.on), Some(false));
+        assert_eq!(model.toggle(&fake_id("hide-labels")).map(|t| t.on), Some(false));
     }
 
     /// 语义是"设为"，不是"取反"：同一条命令发两次，结果必须一样。
@@ -202,7 +207,7 @@ mod tests {
     fn repeated_command_is_idempotent() {
         let host = FakeHost::new(true);
         let cmd = UiCommand::SetToggle {
-            id: ToggleId::Unmerge,
+            id: fake_id("unmerge"),
             on: true,
         };
         let first = dispatch(&host, cmd.clone()).expect("第一次");
@@ -218,7 +223,7 @@ mod tests {
         let err = dispatch(
             &host,
             UiCommand::SetToggle {
-                id: ToggleId::Unmerge,
+                id: fake_id("unmerge"),
                 on: true,
             },
         )
@@ -240,7 +245,7 @@ mod tests {
         let err = dispatch(
             &host,
             UiCommand::SetToggle {
-                id: ToggleId::Unmerge,
+                id: fake_id("unmerge"),
                 on: true,
             },
         )
@@ -254,10 +259,10 @@ mod tests {
     fn set_toggle_reports_missing_target() {
         let host = FakeHost::new(true);
         let mut model = host.model();
-        assert!(set_toggle_value(&mut model, ToggleId::Unmerge, true));
-        assert_eq!(model.toggle(ToggleId::Unmerge).map(|t| t.on), Some(true));
+        assert!(set_toggle_value(&mut model, &fake_id("unmerge"), true));
+        assert_eq!(model.toggle(&fake_id("unmerge")).map(|t| t.on), Some(true));
 
         model.sections.clear();
-        assert!(!set_toggle_value(&mut model, ToggleId::Unmerge, true));
+        assert!(!set_toggle_value(&mut model, &fake_id("unmerge"), true));
     }
 }

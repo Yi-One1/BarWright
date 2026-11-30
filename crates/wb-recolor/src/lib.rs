@@ -45,6 +45,7 @@ use wb_core::color::Rgba;
 use wb_core::engine::ScreenBuffer;
 
 pub mod screen;
+pub mod settings;
 
 use crate::screen::GdiScreenSource;
 

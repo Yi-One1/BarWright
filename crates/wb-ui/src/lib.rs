@@ -40,6 +40,6 @@ pub mod window;
 pub use host::{dispatch, set_toggle_value, UiHost, WindowSpec};
 pub use model::{
     assemble, Capabilities, Group, Model, ProductInfo, Section, SectionContent, SectionId, Toggle,
-    ToggleId, UiCommand,
+    ItemId, UiCommand,
 };
 pub use window::Window;

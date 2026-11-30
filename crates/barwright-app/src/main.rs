@@ -51,7 +51,7 @@ use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
 use wb_shell::tray::{IconPixels, MenuItem, TrayIcon, TrayOutcome, TrayRequest, TRAY_LBUTTONUP};
 use wb_shell::{config_store, logging};
-use wb_ui::{ToggleId, Window, WindowSpec};
+use wb_ui::{ItemId, Window, WindowSpec};
 
 /// 本 exe 的版本。**唯一来源是本 crate 的 `Cargo.toml`**，不读 workspace，
 /// 也不读 `wb_core::VERSION`（那是家族共享库的版本，与产品版本不同）。
@@ -230,11 +230,11 @@ impl App {
     fn on_command(&mut self, cmd: u32) -> HostAction {
         match cmd {
             CMD_TOGGLE_UNMERGE => {
-                self.flip_toggle(ToggleId::Unmerge);
+                self.flip_toggle(ui::Key::Unmerge);
                 HostAction::Continue
             }
             CMD_TOGGLE_HIDE_LABELS => {
-                self.flip_toggle(ToggleId::HideLabels);
+                self.flip_toggle(ui::Key::HideLabels);
                 HostAction::Continue
             }
             CMD_OPEN_WINDOW => {
@@ -303,14 +303,15 @@ impl App {
 
     /// 托盘上把开关取反。**走的是与窗口命令同一条路径**（[`ui::Runtime::set_toggle`]），
     /// 两个入口不会各写一套逻辑。
-    fn flip_toggle(&mut self, id: ToggleId) {
+    fn flip_toggle(&mut self, key: ui::Key) {
         {
             let mut runtime = self.lock();
-            let current = match id {
-                ToggleId::Unmerge => runtime.settings.unmerge,
-                ToggleId::HideLabels => runtime.settings.hide_labels,
+            let current = match key {
+                ui::Key::Unmerge => runtime.settings.unmerge,
+                ui::Key::HideLabels => runtime.settings.hide_labels,
+                ui::Key::Color(switch) => runtime.settings.color.get(switch),
             };
-            if let Err(e) = runtime.set_toggle(id, !current) {
+            if let Err(e) = runtime.set_toggle(&ItemId::new(key.id()), !current) {
                 runtime.note("功能", &e);
                 return;
             }
@@ -478,6 +479,7 @@ fn status_lines(
             on_off_text(cfg.unmerge),
             on_off_text(cfg.hide_labels)
         ),
+        format!("着色        : 总开关={}", on_off_text(cfg.color.to_runtime_cfg().enabled)),
     ]
 }
 
@@ -520,6 +522,7 @@ mod tests {
         settings::Settings {
             unmerge: true,
             hide_labels: false,
+            ..settings::Settings::default()
         }
     }
 
@@ -631,11 +634,13 @@ mod tests {
         assert!(should_restore_unmerge(&settings::Settings {
             unmerge: true,
             hide_labels: false,
+            ..settings::Settings::default()
         }));
         assert!(
             !should_restore_unmerge(&settings::Settings {
                 unmerge: false,
                 hide_labels: true,
+                ..settings::Settings::default()
             }),
             "只开着「隐藏标签」时不得碰注册表"
         );

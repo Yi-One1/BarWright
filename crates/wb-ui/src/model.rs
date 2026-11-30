@@ -108,7 +108,7 @@ impl SectionId {
 #[serde(rename_all = "camelCase")]
 pub struct Toggle {
     /// 稳定 ID。前端发命令、进程校验命令都靠它。
-    pub id: ToggleId,
+    pub id: ItemId,
     /// 界面上的标题。
     pub label: String,
     /// 副标题（一行解释）。没有就 `None`，前端不占位。
@@ -126,7 +126,7 @@ pub struct Toggle {
 impl Toggle {
     /// 可用的开关。
     #[must_use]
-    pub fn new(id: ToggleId, label: impl Into<String>, on: bool) -> Self {
+    pub fn new(id: ItemId, label: impl Into<String>, on: bool) -> Self {
         Self {
             id,
             label: label.into(),
@@ -140,7 +140,7 @@ impl Toggle {
     /// 不可用的开关：灰显 + 写明原因。
     #[must_use]
     pub fn unavailable(
-        id: ToggleId,
+        id: ItemId,
         label: impl Into<String>,
         on: bool,
         reason: impl Into<String>,
@@ -246,12 +246,12 @@ pub struct Model {
 impl Model {
     /// 按 ID 找开关（跨全部节）。命令校验与测试都用它。
     #[must_use]
-    pub fn toggle(&self, id: ToggleId) -> Option<&Toggle> {
+    pub fn toggle(&self, id: &ItemId) -> Option<&Toggle> {
         self.sections
             .iter()
             .flat_map(|s| s.groups.iter())
             .flat_map(|g| g.toggles.iter())
-            .find(|t| t.id == id)
+            .find(|t| &t.id == id)
     }
 
     /// 有没有这一节。
@@ -267,10 +267,10 @@ impl Model {
 ///
 /// 1. 节按 [`SectionId::ALL`] 的顺序输出，**与 `content` 的顺序无关**；
 /// 2. 能力集不允许的节，**连同它的内容一起丢掉**——装配点误传也不会漏到界面；
-/// 3. 同一个 [`ToggleId`] 只能出现一次，重复的以**先出现的**为准。
+/// 3. 同一个 [`ItemId`] 只能出现一次，重复的以**先出现的**为准。
 #[must_use]
 pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionContent>) -> Model {
-    let mut seen: Vec<ToggleId> = Vec::new();
+    let mut seen: Vec<ItemId> = Vec::new();
     let mut sections = Vec::with_capacity(SectionId::ALL.len());
 
     for id in SectionId::ALL {
@@ -289,7 +289,7 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
                 if seen.contains(&t.id) {
                     false
                 } else {
-                    seen.push(t.id);
+                    seen.push(t.id.clone());
                     true
                 }
             });
@@ -320,7 +320,7 @@ pub enum UiCommand {
     /// 把一个开关设成指定值。**是"设为"，不是"取反"**——重复发送同一条命令结果相同。
     SetToggle {
         /// 目标开关。
-        id: ToggleId,
+        id: ItemId,
         /// 目标值。
         on: bool,
     },
@@ -328,20 +328,44 @@ pub enum UiCommand {
 
 /// 开关的稳定 ID。
 ///
-/// 前端按它就事论事地发命令，进程据此找到对应的系统操作。**加新开关只加变体**，
-/// 不改已有变体的字符串（改了等于把前端的约定打断）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ToggleId {
-    /// 任务栏按钮不合并（写 `TaskbarGlomLevel`）。
-    Unmerge,
-    /// 隐藏任务栏按钮上的文字标签（注入 `GlomTap`）。
-    HideLabels,
+/// 为什么是字符串而不是枚举：本 crate 服务两个产品、将来还要服务更多功能，
+/// 枚举在这里等于**把功能清单写进窗口层**——每加一个功能都要改这里，
+/// 而且随影独有的键会出现在栏匠的编译单元里。
+///
+/// 代价是拼错不会在编译期报错，所以有两条兜底：`dispatch` 拒绝模型里不存在的
+/// ID（有测试），装配点那边另有自己的枚举做编译期约束（见 `barwright-app`）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ItemId(String);
+
+impl ItemId {
+    /// 由静态字符串造一个 ID。
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// 借出字符串形态（写日志、比对用）。
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for ItemId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 测试里的 ID：字符串化之后没有枚举，用它少写 `ItemId::new`。
+    fn id(name: &str) -> ItemId {
+        ItemId::new(name)
+    }
 
     fn product() -> ProductInfo {
         ProductInfo {
@@ -356,8 +380,8 @@ mod tests {
             "behaviour",
             "行为",
             vec![
-                Toggle::new(ToggleId::Unmerge, "不合并任务栏按钮", true),
-                Toggle::new(ToggleId::HideLabels, "隐藏任务栏标签", false),
+                Toggle::new(id("unmerge"), "不合并任务栏按钮", true),
+                Toggle::new(id("hide-labels"), "隐藏任务栏标签", false),
             ],
         )]
     }
@@ -472,7 +496,7 @@ mod tests {
                     vec![Group::new(
                         "dup",
                         "重复",
-                        vec![Toggle::new(ToggleId::Unmerge, "不该出现", false)],
+                        vec![Toggle::new(id("unmerge"), "不该出现", false)],
                     )],
                 ),
             ],
@@ -482,7 +506,7 @@ mod tests {
             .iter()
             .flat_map(|s| s.groups.iter())
             .flat_map(|g| g.toggles.iter())
-            .filter(|t| t.id == ToggleId::Unmerge)
+            .filter(|t| t.id == id("unmerge"))
             .count();
         assert_eq!(count, 1, "同一个开关只能出现一次");
         // 空掉的组要整组消失，不留一张没有开关的空卡片。
@@ -521,7 +545,7 @@ mod tests {
     #[test]
     fn unavailable_toggle_always_carries_reason() {
         let toggle = Toggle::unavailable(
-            ToggleId::HideLabels,
+            id("hide-labels"),
             "隐藏任务栏标签",
             false,
             "需要 Windows 11 23H2 及以上",
@@ -533,7 +557,7 @@ mod tests {
         );
 
         // 可用的开关不该带原因，否则前端会显示一句莫名其妙的解释。
-        let ready = Toggle::new(ToggleId::Unmerge, "不合并任务栏按钮", true);
+        let ready = Toggle::new(id("unmerge"), "不合并任务栏按钮", true);
         assert!(ready.available);
         assert_eq!(ready.unavailable_reason, None);
     }
@@ -582,7 +606,7 @@ mod tests {
     #[test]
     fn command_json_shape_is_stable() {
         let cmd = UiCommand::SetToggle {
-            id: ToggleId::Unmerge,
+            id: id("unmerge"),
             on: false,
         };
         let value = serde_json::to_value(&cmd).expect("命令必须可序列化");

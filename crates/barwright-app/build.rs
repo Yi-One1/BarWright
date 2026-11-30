@@ -126,32 +126,36 @@ fn compile_resources(resources_dir: &Path, out_dir: &Path, version: &str) {
     println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
 }
 
-/// 给内嵌的「隐藏标签」载荷算内容指纹。
+/// 给内嵌的两份载荷（隐藏标签 / 着色）各算一个内容指纹。
 ///
 /// 载荷 DLL 由 `payload/build.sh` 产出（C++，静态 CRT）。文件名带内容指纹：
 /// explorer 里若已加载同名模块，`LoadLibraryW` 不会再执行 `DllMain`，指纹可保证
 /// **内容变了就换一个文件名**，升级时不必重启 explorer。
 fn embed_payload_tag(workspace_root: &Path) {
-    let payload = workspace_root
-        .join("payload")
-        .join("build")
-        .join("GlomTap.dll");
-    println!("cargo:rerun-if-changed={}", payload.display());
+    // 两份载荷各算一个指纹：G2 起栏匠也用着色载荷（`ShadeBarTap.dll`），
+    // 与随影共用同一个 DLL 文件但释放到**各自的**数据目录。
+    for (env_key, file) in [
+        ("BW_GLOM_TAG", "GlomTap.dll"),
+        ("BW_TAP_TAG", "ShadeBarTap.dll"),
+    ] {
+        let payload = workspace_root.join("payload").join("build").join(file);
+        println!("cargo:rerun-if-changed={}", payload.display());
 
-    let bytes = std::fs::read(&payload).unwrap_or_else(|e| {
-        panic!(
-            "缺少载荷 DLL：{}（先运行 payload/build.sh）: {e}",
-            payload.display()
-        )
-    });
+        let bytes = std::fs::read(&payload).unwrap_or_else(|e| {
+            panic!(
+                "缺少载荷 DLL：{}（先运行 payload/build.sh）: {e}",
+                payload.display()
+            )
+        });
 
-    // FNV-1a 64：够区分构建产物，且零依赖。
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in &bytes {
-        hash ^= u64::from(*b);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        // FNV-1a 64：够区分构建产物，且零依赖。
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in &bytes {
+            hash ^= u64::from(*b);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        println!("cargo:rustc-env={env_key}={:08x}", hash & 0xFFFF_FFFF);
     }
-    println!("cargo:rustc-env=BW_GLOM_TAG={:08x}", hash & 0xFFFF_FFFF);
 }
 
 /// 读取必需的环境变量，缺失时给出可执行的提示。

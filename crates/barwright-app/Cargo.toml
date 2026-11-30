@@ -27,3 +27,5 @@ wb-glom = { path = "../wb-glom" }
 wb-shell = { path = "../wb-shell" }
 # 共享窗口层：Tauri 窗口 + 节清单 + IPC。与随影是同一套（见 docs/adr/0001）。
 wb-ui = { path = "../wb-ui" }
+# 着色功能本体。栏匠从 G2 起内嵌着色（套件），与随影共用功能代码、各跑一份载荷。
+wb-recolor = { path = "../wb-recolor" }

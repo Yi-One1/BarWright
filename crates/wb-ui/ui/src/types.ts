@@ -8,7 +8,12 @@
 
 export type SectionId = "taskbar" | "color" | "app" | "about";
 
-export type ToggleId = "unmerge" | "hide-labels";
+/**
+ * 开关 ID。**是开集，不是联合类型**：窗口层服务两个产品，不知道任何功能名，
+ * 所以键由各产品自己定（栏匠的见 `barwright-app/src/ui.rs` 的 `Key`）。
+ * 拼错的兜底在后端：`dispatch` 会拒绝模型里不存在的 ID。
+ */
+export type ToggleId = string;
 
 export interface Toggle {
   id: ToggleId;
