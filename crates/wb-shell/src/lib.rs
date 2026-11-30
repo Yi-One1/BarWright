@@ -3,7 +3,8 @@
 //! 边界（`docs/00-repo-layout.md`）：壳**不认识任何功能**，也不出现产品名。
 //! 谁带哪个功能由两个 `*-app` 的 `main.rs` 决定。
 //!
-//! 当前只有配置落盘一层；托盘、日志、注入宿主按阶段二的分组陆续搬入。
+//! 已落地：配置落盘（[`config_store`]）、单实例与激活投递（[`single_instance`]）、
+//! 托盘机制（[`tray`]）；日志与注入宿主按阶段二的分组陆续搬入。
 
 #![cfg_attr(
     not(test),
@@ -13,3 +14,5 @@
 #![warn(missing_docs)]
 
 pub mod config_store;
+pub mod single_instance;
+pub mod tray;

@@ -15,7 +15,7 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 │  ├─ wb-glom/                 # 现状 栏匠功能：只落地契约，availability 恒为 Unsupported；阶段二装"不合并 + 隐藏标签"
 │  ├─ barwright-app/           # 现状 栏匠 exe 0.1.0：只有 CLI 骨架（--version / --status），无托盘；阶段二加托盘与设置窗口
 │  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 recolor/ ui/ tray/ config.rs；阶段二只剩 main.rs（装配点）
-│  ├─ wb-shell/                # 现状 壳：配置落盘已落地；托盘/日志/注入宿主阶段二陆续搬入；设置窗口等重设计，不搬旧页面
+│  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制已落地；日志/注入宿主阶段二陆续搬入；设置窗口等重设计，不搬旧页面
 │  └─ wb-recolor/              # 阶段二 尚未存在 从 shadebar-app 的 recolor/ 提出，随影专用
 ├─ payload/                    注入 DLL（ShadeBarTap）源码 # 阶段二 拆 payload/<product>/
 ├─ resources/                  图标、manifest、中英 TSV 文案 # 阶段二 按产品分目录
