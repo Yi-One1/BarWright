@@ -8,9 +8,13 @@
 //!   整数（亮度/EWMA 用千分比，避免浮点进 JSON）；颜色为 `0xAARRGGBB`。
 //! * 配置与文案、UI 逻辑分离：文案在 `ui/i18n.rs` + `resources/lang/*.tsv`，
 //!   本文件只存数值。
-//! * 落盘为单个 JSON 文件 `%LOCALAPPDATA%\ShadeBar\config.json`。解析失败
+//! * 落盘为单个 JSON 文件 `%LOCALAPPDATA%\ShadeBar\config.json`，形态为
+//!   `{"schema":1,"version":N,"values":[...]}`。解析失败
 //!   （手工写入非法 JSON / 字段越界）时回退默认值并把损坏文件改名为
 //!   `config.json.bak`（NFR-16 / A-11），绝不崩溃。
+//! * `schema` 是**落盘格式版本**（[`SCHEMA_VERSION`]），与 `version`
+//!   （热重载计数）是两件事。v1.5.6 及更早的文件没有该字段，一律按 1 读；
+//!   遇到更高的未知版本不猜测，直接走损坏兜底（留 `.bak` 后用默认值启动）。
 //! * [`Config::to_engine_config`] 是设置与 core 引擎之间**唯一**的换算点，
 //!   每次设置变更递增 `version`，core `Engine::tick` 同拍比对生效（A-10）。
 
@@ -24,6 +28,13 @@ use crate::ui::i18n;
 
 /// 设置项总数（§6 口径，S-35/S-37 的 ARGB alpha 滑块是控件内置能力，不另计数）。
 pub const SETTING_COUNT: usize = 49;
+
+/// 落盘格式版本（`config.json` 的 `"schema"` 字段）。
+///
+/// * `1` = 扁平位置数组 `{"schema":1,"version":N,"values":[...49 项]}`；
+///   v1.5.6 及更早写出的文件没有该字段，读取时等价于 1。
+/// * 将来把表切成按功能分节时再升到 `2` 并写迁移，不要在格式不变时凭空加一。
+pub const SCHEMA_VERSION: u32 = 1;
 
 /// 设置项编号。顺序与 §6 表格一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -532,11 +543,13 @@ impl Config {
         cfg
     }
 
-    /// 序列化为单行 JSON。
+    /// 序列化为单行 JSON（显式带 `"schema"`，老版本解析器按 `"values"` 定位，不受影响）。
     #[must_use]
     pub fn to_json(&self) -> String {
-        let mut s = String::with_capacity(320);
-        s.push_str("{\"version\":");
+        let mut s = String::with_capacity(340);
+        s.push_str("{\"schema\":");
+        push_u64(&mut s, u64::from(SCHEMA_VERSION));
+        s.push_str(",\"version\":");
         push_u64(&mut s, self.version);
         s.push_str(",\"values\":[");
         for (i, v) in self.values.iter().enumerate() {
@@ -550,8 +563,14 @@ impl Config {
     }
 
     /// 从 JSON 文本解析。缺失的尾部配置项按默认值补齐；结构/数值异常返回 `None`。
+    ///
+    /// `"schema"` 缺省按 1 处理（v1.5.6 及更早的落盘形态）；高于
+    /// [`SCHEMA_VERSION`] 的未知版本不安全猜测，返回 `None` 由调用方走兜底。
     #[must_use]
     pub fn from_json(text: &str) -> Option<Self> {
+        if !(1..=SCHEMA_VERSION).contains(&parse_schema(text)?) {
+            return None;
+        }
         let marker = "\"values\"";
         let key_at = text.find(marker)?;
         let rest = &text[key_at + marker.len()..];
@@ -773,6 +792,23 @@ fn push_u128(out: &mut String, mut v: u128) {
     }
 }
 
+/// 读取 `config.json` 顶层 `"schema"` 字段的数值。
+///
+/// 字段缺省返回 1——v1.5.6 及更早的文件没有这个字段，其格式就是 schema 1；
+/// 字段存在但不是非负整数则返回 `None`（按损坏处理）。
+fn parse_schema(text: &str) -> Option<u32> {
+    const KEY: &str = "\"schema\"";
+    let Some(pos) = text.find(KEY) else {
+        return Some(1);
+    };
+    let rest = text[pos + KEY.len()..].trim_start().strip_prefix(':')?.trim_start();
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -844,6 +880,64 @@ mod tests {
         assert_eq!(back.get(SettingKey::S16), 2000);
         assert_eq!(back.get(SettingKey::S04), 2);
         assert_eq!(back.get(SettingKey::S35), c.get(SettingKey::S35));
+    }
+
+    #[test]
+    fn file_declares_schema_version() {
+        let text = Config::default().to_json();
+        assert!(
+            text.starts_with("{\"schema\":1,\"version\":1,\"values\":["),
+            "落盘形态不符：{text}"
+        );
+    }
+
+    /// v1.5.6 及更早的文件没有 `"schema"` 字段，必须仍按 schema 1 读回。
+    #[test]
+    fn legacy_file_without_schema_field_is_read_as_schema_one() {
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S16, 2400));
+        assert!(c.set(SettingKey::S04, 2));
+        let legacy = c.to_json().replacen("{\"schema\":1,", "{", 1);
+        assert!(!legacy.contains("\"schema\""), "构造的旧文件不该含 schema：{legacy}");
+        let back = Config::from_json(&legacy).expect("旧文件必须能读");
+        for k in SettingKey::ALL {
+            assert_eq!(back.get(k), c.get(k), "{} 读回后不一致", k.id());
+        }
+    }
+
+    /// 老解析器靠 `"values"` 标记定位数组、忽略其余键；新文件多出的 `"schema"`
+    /// 不能让那段逻辑失效，否则用户降级回 v1.5.6 就读不到配置了。
+    #[test]
+    fn file_with_schema_is_still_readable_by_legacy_parser() {
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S16, 2000));
+        let text = c.to_json();
+        let marker = "\"values\"";
+        let key_at = text.find(marker).expect("新格式必须仍保留 values 键");
+        let rest = &text[key_at + marker.len()..];
+        let open = rest.find('[').expect("values 必须是数组");
+        let body = &rest[open + 1..];
+        let close = body.find(']').expect("数组必须闭合");
+        let values: Vec<i64> = body[..close]
+            .split(',')
+            .map(|t| t.trim().parse::<i64>().expect("数组元素必须是整数"))
+            .collect();
+        assert_eq!(values.len(), SETTING_COUNT);
+        assert_eq!(values[SettingKey::S16.index()], 2000);
+        assert_eq!(values[SettingKey::S01.index()], c.get(SettingKey::S01));
+    }
+
+    #[test]
+    fn unknown_schema_version_is_rejected_not_guessed() {
+        let text = Config::default().to_json();
+        for bad in ["\"schema\":99", "\"schema\":0"] {
+            let t = text.replacen("\"schema\":1", bad, 1);
+            assert!(Config::from_json(&t).is_none(), "未知 schema 必须拒绝：{t}");
+        }
+        assert!(
+            Config::from_json("{\"schema\":,\"values\":[1]}").is_none(),
+            "schema 不是整数时按损坏处理"
+        );
     }
 
     #[test]
