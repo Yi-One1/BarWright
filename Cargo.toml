@@ -27,7 +27,7 @@ exclude = [
 # 内部库 crate 的版本来源（wb-core / wb-glom 继承它）。
 #
 # 两个产品 exe 各自声明自己的版本，不继承这里：
-#   crates/shadebar-app  → 显式 1.5.5（随影对外版本，FR-16 / A-16 的单一来源，
+#   crates/shadebar-app  → 显式 1.5.6（随影对外版本，FR-16 / A-16 的单一来源，
 #                          文件名 / 关于页 / exe 属性三处必须一致）
 #   crates/barwright-app → 显式 0.1.0（栏匠首版）
 # build.ps1 按 -Product 读取对应产品 crate 的 [package] version，
@@ -38,7 +38,7 @@ edition = "2021"
 rust-version = "1.99"
 license = "MIT"
 authors = ["Yi-One1"]
-repository = "https://github.com/Yi-One1/ShadeBar"
+repository = "https://github.com/Yi-One1/BarWright"
 # DLL 用 unwind（见 install 于 §9.2 的说明），主 exe 用 abort；两者都在 crate 级 profile 里体现。
 publish = false
 

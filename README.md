@@ -1,7 +1,7 @@
 # 随影 ShadeBar
 
 > **本仓库是「栏匠 BarWright」家族仓库**，同时容纳两个产品：
-> **随影 ShadeBar**（已发布 v1.5.5，任务栏文字/图标自适应着色，可单独下载，即本文以下全部内容）
+> **随影 ShadeBar**（已发布 v1.5.6，任务栏文字/图标自适应着色，可单独下载，即本文以下全部内容）
 > 与 **栏匠 BarWright**（开发中 v0.1.0，任务栏综合工具，目前只有 CLI 骨架）。
 > 两条产品线的目录划分、依赖方向与新增功能的落位规则见
 > [`docs/00-repo-layout.md`](docs/00-repo-layout.md)。
@@ -13,13 +13,13 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 配合 TranslucentTB 使用：任务栏透明/模糊后，时钟、日期、托盘图标在浅色壁纸上
 容易糊成一片，在深色壁纸上又会发灰；随影按**当前这块背景**自动决定深浅。
 
-> **最新已发布版本：v1.5.5**（当前代码为 **v1.5.6**，尚未发布）。v1.5.5 修复
-> **冷开机后新开程序指示条灰色**：Windows XAML 诊断在单进程内只有一个实时消费者，
-> TranslucentTB 的 `ExplorerTAP` 后连接会独占增量 `Add/Remove` 事件流。现在载荷会在
-> 首连后自动重连，并在 TranslucentTB 每次启动时重新夺回席位；已通过真冷开机验收。
-> 其余能力与 v1.5.4 相同，更早版本见 [`CHANGELOG.md`](CHANGELOG.md)。
+> **最新已发布版本：v1.5.6**（PATCH：只修缺陷与内部重构，**用户可见功能与 v1.5.5 完全一致**）。
+> v1.5.5 修复了**冷开机后新开程序指示条灰色**：Windows XAML 诊断在单进程内只有一个
+> 实时消费者，TranslucentTB 的 `ExplorerTAP` 后连接会独占增量 `Add/Remove` 事件流；
+> 载荷会在首连后自动重连，并在 TranslucentTB 每次启动时重新夺回席位，已通过真冷开机验收。
+> 更早版本见 [`CHANGELOG.md`](CHANGELOG.md)。
 >
-> **下载**：[v1.5.5 Release](https://github.com/Yi-One1/ShadeBar/releases/tag/v1.5.5)
+> **下载**：[v1.5.6 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.5.6)
 > 提供单文件 exe，免安装；`dist/` 不随仓库分发二进制。
 >
 > **验收 / 预览**：双击根目录的 `2. 随影ShadeBar一键启动预览.bat`，它会重新编译并启动
@@ -90,7 +90,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户（Medium IL），`asInvoker`，**全生命周期 UAC = 0** |
 | 网络 | 完全离线，无任何出站连接 |
-| 体积 | 单 exe **672 KB**（688640 B；载荷 DLL 内嵌，运行时释放到 `%LOCALAPPDATA%\ShadeBar\`） |
+| 体积 | 单 exe **687 KB**（703488 B；载荷 DLL 内嵌，运行时释放到 `%LOCALAPPDATA%\ShadeBar\`） |
 | 常驻内存 | 托盘常驻（未打开过设置）**约 15 MB 工作集 / 4 MB 私有**；打开过设置页后收进托盘约 **8–12 MB 工作集**（NFR-02 要求 ≤ 20 MB）。注意：绘制过一帧后私有提交约 41 MB 不再归还，见 §内存口径 |
 | CPU | 托盘常驻 **0.05%**（NFR-03 要求 ≤ 0.1%） |
 
@@ -109,7 +109,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | 双击 / 无参数 | 单实例常驻托盘 + 采样线程 + 着色；连续双击进程数恒为 1 |
 | 右键托盘图标 | 打开设置 / 开机自启动 / 版本号（只读）/ 退出 |
 | `--ui` | 直接打开设置窗口 |
-| `--version` | 打印 `随影 ShadeBar v1.5.5` |
+| `--version` | 打印 `随影 ShadeBar v1.5.6` |
 | `--help` | 打印用法 |
 
 设置页共 **28 项可见设置**（配置里保留 49 项编号，未落地 / 无视觉表现的项从 UI
@@ -143,11 +143,12 @@ target/x86_64-pc-windows-msvc/release/shadebar-app.exe
 ```
 
 **顺序不能反**：`crates/shadebar-app/build.rs` 会读取 `payload/build/ShadeBarTap.dll`
-并计算内容指纹，指纹进入载荷文件名（`ShadeBarTap_v1.5.5_<hash>.dll`）。
+并计算内容指纹，指纹进入载荷文件名（`ShadeBarTap_v1.5.6_<hash>.dll`）。
 这样内容一变文件名就变，explorer 里不会因为「同名模块已加载」而静默跑旧代码。
 
-版本号只有 `Cargo.toml` 的 `[workspace.package] version` 一个来源，
-`文件名 / 关于页 / exe 属性` 三处不可能漂移。
+产品版本只有一个来源：`crates/shadebar-app/Cargo.toml` 的 `[package] version`。
+workspace 的 `[workspace.package] version` 只管内部库（`wb-core` / `wb-glom`），
+不代表任何产品版本。因此`文件名 / 关于页 / exe 属性`三处不会漂移。
 
 ## 已知限制
 

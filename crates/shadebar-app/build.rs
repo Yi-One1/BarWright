@@ -136,7 +136,7 @@ fn env_or_panic(key: &str) -> String {
 fn render_version_header(version: &str) -> String {
     let csv = version_csv(version);
     let quad = version_quad(version);
-    let original_filename = format!("随影_ShadeBar_v{version}.exe");
+    let original_filename = format!("随影ShadeBar_v{version}.exe");
 
     // 说明：VALUE 宏的值必须是带引号的窄字符串；中文在此处 UTF-8 +
     // code_page(65001) 下由 rc.exe 正确转成 UTF-16 写入资源。
