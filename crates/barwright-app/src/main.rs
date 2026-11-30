@@ -1,22 +1,25 @@
-//! 栏匠 BarWright 进程入口 —— **阶段二 G5b：两个开关都接到真实系统**。
+//! 栏匠 BarWright 进程入口 —— **阶段二 G1：设置窗口接上**。
 //!
 //! # 现在有什么
 //!
-//! * 双击 = 单实例常驻托盘（无设置窗口）：第二次双击只唤醒既有实例；
-//! * 托盘右键菜单：两个功能开关（不可用时灰显）+ 退出；
+//! * 双击 = 单实例常驻托盘；第二次双击只唤醒既有实例；
+//! * 托盘右键菜单：两个功能开关（不可用时灰显）+ 打开设置 + 退出；
+//! * **设置窗口**（本轮新增）：Tauri 窗口，跑在独立线程上，与随影共用同一套前端；
+//!   栏匠这一版只开「任务栏」与「关于」两节，写着色与程序的那几节在 G2/G3 接进来；
 //! * 「不合并」= 写系统 `TaskbarGlomLevel=2` 并广播，关闭时还原用户原值；
 //! * 「隐藏标签」= 释放并注入独立载荷 `GlomTap`，状态经 `labels.state` 下发给载荷；
 //! * 配置落 `%LOCALAPPDATA%\BarWright\config.json`，日志落同目录；
 //! * `--version` / `--status` / `--help` 保留，供脚本与验收使用。
 //!
-//! # 现在没有什么（以及为什么）
+//! # 窗口为什么另起一条线程
 //!
-//! * **没有设置页面**：两个产品的设置页要统一重做，现在搬旧页面等于搬两遍。
+//! 托盘那条 Win32 消息循环已经过多轮实机验收，不能为了塞一个 WebView 去动它。
+//! 代价与备选见 `docs/adr/0001-adopt-tauri-webview2.md`。
 //!
 //! # 退出时的系统还原
 //!
 //! 两个开关都在退出时**把系统还给原状**，但**不动配置**——配置记的是用户意愿，
-//! 下次启动仍按它重新应用（与「设置页关掉窗口不丢设置」是同一套语义）：
+//! 下次启动仍按它重新应用（与「设置窗口关掉不丢设置」是同一套语义）：
 //!
 //! * 「隐藏标签」退出前写回 `show`：载荷常驻 explorer，不留一个"标签永远不见"
 //!   的状态给下一次启动之外的时机收拾；
@@ -36,17 +39,19 @@
 
 mod icon;
 mod settings;
+mod ui;
 
-use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 
 use wb_core::feature::Feature;
 use wb_core::identity::{self, ProductIdentity, BARWRIGHT};
-use wb_glom::{labels, unmerge, GlomFeature};
+use wb_glom::GlomFeature;
 use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
 use wb_shell::tray::{IconPixels, MenuItem, TrayIcon, TrayOutcome, TrayRequest, TRAY_LBUTTONUP};
 use wb_shell::{config_store, logging};
+use wb_ui::{ToggleId, Window, WindowSpec};
 
 /// 本 exe 的版本。**唯一来源是本 crate 的 `Cargo.toml`**，不读 workspace，
 /// 也不读 `wb_core::VERSION`（那是家族共享库的版本，与产品版本不同）。
@@ -65,7 +70,12 @@ const TRAY_UID: u32 = 1;
 const CMD_TOGGLE_UNMERGE: u32 = 1;
 /// 菜单命令：切换「隐藏标签」。
 const CMD_TOGGLE_HIDE_LABELS: u32 = 2;
+/// 菜单命令：打开设置窗口。
+const CMD_OPEN_WINDOW: u32 = 4;
 /// 菜单命令：退出。
+///
+/// 新命令**只能追加编号**，不要重排既有的：编号会随日志与验收记录对账，
+/// 挪一次就再也对不上历史。所以「打开设置」拿 4，退出仍是 3。
 const CMD_QUIT: u32 = 3;
 
 /// 身份绑定失败。
@@ -74,21 +84,6 @@ const EXIT_IDENTITY: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 /// 运行时失败（窗口创建不出来）。
 const EXIT_RUNTIME: u8 = 3;
-
-/// 内嵌的「隐藏标签」载荷。构建前必须先产出 `payload/build/GlomTap.dll`。
-static PAYLOAD_DLL: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../payload/build/GlomTap.dll"
-));
-
-/// 把内嵌载荷释放到产品数据目录并返回可用路径。
-///
-/// 文件名带版本 + 内容指纹：explorer 已加载同名模块时 `DllMain` 不会再执行，
-/// 指纹保证内容变了就一定换一个文件名、加载新代码。
-fn ensure_payload_dll() -> Option<PathBuf> {
-    let name = format!("GlomTap_v{}_{}.dll", VERSION, env!("BW_GLOM_TAG"));
-    wb_shell::payload::ensure_embedded(&name, PAYLOAD_DLL)
-}
 
 fn main() -> ExitCode {
     // 身份是第一件事：它决定互斥体与数据目录，晚于任何窗口做都不安全。
@@ -101,7 +96,10 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         // 无参数 = 常驻托盘（双击 exe 的默认形态）。
-        None => run_app(id),
+        None => run_app(id, false),
+        // 带着设置窗口启动。给快捷方式用：用户可以把「打开设置」钉到任务栏，
+        // 一键直达，不必先去点托盘图标。
+        Some("--settings") => run_app(id, true),
         Some("--help" | "-h") => {
             println!("{}", help_text(id));
             ExitCode::SUCCESS
@@ -128,7 +126,9 @@ fn main() -> ExitCode {
 }
 
 /// 常驻形态：单实例守卫 → 隐藏窗口 → 托盘 → 消息循环。
-fn run_app(id: &'static ProductIdentity) -> ExitCode {
+///
+/// `open_window` 为真时，启动完就把设置窗口打开（`--settings` 走这条路）。
+fn run_app(id: &'static ProductIdentity, open_window: bool) -> ExitCode {
     // 守卫必须活到消息循环结束；提前 drop 等于放弃单实例。
     let Some(_guard) = single_instance::acquire(id.mutex) else {
         // 第二实例：唤醒既有窗口后立即退出。窗口可能尚未建好，投递失败也照常退出。
@@ -146,6 +146,12 @@ fn run_app(id: &'static ProductIdentity) -> ExitCode {
     app.ensure_tray();
     app.sync_from_settings();
 
+    // 窗口必须在消息循环**之前**开：`Host::run` 一旦进去就不再返回，
+    // 之后再也没有机会在本线程上执行启动逻辑。
+    if open_window {
+        app.open_window();
+    }
+
     // 处理函数接管 App 的所有权；消息循环结束时一并释放。
     let code = host.run(Box::new(move |message| app.handle(message)));
     if code == 0 {
@@ -155,17 +161,20 @@ fn run_app(id: &'static ProductIdentity) -> ExitCode {
     }
 }
 
-/// 运行期状态。除消息循环外不再对外暴露。
+/// 运行期状态里**只在消息循环线程上碰**的那部分。
+///
+/// 会被窗口线程同时读写的状态（配置、日志、系统操作）全部在 [`ui::Runtime`] 里，
+/// 由一把锁串起来；这里只留托盘与宿主窗口这类有线程亲和性的东西。
 struct App {
     id: &'static ProductIdentity,
     hwnd: Option<HostHwnd>,
     tray: TrayIcon,
     pixels: IconPixels,
     tip: String,
-    settings: settings::Settings,
-    /// 配置热重载计数：每次落盘 +1，只写不读。
-    config_version: u64,
-    log_file: String,
+    /// 与窗口线程共享的运行期状态。
+    runtime: Arc<Mutex<ui::Runtime>>,
+    /// 设置窗口。第一次打开时创建，之后复用（关窗只是隐藏）。
+    window: Option<Window>,
 }
 
 impl App {
@@ -179,9 +188,8 @@ impl App {
             tray: TrayIcon::new(),
             pixels,
             tip: format!("{} v{}", id.full_name(), VERSION),
-            settings,
-            config_version: 1,
-            log_file: format!("{}runtime.log", id.log_prefix),
+            runtime: Arc::new(Mutex::new(ui::Runtime::new(id, settings))),
+            window: None,
         };
         if let config_store::LoadOutcome::Corrupt { backup } = outcome {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
@@ -222,18 +230,26 @@ impl App {
     fn on_command(&mut self, cmd: u32) -> HostAction {
         match cmd {
             CMD_TOGGLE_UNMERGE => {
-                self.toggle_unmerge();
+                self.flip_toggle(ToggleId::Unmerge);
                 HostAction::Continue
             }
             CMD_TOGGLE_HIDE_LABELS => {
-                self.toggle_hide_labels();
+                self.flip_toggle(ToggleId::HideLabels);
+                HostAction::Continue
+            }
+            CMD_OPEN_WINDOW => {
+                self.open_window();
                 HostAction::Continue
             }
             CMD_QUIT => {
                 if let Some(hwnd) = self.hwnd {
                     self.tray.remove(hwnd, TRAY_UID);
                 }
-                self.restore_system_on_exit();
+                {
+                    // 单独一段作用域：锁在块结束时释放，后面的 note 不会再取锁。
+                    let mut runtime = self.lock();
+                    runtime.restore_system_on_exit();
+                }
                 self.note("退出", "用户从托盘菜单退出");
                 HostAction::Exit
             }
@@ -249,12 +265,13 @@ impl App {
         let Some(hwnd) = self.hwnd else {
             return;
         };
-        let feature = GlomFeature;
-        let ready = feature.availability().is_ready();
+        let ready = self.lock().ready();
+        let settings = self.lock().settings;
         let unmerge_label = String::from("不合并任务栏按钮");
         let hide_label = String::from("隐藏任务栏标签");
+        let window_label = String::from("打开设置…");
         let quit_label = String::from("退出");
-        let (checked, grayed) = menu_flags(&self.settings, ready);
+        let (checked, grayed) = menu_flags(&settings, ready);
         let items = [
             MenuItem {
                 id: CMD_TOGGLE_UNMERGE,
@@ -269,6 +286,12 @@ impl App {
                 grayed: grayed[1],
             },
             MenuItem {
+                id: CMD_OPEN_WINDOW,
+                text: &window_label,
+                checked: false,
+                grayed: false,
+            },
+            MenuItem {
                 id: CMD_QUIT,
                 text: &quit_label,
                 checked: false,
@@ -278,125 +301,69 @@ impl App {
         TrayIcon::show_menu(hwnd, &items);
     }
 
-    fn toggle_unmerge(&mut self) {
-        if !self.feature_ready() {
-            return;
+    /// 托盘上把开关取反。**走的是与窗口命令同一条路径**（[`ui::Runtime::set_toggle`]），
+    /// 两个入口不会各写一套逻辑。
+    fn flip_toggle(&mut self, id: ToggleId) {
+        {
+            let mut runtime = self.lock();
+            let current = match id {
+                ToggleId::Unmerge => runtime.settings.unmerge,
+                ToggleId::HideLabels => runtime.settings.hide_labels,
+            };
+            if let Err(e) = runtime.set_toggle(id, !current) {
+                runtime.note("功能", &e);
+                return;
+            }
         }
-        self.settings.unmerge = !self.settings.unmerge;
-        self.persist("不合并", self.settings.unmerge);
-        self.apply_unmerge(self.settings.unmerge);
+        // 系统状态变了，窗口上显示的值得跟着变。
+        self.publish_model();
     }
 
-    fn toggle_hide_labels(&mut self) {
-        if !self.feature_ready() {
+    /// 打开设置窗口。已经开过就只叫到前面，不重建。
+    fn open_window(&mut self) {
+        if let Some(window) = &self.window {
+            window.show();
             return;
         }
-        self.settings.hide_labels = !self.settings.hide_labels;
-        self.persist("隐藏标签", self.settings.hide_labels);
-        self.apply_hide_labels(self.settings.hide_labels);
+        let host = Arc::new(ui::WindowHost::new(Arc::clone(&self.runtime)));
+        match Window::open(host, WindowSpec::new(self.id.full_name())) {
+            Ok(window) => {
+                window.show();
+                self.window = Some(window);
+                self.note("窗口", "设置窗口已打开");
+            }
+            Err(e) => self.note("窗口", &format!("设置窗口打不开：{e}")),
+        }
+    }
+
+    /// 把当前状态推给窗口（窗口没开着时是空操作）。
+    fn publish_model(&self) {
+        let model = {
+            let runtime = self.lock();
+            ui::build_model(&runtime)
+        };
+        if let Some(window) = &self.window {
+            window.publish(&model);
+        }
     }
 
     /// 启动时把系统状态收敛到配置：功能可用才动系统。
     fn sync_from_settings(&mut self) {
-        if !self.feature_ready() {
-            return;
-        }
-        let (unmerge_on, hide_on) = (self.settings.unmerge, self.settings.hide_labels);
-        self.apply_unmerge(unmerge_on);
-        self.apply_hide_labels(hide_on);
+        let mut runtime = self.lock();
+        runtime.sync_from_settings();
     }
 
     /// explorer 重启后：注册表设置由系统自己重读，但托盘图标要重挂、
     /// 载荷随旧 explorer 一起没了，需要按当前配置重新下发并注入。
     fn on_taskbar_created(&mut self) {
-        if !self.feature_ready() {
-            return;
-        }
-        if self.settings.unmerge {
-            self.apply_unmerge(true);
-        }
-        if self.settings.hide_labels {
-            self.apply_hide_labels(true);
-        }
+        let mut runtime = self.lock();
+        runtime.reapply_enabled();
     }
 
-    /// 写/还原系统「合并任务栏按钮」等级。
-    fn apply_unmerge(&mut self, on: bool) {
-        match unmerge::apply(on) {
-            Ok(line) => self.note("不合并", &line),
-            Err(e) => self.note("不合并", &format!("应用失败：{e}")),
-        }
-    }
-
-    /// 下发「隐藏标签」状态；打开时额外确保载荷已注入。
-    fn apply_hide_labels(&mut self, on: bool) {
-        if let Err(e) = labels::set_hidden(on) {
-            self.note("标签", &format!("写状态文件失败：{e}"));
-            return;
-        }
-        if !on {
-            self.note("标签", "已下发「显示标签」");
-            return;
-        }
-        let Some(path) = ensure_payload_dll() else {
-            self.note("标签", "载荷释放失败，本次无法隐藏标签");
-            return;
-        };
-        match labels::ensure_injected(&path) {
-            Ok(labels::Injected::AlreadyLoaded) => {
-                self.note("标签", "载荷已在 explorer 中，状态已下发");
-            }
-            Ok(labels::Injected::Injected(pid)) => {
-                self.note("标签", &format!("载荷已注入 explorer（pid={pid}），状态已下发"));
-            }
-            Err(e) => self.note("标签", &format!("载荷注入失败：{e}")),
-        }
-    }
-
-    /// 退出前把系统还给原状：标签恢复显示，不合并写回原值。
-    ///
-    /// **不改配置**：下次启动仍按配置重新应用（见文件头「退出时的系统还原」）。
-    fn restore_system_on_exit(&mut self) {
-        self.stop_hide_labels();
-        if should_restore_unmerge(&self.settings) {
-            self.apply_unmerge(false);
-        }
-    }
-
-    /// 退出前恢复标签显示。载荷无法卸载，也不值得为它重启 explorer；
-    /// 让它留在 explorer 里按状态文件待命即可。
-    fn stop_hide_labels(&mut self) {
-        if let Err(e) = labels::set_hidden(false) {
-            self.note("标签", &format!("退出前恢复显示失败：{e}"));
-        }
-    }
-
-    /// 功能可用性闸门：不可用时记一行日志并拒绝改动配置。
-    fn feature_ready(&self) -> bool {
-        let feature = GlomFeature;
-        let availability = feature.availability();
-        if availability.is_ready() {
-            return true;
-        }
-        self.note(
-            "功能",
-            &format!("{} 当前不可用：{}", feature.display_name(), availability.describe()),
-        );
-        false
-    }
-
-    /// 写配置并落盘。
-    fn persist(&mut self, what: &str, on: bool) {
-        self.config_version = self.config_version.saturating_add(1);
-        let state = if on { "开" } else { "关" };
-        match settings::save(
-            &config_store::config_path(),
-            self.config_version,
-            self.settings,
-        ) {
-            Ok(()) => self.note("配置", &format!("{what} → {state}，已保存")),
-            Err(e) => self.note("配置", &format!("{what} → {state}，保存失败：{e}")),
-        }
+    /// 取共享运行期状态的锁。锁被毒化时继续用里面的值：状态本身没有不变量，
+    /// 一条线程 panic 不该让托盘和窗口一起瘫掉。
+    fn lock(&self) -> std::sync::MutexGuard<'_, ui::Runtime> {
+        self.runtime.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// 托盘未挂上就挂一次（首次启动与失败重试共用一条路径）。
@@ -445,8 +412,12 @@ impl App {
         }
     }
 
+    /// 写一行运行日志。
+    ///
+    /// **不取共享锁**：日志只依赖产品身份，取锁会把"持锁期间又去取锁"这种死锁
+    /// 变成随手可犯的错。日志文件名由 [`ui::log_file_name`] 统一生成，两处不会分叉。
     fn note(&self, tag: &str, line: &str) {
-        logging::note(&self.log_file, tag, line);
+        logging::note(&ui::log_file_name(self.id), tag, line);
     }
 }
 
@@ -493,7 +464,7 @@ fn status_lines(
     vec![
         format!("产品        : {}", id.full_name()),
         format!("版本        : v{VERSION}"),
-        String::from("启动形态    : 常驻托盘（无设置页）"),
+        String::from("启动形态    : 常驻托盘 + 设置窗口（G1）"),
         format!("数据目录    : {data_dir}"),
         format!("单实例互斥体: {}", id.mutex),
         format!("激活管道    : {}", id.activate_pipe),
@@ -523,10 +494,11 @@ fn help_text(id: &ProductIdentity) -> String {
     format!(
         "{name} v{version}\n\
          \n\
-         Windows 11 任务栏综合工具（常驻托盘：右键图标打开菜单）。\n\
+         Windows 11 任务栏综合工具（常驻托盘：左键图标打开菜单，菜单里可打开设置窗口）。\n\
          \n\
          用法:\n\
          \x20 barwright-app             启动并常驻托盘\n\
+         \x20 barwright-app --settings  启动并直接打开设置窗口（适合做快捷方式）\n\
          \x20 barwright-app --version   打印产品名与版本\n\
          \x20 barwright-app --status    打印数据目录 / 互斥体 / 管道名 / 功能可用性\n\
          \x20 barwright-app --help      打印本说明\n\

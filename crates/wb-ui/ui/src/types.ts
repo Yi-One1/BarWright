@@ -1,0 +1,52 @@
+/**
+ * 窗口数据的 TypeScript 镜像。
+ *
+ * 这些类型必须与 `crates/wb-ui/src/model.rs` 一一对应——那边有 `json_shape_is_stable`
+ * 与 `command_json_shape_is_stable` 两条测试锁住字段名，改 Rust 字段时那两条会红，
+ * 提示你同步改这里。
+ */
+
+export type SectionId = "taskbar" | "color" | "app" | "about";
+
+export type ToggleId = "unmerge" | "hide-labels";
+
+export interface Toggle {
+  id: ToggleId;
+  label: string;
+  hint: string | null;
+  on: boolean;
+  available: boolean;
+  /** `available === false` 时必有值：界面要能回答"为什么它是灰的"。 */
+  unavailableReason: string | null;
+}
+
+export interface Group {
+  id: string;
+  title: string;
+  note: string | null;
+  toggles: Toggle[];
+}
+
+export interface Section {
+  id: SectionId;
+  title: string;
+  /** 标题下面那行说明。 */
+  subtitle: string;
+  groups: Group[];
+  /** 本节没有可调项目时的提示，否则 `null`。 */
+  emptyNote: string | null;
+}
+
+export interface ProductInfo {
+  name: string;
+  version: string;
+  dataDir: string;
+}
+
+export interface Model {
+  product: ProductInfo;
+  sections: Section[];
+}
+
+/** 窗口能发的命令。语义是"设为"，不是"取反"。 */
+export type UiCommand = { kind: "setToggle"; id: ToggleId; on: boolean };

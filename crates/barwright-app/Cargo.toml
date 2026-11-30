@@ -25,3 +25,5 @@ wb-core = { path = "../wb-core" }
 wb-glom = { path = "../wb-glom" }
 # 共享壳：配置落盘、单实例、托盘、隐藏宿主窗口、日志。
 wb-shell = { path = "../wb-shell" }
+# 共享窗口层：Tauri 窗口 + 节清单 + IPC。与随影是同一套（见 docs/adr/0001）。
+wb-ui = { path = "../wb-ui" }

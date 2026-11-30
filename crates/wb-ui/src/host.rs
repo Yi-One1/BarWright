@@ -1,0 +1,263 @@
+//! 窗口与进程之间的契约：`UiHost` 与命令分发。
+//!
+//! 窗口（WebView）不能直接改系统——它只能发 [`UiCommand`]。命令交给实现了
+//! [`UiHost`] 的装配点（两个 `main.rs` 里的 `App`）执行，执行完再回一份新的
+//! [`Model`]。这一层是纯逻辑，**不需要 Tauri 就能测**（见文件末尾的 `FakeHost`）。
+
+use std::path::PathBuf;
+
+use crate::model::{Model, ToggleId, UiCommand};
+
+/// 窗口的尺寸与标题。产品自己决定，本 crate 不猜。
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowSpec {
+    /// 窗口标题，通常就是产品全名。
+    pub title: String,
+    /// 初始宽（逻辑像素）。
+    pub width: f64,
+    /// 初始高（逻辑像素）。
+    pub height: f64,
+    /// 最小宽。
+    pub min_width: f64,
+    /// 最小高。
+    pub min_height: f64,
+}
+
+impl WindowSpec {
+    /// 按产品名造一份默认尺寸（880×620，最小 720×520）。
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            width: 880.0,
+            height: 620.0,
+            min_width: 720.0,
+            min_height: 520.0,
+        }
+    }
+}
+
+/// 装配点必须实现的东西。窗口线程会跨线程调用它，所以要求 `Send + Sync`。
+///
+/// 实现方自己负责线程安全（通常是一个 `Mutex` 包住运行期状态）。
+pub trait UiHost: Send + Sync + 'static {
+    /// 当前完整状态。窗口每次刷新都读一遍，所以必须便宜（克隆，不要做系统调用）。
+    fn model(&self) -> Model;
+
+    /// 执行一条命令。**返回 `Err` 表示没改成**，窗口会把错误原样显示给用户。
+    ///
+    /// 语义是"设为"，不是"取反"：同一条命令重复发送，结果必须相同。
+    fn command(&self, cmd: UiCommand) -> Result<(), String>;
+
+    /// 数据目录。窗口里的"打开数据目录"按钮用。
+    fn data_dir(&self) -> Option<PathBuf>;
+}
+
+/// 命令的校验 + 执行 + 回新状态。窗口的 IPC 入口与单测走同一条路径。
+///
+/// 校验放在这里而不是交给装配点，是因为它是**窗口契约**的一部分：
+/// 只有模型里真的存在的开关才能被改；灰显的开关就算前端被绕过也不许改。
+///
+/// # Errors
+///
+/// * 命令指向模型里不存在的开关；
+/// * 开关存在但当前不可用；
+/// * 装配点执行失败。
+pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
+    let current = host.model();
+    match &cmd {
+        UiCommand::SetToggle { id, on } => {
+            let Some(toggle) = current.toggle(*id) else {
+                return Err(format!("窗口发来了未知开关：{id:?}"));
+            };
+            if !toggle.available {
+                let reason = toggle
+                    .unavailable_reason
+                    .as_deref()
+                    .unwrap_or("这个功能当前不可用");
+                return Err(format!("{}：{reason}", toggle.label));
+            }
+            let _ = on;
+        }
+    }
+    host.command(cmd)?;
+    Ok(host.model())
+}
+
+/// 把一个开关的新值写进模型里的对应位置。装配点更新自身状态时用它，
+/// 免得各写一份"遍历节/组找开关"的代码。
+///
+/// 找不到该开关时返回 `false`（调用方据此记日志）。
+pub fn set_toggle_value(model: &mut Model, id: ToggleId, on: bool) -> bool {
+    for section in &mut model.sections {
+        for group in &mut section.groups {
+            if let Some(toggle) = group.toggles.iter_mut().find(|t| t.id == id) {
+                toggle.on = on;
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{assemble, Capabilities, Group, ProductInfo, SectionContent, SectionId, Toggle};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    /// 假装配点：不碰系统，只记下收到的命令。
+    struct FakeHost {
+        model: Mutex<Model>,
+        applied: AtomicUsize,
+        hide_labels_available: bool,
+    }
+
+    impl FakeHost {
+        fn new(available: bool) -> Self {
+            let groups = vec![Group::new(
+                "behaviour",
+                "行为",
+                vec![
+                    if available {
+                        Toggle::new(ToggleId::Unmerge, "不合并任务栏按钮", false)
+                    } else {
+                        Toggle::unavailable(
+                            ToggleId::Unmerge,
+                            "不合并任务栏按钮",
+                            false,
+                            "需要 Windows 11 23H2",
+                        )
+                    },
+                    Toggle::new(ToggleId::HideLabels, "隐藏任务栏标签", false),
+                ],
+            )];
+            let model = assemble(
+                ProductInfo {
+                    name: String::from("栏匠 BarWright"),
+                    version: String::from("0.4.0"),
+                    data_dir: String::from(r"%LOCALAPPDATA%\BarWright\"),
+                },
+                Capabilities {
+                    taskbar: true,
+                    ..Capabilities::none()
+                },
+                vec![SectionContent::new(SectionId::Taskbar, groups)],
+            );
+            Self {
+                model: Mutex::new(model),
+                applied: AtomicUsize::new(0),
+                hide_labels_available: available,
+            }
+        }
+
+        fn applied(&self) -> usize {
+            self.applied.load(Ordering::SeqCst)
+        }
+    }
+
+    impl UiHost for FakeHost {
+        fn model(&self) -> Model {
+            self.model.lock().expect("模型锁被毒化").clone()
+        }
+
+        fn command(&self, cmd: UiCommand) -> Result<(), String> {
+            let UiCommand::SetToggle { id, on } = cmd;
+            let mut model = self.model.lock().expect("模型锁被毒化");
+            let _ = self.hide_labels_available;
+            if !set_toggle_value(&mut model, id, on) {
+                return Err(String::from("模型里没有这个开关"));
+            }
+            self.applied.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn data_dir(&self) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    #[test]
+    fn dispatch_applies_and_returns_fresh_model() {
+        let host = FakeHost::new(true);
+        let model = dispatch(
+            &host,
+            UiCommand::SetToggle {
+                id: ToggleId::Unmerge,
+                on: true,
+            },
+        )
+        .expect("可用开关必须能改");
+        assert_eq!(host.applied(), 1);
+        assert_eq!(model.toggle(ToggleId::Unmerge).map(|t| t.on), Some(true));
+        // 没被改的开关保持原值。
+        assert_eq!(model.toggle(ToggleId::HideLabels).map(|t| t.on), Some(false));
+    }
+
+    /// 语义是"设为"，不是"取反"：同一条命令发两次，结果必须一样。
+    ///
+    /// 反向锁死：谁把开关实现成 `on = !on`，第二次的结果就会翻回去，这条立刻红。
+    #[test]
+    fn repeated_command_is_idempotent() {
+        let host = FakeHost::new(true);
+        let cmd = UiCommand::SetToggle {
+            id: ToggleId::Unmerge,
+            on: true,
+        };
+        let first = dispatch(&host, cmd.clone()).expect("第一次");
+        let second = dispatch(&host, cmd).expect("第二次") ;
+        assert_eq!(first, second, "重复发同一条命令结果必须相同");
+        assert_eq!(host.applied(), 2, "两次都要真的执行（不做前端侧短路）");
+    }
+
+    /// 灰显的开关不许被改——前端坏了或被绕过，后端也得挡住。
+    #[test]
+    fn unavailable_toggle_is_rejected() {
+        let host = FakeHost::new(false);
+        let err = dispatch(
+            &host,
+            UiCommand::SetToggle {
+                id: ToggleId::Unmerge,
+                on: true,
+            },
+        )
+        .expect_err("不可用的开关必须被拒绝");
+        assert!(err.contains("需要 Windows 11 23H2"), "错误里要带原因：{err}");
+        assert_eq!(host.applied(), 0, "被拒绝的命令不得传给装配点");
+    }
+
+    /// 模型里没有的开关：直接拒绝，不许"猜一个"。
+    #[test]
+    fn unknown_toggle_is_rejected() {
+        let host = FakeHost::new(true);
+        // 手工构造一个模型里没有的开关：随影的模型里没有 Unmerge，
+        // 这里用"把 taskbar 节整个去掉"来模拟同样的情形。
+        {
+            let mut model = host.model.lock().expect("锁");
+            model.sections.retain(|s| s.id == SectionId::About);
+        }
+        let err = dispatch(
+            &host,
+            UiCommand::SetToggle {
+                id: ToggleId::Unmerge,
+                on: true,
+            },
+        )
+        .expect_err("未知开关必须被拒绝");
+        assert!(err.contains("未知开关"), "错误要说清楚：{err}");
+        assert_eq!(host.applied(), 0);
+    }
+
+    /// `set_toggle_value` 找不到目标时返回 false，不许静默成功。
+    #[test]
+    fn set_toggle_reports_missing_target() {
+        let host = FakeHost::new(true);
+        let mut model = host.model();
+        assert!(set_toggle_value(&mut model, ToggleId::Unmerge, true));
+        assert_eq!(model.toggle(ToggleId::Unmerge).map(|t| t.on), Some(true));
+
+        model.sections.clear();
+        assert!(!set_toggle_value(&mut model, ToggleId::Unmerge, true));
+    }
+}

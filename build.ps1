@@ -261,6 +261,22 @@ if ($Clean) {
     if ($LASTEXITCODE -ne 0) { Fail 'cargo clean failed' }
 }
 
+# ---------------------------------------------------------------------------
+# 4b. frontend assets (shared window layer)
+#
+# wb-ui embeds crates/wb-ui/ui/dist at compile time (tauri.conf.json ->
+# frontendDist). If dist is missing, `cargo build` fails deep inside tauri-codegen
+# with the unhelpful "frontendDist path doesn't exist". Fail here instead, with
+# the exact command to type.
+#
+# dist IS committed (see .gitignore): a fresh clone must build with cargo alone.
+# Only whoever touches the UI runs npm.
+# ---------------------------------------------------------------------------
+$uiDist = Join-Path $Root 'crates\wb-ui\ui\dist\index.html'
+if (-not (Test-Path $uiDist)) {
+    Fail "frontend assets missing: $uiDist`n    Run: npm --prefix crates/wb-ui/ui ci; npm --prefix crates/wb-ui/ui run build"
+}
+
 if ($isShadebar) {
     Write-Step 'cargo build --release (FORMAL, cfg(feature="verify") OFF)'
 } else {

@@ -19,6 +19,7 @@ members = [
     "crates/wb-shell",
     "crates/wb-recolor",
     "crates/wb-glom",
+    "crates/wb-ui",
     "crates/shadebar-app",
     "crates/barwright-app",
 ]
