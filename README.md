@@ -1,10 +1,13 @@
-# 随影 ShadeBar
+# 栏匠 BarWright 家族仓库
 
-> **本仓库是「栏匠 BarWright」家族仓库**，同时容纳两个产品：
-> **随影 ShadeBar**（已发布 v1.5.6，任务栏文字/图标自适应着色，可单独下载，即本文以下全部内容）
-> 与 **栏匠 BarWright**（开发中 v0.1.0，任务栏综合工具，目前只有 CLI 骨架）。
-> 两条产品线的目录划分、依赖方向与新增功能的落位规则见
-> [`docs/00-repo-layout.md`](docs/00-repo-layout.md)。
+> 本仓库同时容纳两个产品，共用 `wb-core` 等内部 crate，各自单独出包、单独发版：
+> **随影 ShadeBar**（已发布 v1.5.6，任务栏文字/图标自适应着色）与
+> **栏匠 BarWright**（v0.2.0，常驻托盘的任务栏工具；两个开关已实机验收：
+> 不合并任务栏按钮、隐藏任务栏标签）。目录划分、依赖方向与新增功能的落位规则见
+> [`docs/00-repo-layout.md`](docs/00-repo-layout.md)，当前进度与续接说明见
+> [`progress.md`](progress.md)。
+
+以下先讲随影，栏匠见「栏匠 BarWright」一节。
 
 Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任务栏自身的背景亮度，
 分区域判断该用浅色还是深色，然后把结果直接写到时间、日期、系统托盘图标与
@@ -85,12 +88,12 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 | 项 | 要求 |
 |---|---|
-| 操作系统 | Windows 11（已在 26H2 Build 26300.9711 实测）；Windows 10 未验证 |
+| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 1.5.6 / 栏匠 0.2.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
 | 架构 | x86_64 |
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户（Medium IL），`asInvoker`，**全生命周期 UAC = 0** |
 | 网络 | 完全离线，无任何出站连接 |
-| 体积 | 单 exe **687 KB**（703488 B；载荷 DLL 内嵌，运行时释放到 `%LOCALAPPDATA%\ShadeBar\`） |
+| 体积 | 随影单 exe **687 KB**（703488 B；载荷 DLL 内嵌，运行时释放到 `%LOCALAPPDATA%\ShadeBar\`） |
 | 常驻内存 | 托盘常驻（未打开过设置）**约 15 MB 工作集 / 4 MB 私有**；打开过设置页后收进托盘约 **8–12 MB 工作集**（NFR-02 要求 ≤ 20 MB）。注意：绘制过一帧后私有提交约 41 MB 不再归还，见 §内存口径 |
 | CPU | 托盘常驻 **0.05%**（NFR-03 要求 ≤ 0.1%） |
 
@@ -101,6 +104,9 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
   重新夺回席位。透明/模糊照常生效，随影只改元素颜色。
 * **CTM 工具的同类开关**：会互相抢同一个 `TextBlock`。两者同时开启时颜色会打架，
   建议只留一个。随影不检测也不改动其它工具的设置。
+* **栏匠 BarWright 的「隐藏标签」**：与随影同时开启会争同一个 XAML 实时事件流——
+  同一 explorer 只能有一个实时消费者，后连接者拿到事件、另一个静默失效。
+  建议同一时间只开一个；切换后重启资源管理器可清掉旧载荷。
 
 ## 使用
 
@@ -126,29 +132,49 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：不弹 UAC、
 不生成额外文件，可在任务管理器「启动」页停用。
 
+## 栏匠 BarWright（v0.2.0）
+
+常驻托盘的任务栏工具，无设置页；右键托盘图标即可开关功能，菜单文案即功能名。
+
+| 开关 | 做法 | 说明 |
+|---|---|---|
+| 不合并任务栏按钮 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarGlomLevel=2`，再广播 `WM_SETTINGCHANGE`（`"TraySettings"`） | 只写注册表不广播不生效；首次开启前记录原值到 `glom-unmerge.state`，退出时还原 |
+| 隐藏任务栏标签 | 注入独立载荷 `GlomTap.dll`，把任务栏按钮内 `TextBlock "LabelControl"` 的 `Visibility` 置为 `Collapsed` | 控制通道是 `%LOCALAPPDATA%\BarWright\labels.state`（`hide` / `show`）；载荷每 500 ms 轮询，隐藏期间每 2 s 重写一次，防止被系统重建冲掉 |
+
+* 数据与日志：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、`labels.state`、日志）。
+* 退出时关闭两个开关：注册表恢复原值并删除记录文件，标签恢复显示。
+* 注入用互斥体 `Local\BarWright.GlomTap.Loaded.v1` 防重复加载。**同一 explorer 只能有一个
+  XAML 实时消费者**，与随影的着色载荷同时开启会互抢事件流，建议只开其中一个。
+* 命令：`--status` 打印身份与数据目录；`--version` 打印 `栏匠 BarWright v0.2.0`。
+
 ## 构建
 
 需要 Rust 1.99+（`rust-toolchain.toml` 锁定）、Visual Studio 2022 Build Tools 的
 「Desktop development with C++」工作负载、Windows 11 SDK。
 
 ```bash
-# 1) 先编 C++ 载荷（Rust 编译期会把 DLL 内嵌进 exe）
+# 1) 先编 C++ 载荷：一次产出 ShadeBarTap.dll 与 GlomTap.dll
 cd payload && bash build.sh && cd ..
 
-# 2) 再编宿主
+# 2) 再编宿主（两个产品共用一条命令）
 cargo build --release
 
 # 3) 产物
 target/x86_64-pc-windows-msvc/release/shadebar-app.exe
+target/x86_64-pc-windows-msvc/release/barwright-app.exe
 ```
 
-**顺序不能反**：`crates/shadebar-app/build.rs` 会读取 `payload/build/ShadeBarTap.dll`
-并计算内容指纹，指纹进入载荷文件名（`ShadeBarTap_v1.5.6_<hash>.dll`）。
-这样内容一变文件名就变，explorer 里不会因为「同名模块已加载」而静默跑旧代码。
+**顺序不能反**：两个 app 的 `build.rs` 分别读取 `payload/build/ShadeBarTap.dll` 与
+`payload/build/GlomTap.dll` 并计算内容指纹，指纹进入载荷文件名
+（`ShadeBarTap_v1.5.6_<hash>.dll` / `GlomTap_<hash>.dll`）。内容一变文件名就变，
+explorer 里不会因为「同名模块已加载」而静默跑旧代码。
 
-产品版本只有一个来源：`crates/shadebar-app/Cargo.toml` 的 `[package] version`。
-workspace 的 `[workspace.package] version` 只管内部库（`wb-core` / `wb-glom`），
-不代表任何产品版本。因此`文件名 / 关于页 / exe 属性`三处不会漂移。
+打包用 `.\build.ps1 -Product shadebar` 或 `.\build.ps1 -Product barwright`；
+`dist\` 是已发布件存档，同名不覆盖。
+
+产品版本只有一个来源：各产品 crate 的 `[package] version`（`crates/shadebar-app/Cargo.toml`
+与 `crates/barwright-app/Cargo.toml`）。workspace 的 `[workspace.package] version` 只管内部库
+（`wb-core` / `wb-glom`），不代表任何产品版本。因此`文件名 / 关于页 / exe 属性`三处不会漂移。
 
 ## 已知限制
 
@@ -174,14 +200,16 @@ workspace 的 `[workspace.package] version` 只管内部库（`wb-core` / `wb-gl
 
 ```text
 crates/wb-core/           家族共享核心库（无 UI / 无窗口 / 可单测）：引擎、几何、直方图、判定 + 身份 + 功能契约
-crates/wb-glom/           「任务栏不合并 + 隐藏标签」功能（栏匠专用，阶段一仅契约空壳）
+crates/wb-glom/           「不合并任务栏按钮 + 隐藏任务栏标签」功能（栏匠专用）
 crates/shadebar-app/      随影主程序：Win32/COM 适配、设置页、托盘、单实例、注入与 IPC
-crates/barwright-app/     栏匠主程序：阶段一只有 CLI 骨架（--version / --status / --help）
-payload/                  C++ 注入载荷（TAP + XAML 诊断 + 画刷改写），编进 exe
+crates/barwright-app/     栏匠主程序：常驻托盘、两个功能开关、无设置页
+payload/                  C++ 注入载荷（ShadeBarTap / GlomTap），由 build.sh 一次构建
 resources/                图标、清单、Win32 资源脚本、内嵌双语文案（lang/*.tsv）
 tools/                    回归检查（check_payload_sync.py / check_reconnect_logic.py）、探针与验证脚本
 docs/00-repo-layout.md    家族仓库的目录与依赖规则（唯一定义）
 docs/03-recolor-mechanism.md  改色机制、元素定位表与全部踩坑记录
+docs/spike-glom-feasibility.md 栏匠首个功能的可行性调研与实测结论
+progress.md               当前进度、关键决策与未完成待办
 evidence/recolor-spike/   真机证据（改色/还原截图 + 载荷日志）
 dist/                     发布产物（不进仓库，只走 GitHub Releases；同名即已发布件，构建不覆盖）
 ```

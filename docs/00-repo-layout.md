@@ -4,21 +4,22 @@
 
 ## 1. 一页看懂
 
-`# 现状` = 阶段一形状（代码已落地）；`# 阶段二` = 目标形状，现在还不存在，只在本文里出现。
+`# 现状` 标记当前代码形状。共享壳迁移（旧称「阶段二」）已推进到 G5b（栏匠两个功能接真机），
+剩余项（设置页重做、阶段收尾）见 `progress.md` §4.2。
 
 ```text
 BarWright/                     家族仓库：两个产品共用一份代码，各自能单独出包、单独发版
 ├─ Cargo.toml                  工作区成员清单；[workspace.package] version 只管内部 crate
-├─ build.ps1                   打包脚本，-Product shadebar|barwright 两个出口（阶段一已落地）
+├─ build.ps1                   打包脚本，-Product shadebar|barwright 两个出口（已落地）
 ├─ crates/
 │  ├─ wb-core/                 # 现状 纯逻辑核心：color/engine/win/error + identity + feature 契约；将来只加"两产品都要"的东西，不加 UI 与窗口
-│  ├─ wb-glom/                 # 现状 栏匠功能：只落地契约，availability 恒为 Unsupported；阶段二装"不合并 + 隐藏标签"
-│  ├─ barwright-app/           # 现状 栏匠 exe 0.2.0：常驻托盘（单实例 + 托盘菜单 + 配置/日志走壳），无设置窗口；功能开关待接线
-│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 ui/ tray/ config.rs engine/；着色只剩装配适配层 recolor.rs（载荷内嵌 + 设置换算）；阶段二只剩 main.rs（装配点）
+│  ├─ wb-glom/                 # 现状 栏匠功能：不合并（注册表 + 广播）+ 隐藏标签（独立载荷 GlomTap），可用性按内部版本判定
+│  ├─ barwright-app/           # 现状 栏匠 exe 0.2.0：常驻托盘，两个功能开关已接真机，无设置窗口
+│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 ui/ tray/ config.rs engine/；着色只剩装配适配层 recolor.rs（载荷内嵌 + 设置换算）
 │  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放已落地；设置窗口等重设计，不搬旧页面
 │  └─ wb-recolor/              # 现状 随影专用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
-├─ payload/                    注入 DLL（ShadeBarTap）源码 # 阶段二 拆 payload/<product>/
-├─ resources/                  图标、manifest、中英 TSV 文案 # 阶段二 按产品分目录
+├─ payload/                    注入 DLL 源码：ShadeBarTap（随影）+ GlomTap（栏匠）；build.sh 一次构建两个
+├─ resources/                  图标、manifest、中英 TSV 文案（按产品组织）
 ├─ docs/                       需求、架构、发布说明；本文件是布局领域的唯一定义
 ├─ dist/ 与 evidence/          历史出包与真机取证输出，不是源码，删掉不影响构建
 └─ tools/                      验收与取证脚本，只读产物与注册表；compare-exe-builds.py 是 exe 比对专用工具
@@ -48,7 +49,7 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
                                  └───────────────┘
 ```
 
-`shadebar-app`/`barwright-app` = 装配点，功能名只允许出现在这两个 `main.rs`；`wb-shell` = 产品无关的壳；`wb-recolor` = 随影的着色；`wb-glom` = 栏匠的不合并；`wb-core` = 纯逻辑 + identity + Feature 契约。**功能契约的最终形状**（`crates/wb-core/src/feature.rs`，阶段一已落地；`Availability` 只有 `Ready` 与 `Unsupported(&'static str)` 两态，那句原因要能直接显示给用户）：
+`shadebar-app`/`barwright-app` = 装配点，功能名只允许出现在这两个 `main.rs`；`wb-shell` = 产品无关的壳；`wb-recolor` = 随影的着色；`wb-glom` = 栏匠的不合并与隐藏标签；`wb-core` = 纯逻辑 + identity + Feature 契约。**功能契约的最终形状**（`crates/wb-core/src/feature.rs`，`Availability` 只有 `Ready` 与 `Unsupported(&'static str)` 两态，那句原因要能直接显示给用户）：
 
 ```rust
 pub struct SettingSpec { pub key: &'static str, pub label_zh: &'static str, pub label_en: &'static str }
@@ -56,13 +57,13 @@ pub trait Feature {
     fn id(&self) -> &'static str;                  // 稳定标识（小写下划线），进配置 key 与日志
     fn display_name(&self) -> &'static str;        // 界面上显示的功能名
     fn availability(&self) -> Availability;        // Ready 或 Unsupported(一句面向人的原因)
-    fn settings(&self) -> &'static [SettingSpec];  // 本功能的设置段；wb-glom 阶段一返回 &[]
+    fn settings(&self) -> &'static [SettingSpec];  // 本功能的设置段；wb-glom 返回 &[]
 }
 ```
 
 **1. `wb-core` 不认识任何产品与功能。** 它只提供纯逻辑、`identity`（每个产品一组常量：app_id、互斥体名、数据目录、管道名、日志前缀）和 `Feature` 契约。若 `wb-core` 里 `use wb_recolor::…`：栏匠只要链接 `wb-core` 就编译进着色代码，栏匠被迫背上随影的体积；`cargo test -p wb-core` 从秒级变成必须起 D2D 与窗口。可查：下面「标识符外溢检查」的命令与 `cargo tree -p wb-core`（不含任何 `wb-*` 或 `*-app`）。
 
-**2. 壳不认识任何功能。** 壳只做所有产品都要的事。若壳依赖 `wb-recolor`：加第 N 个功能要改壳，于是每次改壳都要回归两个产品的托盘与设置页；栏匠用 glom 时壳被迫拖上 recolor，栏匠的托盘菜单里会冒出"着色"；删功能删不干净，壳的 i18n 表里永远留着死文案。可查：阶段二 `cargo tree -p wb-shell` 只有 `wb-core` 加第三方。
+**2. 壳不认识任何功能。** 壳只做所有产品都要的事。若壳依赖 `wb-recolor`：加第 N 个功能要改壳，于是每次改壳都要回归两个产品的托盘与设置页；栏匠用 glom 时壳被迫拖上 recolor，栏匠的托盘菜单里会冒出"着色"；删功能删不干净，壳的 i18n 表里永远留着死文案。可查：`cargo tree -p wb-shell` 只有 `wb-core` 加第三方。
 
 **3. 功能之间互不依赖。** 若 `wb-glom` 依赖 `wb-recolor`：栏匠想用 glom 就必须拖上 recolor，而"不合并 + 隐藏标签"根本不需要着色；两个功能从此版本同进同退，"随影单独发版"这条前提当场失效；一个功能的编译错误会同时卡死两个产品的构建。可查：`cargo tree -p wb-glom` 只有 `wb-core` 加第三方。同理 `cargo tree -p wb-recolor` 也只有 `wb-core` 加第三方——着色需要的日志、诊断回传与 UI 唤醒由装配层以回调注入，功能 crate 不反向依赖壳。
 
@@ -108,16 +109,20 @@ grep -rnP "$PAT2" $ZONE --include="*.rs" | grep -v "ShadeBarTap\.dll"   # 功能
 前置判断：它得是"功能"（有用户可见行为、能被某个产品单独取舍）。纯工具函数放 `wb-core`，产品相关的窗口与托盘放 `wb-shell`，不要为了整齐而新建 crate。
 
 1. **建 crate。** `crates/wb-<name>/Cargo.toml`：`version.workspace = true`，`[dependencies]` 只写 `wb-core`；`src/lib.rs` 开头一句写清"这个功能做什么、哪个产品用"。把 `crates/wb-<name>` 加进根 `Cargo.toml` 的 `members`。
-2. **实现契约。** `src/lib.rs` 实现 `wb_core::feature::Feature` 的四个方法（完整签名见第 2 节）：`id`、`display_name`、`availability`、`settings`。`settings()` 返回本功能的设置段，阶段一没有设置项就返回 `&[]`（`wb-glom` 就是这样）。平台接线放本 crate 内部（如 `mod platform`），不许写回 `wb-core`。
+2. **实现契约。** `src/lib.rs` 实现 `wb_core::feature::Feature` 的四个方法（完整签名见第 2 节）：`id`、`display_name`、`availability`、`settings`。`settings()` 返回本功能的设置段，没有设置项就返回 `&[]`（`wb-glom` 就是这样）。平台接线放本 crate 内部（如 `mod platform`），不许写回 `wb-core`。
 3. **声明依赖。** 在**需要它的**产品 `Cargo.toml` 的 `[dependencies]` 加一行 `wb-<name> = { path = "../wb-<name>" }`。不需要它的产品一个字都不加——这是两个 exe 体积差别的唯一来源。
 4. **注册一行。** 在目标产品 `src/main.rs` 的功能清单里加一个数组元素（不是 `if`）。这是全仓库唯一允许出现该功能名的业务代码位置。
-5. **可选：独立载荷。** 需要注入 DLL 或独立子进程时，建 `payload/<feature>/`，并在 `build.ps1` 的打包清单加一行（`-Product` 决定谁把哪个载荷塞进包）；不需要就跳过，不许预先建空目录。
+5. **可选：独立载荷。** 需要注入 DLL 或独立子进程时，在 `payload/` 下加 `<Feature>Tap.cpp` 与 `build.sh` 的构建行（现状是扁平命名：`ShadeBarTap` / `GlomTap`），并在 `build.ps1` 的打包清单加一行（`-Product` 决定谁把哪个载荷塞进包）；不需要就跳过，不许预先建空目录。
 
 **验收**：`python tools/compare-exe-builds.py <改前的随影.exe> <改后的随影.exe>`，看体积差（应 ≤ 2%）与"分节字节直方图差"（内容口径）两列。**不要用 `Get-FileHash` 直接比 exe**：改名 + LTO(fat) + codegen-units=1 会把 `.text` 整体重排，同样的代码搬到不同地址，按字节位置比会看到"约 99% 对不上"的假象，而体积可以完全不变、内容只差千分之几；要判断内容差异就用这个工具的"内容口径"与"分节 raw size"两列。
 
 ---
 
 ## 4. 阶段二拆分清单
+
+> **本节是 2026-11-30 的动工计划**：G1–G5b 已落地大部分（配置 schema、`wb-shell`、`wb-recolor`、
+> 栏匠托盘与两个功能）。下面的模块归属与理由保留为判断依据，**实际结果以 `progress.md` 为准**；
+> 其中"落盘先不动、键仍用 S-13"等步骤已被 G1/G2 取代，不再照此执行。
 
 | 模块（现状 `crates/shadebar-app/src/`） | 实测行数 | 归属 | 理由 |
 |---|---|---|---|
@@ -163,8 +168,7 @@ shadebar-app 内部合计 14426 行，阶段二目标是它只剩 `main.rs` 一�
 | `cargo test --release` | 每次提交前；动 `config.rs`、`identity`、`Feature` 契约后必跑 | 契约或落盘行为变了。`--release` 与发布 profile 一致，debug 下通过不代表发出去的包通过 | 不许 `#[ignore]`；不许改断言值去迁就实现（改断言必须在提交说明里写清"旧断言为什么错"）；不许只跑 `-p wb-core` 就宣布通过 |
 | 两个 exe 都能出包：`.\build.ps1 -Product shadebar` 与 `.\build.ps1 -Product barwright` | 每次交付前；改 `build.ps1`、`resources/`、`identity`（产品名、数据目录、管道名、图标）后必跑两条 | 有一个产品发不出去，或两个产品串了身份。串身份的症状：写同一份 `config.json`、日志混在一个文件、栏匠 exe 被随影的激活消息唤到 | 不许给 `-Product` 写死默认值让 barwright 走 shadebar 的路径；不许手工改 exe 文件名代替打包（`identity` 常量不跟着变）；不许只跑一个产品就宣布通过 |
 
-**身份门禁分阶段，别拿阶段二的判据卡阶段一。** 阶段一（现在就能跑，脚本可判）：`barwright-app.exe --status` 退出码为 0，输出里的数据目录、单实例互斥体、激活管道三项**全是 BarWright 系**，不出现 `ShadeBar` 字样（判据：把 `--status` 输出当文本，断言 `"ShadeBar" not in output`）；`cargo tree -p barwright-app` 只含 `wb-core` 与 `wb-glom`，不含 `shadebar-app`；exe 体积比对一律用 `tools/compare-exe-builds.py`，不用 `Get-FileHash`（原因见第 2、3 节）。阶段一的 `barwright-app` 是 CLI，跑完就退出、没有托盘常驻，所以"两者都必须常驻"在阶段一**不可执行**，不得把它写进阶段一的验收单。
-阶段二（栏匠接入共享壳、有了托盘常驻后才可验）：同时启动两个 exe，两者都常驻不退出；日志分别落在 `%LOCALAPPDATA%\ShadeBar\` 与 `%LOCALAPPDATA%\BarWright\`，不混在一份文件；互斥体不冲突，启动第二个不会把第一个顶掉。
+**身份门禁（G5a 起可全跑）**：`barwright-app.exe --status` 退出码为 0，输出里的数据目录、单实例互斥体、激活管道三项**全是 BarWright 系**，不出现 `ShadeBar` 字样；`cargo tree -p barwright-app` 只含 `wb-core` 与 `wb-glom`，不含 `shadebar-app`；同时启动两个 exe，两者都常驻不退出，日志分别落在 `%LOCALAPPDATA%\ShadeBar\` 与 `%LOCALAPPDATA%\BarWright\`，互斥体不冲突；出包跑 `build.ps1 -Product shadebar` 与 `-Product barwright` 两条。exe 体积比对一律用 `tools/compare-exe-builds.py`，不用 `Get-FileHash`（原因见第 2、3 节）。
 
 ---
 
@@ -172,6 +176,6 @@ shadebar-app 内部合计 14426 行，阶段二目标是它只剩 `main.rs` 一�
 
 **6.1 crate 改名。** `shadebar-core` → `wb-core` 发生在提交 `16dc4fb`（refactor(repo): 拆出 wb-core 并落地双产品骨架）。原因一句话：**栏匠不能依赖一个叫随影的库**。库名里带产品名，就等于每加一个新产品都要再改一次依赖名、再全量重编一遍。`shadebar-app` 这个名字**不改**：它是随影的产品 exe，随影要能单独下载、单独发版，exe 名与用户认知一致比"统一命名"重要。
 
-**6.2 版本号。** 随影 1.5.5 → **1.5.6**（PATCH，修缺陷），提交 `31dc0ae`；栏匠 **0.1.0**。产品版本的唯一来源是各产品 crate 自己的 `[package] version`（`crates/shadebar-app/Cargo.toml`、`crates/barwright-app/Cargo.toml`）。内部 crate（`wb-core`、`wb-glom`）用 `version.workspace = true`，跟根 `Cargo.toml` 的 `[workspace.package] version`（现为 1.5.5）——**这个版本号只管内部 crate，不代表任何产品版本**。`build.ps1 -Product <名>` 从对应产品 crate 读版本；不得再从 workspace 抓首条 version（多 crate 后会抓错）。
+**6.2 版本号。** 随影 1.5.5 → **1.5.6**（PATCH，修缺陷），提交 `31dc0ae`；栏匠 **0.2.0**（G5a 由 0.1.0 升 MINOR：双击常驻托盘 + 单实例激活）。产品版本的唯一来源是各产品 crate 自己的 `[package] version`（`crates/shadebar-app/Cargo.toml`、`crates/barwright-app/Cargo.toml`）。内部 crate（`wb-core`、`wb-glom`）用 `version.workspace = true`，跟根 `Cargo.toml` 的 `[workspace.package] version`（现为 1.5.5）——**这个版本号只管内部 crate，不代表任何产品版本**。`build.ps1 -Product <名>` 从对应产品 crate 读版本；不得再从 workspace 抓首条 version（多 crate 后会抓错）。
 
 **6.3 历史文档不改写。** `docs/02-architecture.md`、`docs/spike-report.md`、`docs/qa-report.md`、各 `release-notes-*.md` 里的旧 crate 名（`shadebar-core` 等）是**历史记录，不改写**——它们描述的是当时的代码。解读规则：**看到旧名一律以本文为准**；也不许拿历史文档里的目录结构去指导今天的改动。本文同样不改写历史文档。

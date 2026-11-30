@@ -54,7 +54,7 @@
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
 | 本机任务栏 | **0 始终合并**（G5b 验收后已还原；验收前曾临时为 2） | 副屏 `MMTaskbarGlomLevel=0` 仍合并（本组未处理副屏）；GlomTap 载荷仍驻留 explorer（`state=show`），重启 explorer 后消失 |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
-| 门禁 | 随影五项全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）；栏匠阶段一跑 Gate1+2 |
+| 门禁 | 随影五项全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）；栏匠 G5a/G5b 已跑测试 + 依赖树 + 出包 |
 
 `dist/` 是**已发布件存档，不是构建输出**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，
 新构建另存为 `<产物名>.new.exe`。`dist/verify/`、`dist/compare/` 是对照产物，每次覆盖。
@@ -275,31 +275,20 @@
 
 ---
 
-## 4. 未完成待办
+## 4. 待办与已结案调研
 
-### 4.1 P0：栏匠首个功能可行性调研（已完成，2026-12-01）
+### 4.1 栏匠首个功能可行性调研（已结案，勿重做）
 
-完整结论与证据：`docs/spike-glom-feasibility.md`。要点：
+完整结论与证据：`docs/spike-glom-feasibility.md`。
 
-- **Q1 已实机确认**：26H2 Build 26300.9974 设置页切「从不」后 `TaskbarGlomLevel` 由 0 变 2，
-  任务栏立即取消合并。映射以官方/社区口径为准：**0=始终合并、1=满了合并、2=从不合并**
-  （本文件旧版本写反，已订正）。`MMTaskbarGlomLevel=0`：副屏仍合并，多屏是独立问题。
-- **Q2**：ExplorerPatcher 用 `dxgi.dll` 劫持恢复 Win10 任务栏（与随影元素名不兼容）；
-  Windhawk 用服务注入 + 符号 hook + 覆盖注册表读取。两者 26H2 可用性未核实，仅作原理参考。
-- **Q3 已实测**：任务栏结构 `TaskListButton → Grid "IconPanel" → TextBlock "LabelControl"`。
-  `CreateInstance("Windows.UI.Xaml.Visibility","Collapsed")` + `SetProperty` 隐藏标签：
-  **8/8 成功**，按钮自动收缩到图标大小，还原 **8/8 成功**；隐藏期间新开窗口的标签自动隐藏
-  （日志 known 9→10→11，每次 ok=1）。
-  **不需要 hook `HasLabel`、不需要 PDB、不需要特征码扫描。**
-  （G5b 复现时补充：同一 explorer 只能有一个 XAML 实时消费者，旧载荷叠在进程里会让写入
-  "返回成功但不生效"，详见 §2.10 的实机踩坑。）
-- **Q4**：XAML 路线与着色同级风险；hook 路线（崩 explorer、杀软、更新失效）**不再需要**。
-- **Q5**：五步验证全部完成，过程、判定与回滚见调研文档 §6。
-
-机器状态：G5b 验收结束后已还原为「始终合并」（`TaskbarGlomLevel=0`），`config=[0,0]`；
-验收期间重启过 explorer 以清掉实验/调试载荷，当前 GlomTap 载荷仅剩一份且 `state=show`（无可见影响）。
-实验代码在 `payload/ShadeBarTap.cpp`，默认关闭（`dump-tree.flag`、`hide-labels.req`）；
-栏匠的正式实现已迁出为独立载荷 `payload/GlomTap.cpp`（见 §2.10）。
+- **Q1**：26H2 Build 26300.9974 上切「从不」后 `TaskbarGlomLevel` 由 0 变 2，任务栏立即取消合并。
+  映射：**0=始终合并、1=满了合并、2=从不合并**（旧版本文档写反，已订正）。
+- **Q2**：ExplorerPatcher（`dxgi.dll` 劫持）与 Windhawk（服务注入 + 符号 hook）仅作原理参考，
+  26H2 可用性未核实；本方案两者都不需要。
+- **Q3**：`TaskListButton → Grid "IconPanel" → TextBlock "LabelControl"`；写
+  `Visibility=Collapsed` 隐藏 8/8、还原 8/8，新开窗口的标签也会自动隐藏。
+  **不需要 hook、PDB、特征码扫描。** 前提是同一 explorer 只有一个 XAML 实时消费者（见 §2.10）。
+- **Q4/Q5**：XAML 路线与着色同级风险；五步验证已完成，过程与回滚见调研文档 §6。
 
 ### 4.2 阶段二：抽共享壳（进行中）
 
@@ -323,7 +312,7 @@
 - `schema 1` = 现行扁平数组；将来切成按功能分节时才升 `2` 并写迁移，格式不变不得凭空加一。
 - 迁移防回归：fixture 前后逐项断言；tmp → 改名旧文件 v1 → 改名正式；load 兜底顺序先新后旧最后才判损坏；
   数据目录仍是 `%LOCALAPPDATA%\ShadeBar\`；真机装 v1.5.5 改 5 项后升级逐项比对。
-- 阶段二完成后，托盘常驻判据才能执行；阶段一不要用"两者都必须常驻"当判据。
+- G5b 后两个 exe 均可常驻，身份门禁（同时运行、日志分目录、互斥体不冲突）已可全跑，见 `docs/00-repo-layout.md` §5。
 
 ### 4.3 其它待办
 
@@ -384,7 +373,7 @@ cd "E:\Projects\BarWright"
 
 # 宿主 / 测试 / 打包
 cargo build --release --bin shadebar-app --bin barwright-app
-cargo test --release --workspace       # 275 passed, 1 ignored
+cargo test --release --workspace       # 297 passed, 1 ignored
 cargo clippy --workspace --all-targets # 0 error
 powershell -ExecutionPolicy Bypass -File build.ps1                  # 随影
 powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright
@@ -414,12 +403,12 @@ python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 
 ### 6.3 数据与路径
 
-- 配置：`%LOCALAPPDATA%\ShadeBar\config.json`（49 项编号；`version` 字段是热重载计数，不是 schema 版本）
+- 配置：`%LOCALAPPDATA%\ShadeBar\config.json`（`{"schema":1,"version":N,"values":[49 项]}`；`version` 是热重载计数）
 - 日志：`payload.log`（载荷，带毫秒时间戳，262144 字节轮转）、`shadebar.log`（宿主）
 - 载荷副本：`%LOCALAPPDATA%\ShadeBar\ShadeBarTap_v<ver>_<指纹>.dll`
 - 手动重连哨兵：`%LOCALAPPDATA%\ShadeBar\reconnect.req`（创建即触发，载荷消费后删除）
 - 探针触发：`%LOCALAPPDATA%\ShadeBar\probe.trigger`（只读探针，默认关闭）
-- 栏匠数据目录（阶段一已隔离）：`%LOCALAPPDATA%\BarWright\`
+- 栏匠数据目录：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、`labels.state`、日志）
 - 采样分区：时钟 93–99%、托盘 84–93%、图标区 0–84%
 
 ### 6.4 关键参数
