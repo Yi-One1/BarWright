@@ -200,6 +200,24 @@ static volatile LONG g_clearOnAdd = 0;   // 新连接首个 Add 到来时清空�
 static std::map<InstanceHandle, bool> g_indSelState;
 static volatile LONG g_urgent = 0;       // 1 = 绕过 250 ms 限流，立即应用
 static int g_addLogBudget = 200;         // Add 事件诊断日志预算（防刷屏）
+// 只读树转储：dump-tree.flag 存在时，把全量 Add 事件写入 payload-dump.log（上限 8000 条）。
+// 只记录句柄/父句柄/类型/名字，不读写任何属性，用于调研任务栏元素结构。
+static volatile LONG g_dumpAll = 0;
+static volatile LONG g_dumpSeen = 0;
+static FILE* g_dumpFile = nullptr;
+static void OpenDumpFile() {
+    if (g_dumpFile || !g_localDir[0]) return;
+    wchar_t p[MAX_PATH];
+    swprintf_s(p, L"%s\\payload-dump.log", g_localDir);
+    if (_wfopen_s(&g_dumpFile, p, L"w, ccs=UTF-8") != 0) g_dumpFile = nullptr;
+}
+
+// 运行时实验：hide-labels.req / show-labels.req 控制隐藏任务栏标签（60 秒自动还原）。
+// 只写 LabelControl 的 Visibility，不碰注册表、不改分组。
+static volatile LONG g_hideLabels = 0;
+static volatile LONG64 g_hideUntil = 0;
+static std::vector<InstanceHandle> g_labelHandles;             // 受 g_treeCs 保护
+static std::map<InstanceHandle, unsigned char> g_hiddenLabels; // UI 线程独占
 // 冷开机取证：Add 事件全局计数（不受日志预算限制）。200 条日志不代表只有 200 个
 // Add——必须区分"新窗口的 Add 根本没来"和"来了但被日志预算截断没打出来"。
 static volatile LONG g_addTotal = 0;
@@ -342,6 +360,7 @@ public:
             // 新连接/重放开始：第一个 Add 到达时清掉旧树与失效句柄，之后重新累积。
             if (InterlockedExchange(&g_clearOnAdd, 0)) {
                 g_tree.clear(); g_typeMap.clear(); g_nameMap.clear();
+                g_labelHandles.clear(); g_hiddenLabels.clear();
                 ResetTreeHandles();
                 LogW(L"[Tap] 全量快照重建开始（新连接首个 Add）");
             }
@@ -356,6 +375,34 @@ public:
             g_typeMap[e.handle] = T;
             g_nameMap[e.handle] = N;
 
+            // 只读树转储：仅记录，不写属性。
+            if (g_dumpAll) {
+                const long seen = InterlockedIncrement(&g_dumpSeen);
+                if (!g_dumpFile) OpenDumpFile();
+                if (g_dumpFile && seen <= 8000) {
+                    fwprintf(g_dumpFile,
+                             L"[Dump] h=0x%llX parent=0x%llX children=%u type=\"%s\" name=\"%s\"\n",
+                             (unsigned long long)element.Handle,
+                             (unsigned long long)relation.Parent,
+                             element.NumChildren, T.c_str(), N.c_str());
+                    if ((seen % 256) == 0) fflush(g_dumpFile);
+                    if (seen == 8000) {
+                        fflush(g_dumpFile);
+                        fclose(g_dumpFile);
+                        g_dumpFile = nullptr;
+                        LogW(L"[Dump] 上限 8000 条已到，停止");
+                    }
+                }
+            }
+
+
+            // 标签元素：记下句柄，供"隐藏标签"实验使用（只读收集）。
+            if (N == L"LabelControl") {
+                bool dup = false;
+                for (InstanceHandle lh : g_labelHandles) { if (lh == e.handle) { dup = true; break; } }
+                if (!dup) g_labelHandles.push_back(e.handle);
+                if (g_hideLabels) InterlockedExchange(&g_dirty, 1);
+            }
 
             // 取证：先无条件计数，再决定是否打日志。RunningIndicator 是本次要查的
             // 目标元素，每次都打（不受 200 条预算限制）；其余走原预算 + 定期摘要。
@@ -422,6 +469,10 @@ public:
             for (auto it = g_tree.begin(); it != g_tree.end(); ++it) {
                 if (it->handle == element.Handle) { g_tree.erase(it); break; }
             }
+            for (auto it = g_labelHandles.begin(); it != g_labelHandles.end(); ++it) {
+                if (*it == element.Handle) { g_labelHandles.erase(it); break; }
+            }
+            g_hiddenLabels.erase(element.Handle);
         }
         LeaveCriticalSection(&g_treeCs);
         return S_OK;
@@ -644,6 +695,27 @@ static bool SetColorProp(InstanceHandle h, const wchar_t* propName, unsigned arg
     return SUCCEEDED(hr);
 }
 
+// 写枚举属性（本实验只用于 Visibility）。valueName 取 "Collapsed" / "Visible"。
+static bool SetEnumProp(InstanceHandle h, const wchar_t* propName, const wchar_t* valueName) {
+    IVisualTreeService* svc = VtsBase();
+    if (!svc || !h) return false;
+    unsigned int idx = 0;
+    if (!IndexFromChain(h, propName, &idx)) return false;
+
+    InstanceHandle val = 0;
+    BSTR tn = SysAllocString(L"Windows.UI.Xaml.Visibility");
+    BSTR v = SysAllocString(valueName);
+    HRESULT hr = svc->CreateInstance(tn, v, &val);
+    SysFreeString(tn); SysFreeString(v);
+    if (FAILED(hr) || !val) {
+        LogW(L"[Glom] CreateInstance Visibility=%s hr=0x%08X", valueName, (unsigned)hr);
+        return false;
+    }
+    hr = svc->SetProperty(h, val, idx);
+    if (FAILED(hr)) LogW(L"[Glom] SetProperty Visibility=%s hr=0x%08X", valueName, (unsigned)hr);
+    return SUCCEEDED(hr);
+}
+
 // ---------------------------------------------------------------- 共享指示条画刷
 //
 // 用户选定方案 B：所有"正常态"指示条指向**同一个** SolidColorBrush，
@@ -834,6 +906,32 @@ static void ApplyColors() {
     const unsigned mask = cmd.reserved[0];
 
     auto v = Snapshot();
+
+    // 运行时实验：隐藏 / 还原任务栏标签（只写 LabelControl.Visibility）。
+    if (g_hideLabels) {
+        EnterCriticalSection(&g_treeCs);
+        std::vector<InstanceHandle> labels = g_labelHandles;
+        LeaveCriticalSection(&g_treeCs);
+        int okN = 0, failN = 0;
+        for (InstanceHandle lh : labels) {
+            if (g_hiddenLabels.find(lh) != g_hiddenLabels.end()) continue;
+            const bool ok = SetEnumProp(lh, L"Visibility", L"Collapsed");
+            g_hiddenLabels[lh] = ok ? 1 : 0;
+            if (ok) ++okN; else ++failN;
+        }
+        if (okN || failN) {
+            LogW(L"[Glom] hide labels ok=%d fail=%d known=%zu", okN, failN, g_hiddenLabels.size());
+        }
+    } else if (!g_hiddenLabels.empty()) {
+        int okN = 0, failN = 0;
+        for (auto& kv : g_hiddenLabels) {
+            if (!kv.second) continue;
+            if (SetEnumProp(kv.first, L"Visibility", L"Visible")) ++okN; else ++failN;
+        }
+        LogW(L"[Glom] restore labels ok=%d fail=%d", okN, failN);
+        g_hiddenLabels.clear();
+    }
+
     if (g_chevronHandle && !InterlockedExchange(&g_chevronDumped, 1)) {
         unsigned idx = 0;
         const bool hasFg = IndexFromChain(g_chevronHandle, L"Foreground", &idx);
@@ -1539,6 +1637,18 @@ static DWORD WINAPI Worker(LPVOID) {
 
     LogW(L"==== ShadeBar 载荷启动 build=" L"" SHADEBAR_PAYLOAD_BUILD L" pid=%lu ====", GetCurrentProcessId());
 
+    // 只读树转储开关（一次性）：存在时记录本次全量快照，读到即删。
+    if (g_localDir[0]) {
+        wchar_t flag[MAX_PATH];
+        swprintf_s(flag, L"%s\\dump-tree.flag", g_localDir);
+        if (GetFileAttributesW(flag) != INVALID_FILE_ATTRIBUTES) {
+            DeleteFileW(flag);
+            OpenDumpFile();
+            InterlockedExchange(&g_dumpAll, 1);
+            LogW(L"[Dump] 全量 Add 转储已启用（只读，上限 8000 条）");
+        }
+    }
+
     // 打开共享内存
     HANDLE map = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, SHADEBAR_IPC_NAME);
     if (!map) {
@@ -1647,6 +1757,37 @@ static DWORD WINAPI Worker(LPVOID) {
                     DeleteFileW(req);
                     LogW(L"[Reconnect] 收到哨兵 reconnect.req，发起新连接");
                     TriggerReconnect();
+                }
+            }
+        }
+
+        // 运行时实验：hide-labels.req / show-labels.req（60 秒自动还原）。
+        {
+            static ULONGLONG lastGlomPoll = 0;
+            const ULONGLONG gNow = GetTickCount64();
+            if (g_localDir[0] && gNow - lastGlomPoll >= 1000) {
+                lastGlomPoll = gNow;
+                wchar_t req[MAX_PATH];
+                swprintf_s(req, L"%s\\hide-labels.req", g_localDir);
+                if (GetFileAttributesW(req) != INVALID_FILE_ATTRIBUTES) {
+                    DeleteFileW(req);
+                    InterlockedExchange(&g_hideLabels, 1);
+                    InterlockedExchange64(&g_hideUntil, (LONG64)(gNow + 60000));
+                    InterlockedExchange(&g_urgent, 1);
+                    LogW(L"[Glom] hide-labels.req：隐藏标签，60 秒后自动还原");
+                }
+                swprintf_s(req, L"%s\\show-labels.req", g_localDir);
+                if (GetFileAttributesW(req) != INVALID_FILE_ATTRIBUTES) {
+                    DeleteFileW(req);
+                    InterlockedExchange(&g_hideLabels, 0);
+                    InterlockedExchange(&g_urgent, 1);
+                    LogW(L"[Glom] show-labels.req：立即还原标签");
+                }
+                const LONG64 until = InterlockedCompareExchange64(&g_hideUntil, 0, 0);
+                if (g_hideLabels && until > 0 && (LONG64)gNow > until) {
+                    InterlockedExchange(&g_hideLabels, 0);
+                    InterlockedExchange(&g_urgent, 1);
+                    LogW(L"[Glom] 60 秒到，自动还原标签");
                 }
             }
         }
