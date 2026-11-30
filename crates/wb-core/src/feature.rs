@@ -15,7 +15,7 @@
 
 /// 功能的可用性。
 ///
-/// 不用 `bool`：`false` 说不清"为什么不可用"，而对阶段一的栏匠来说，
+/// 不用 `bool`：`false` 说不清"为什么不可用"，而对阶段一的产品来说，
 /// 几乎每个功能都是"暂不可用 + 一句解释"，那句解释必须能直接显示给用户。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Availability {

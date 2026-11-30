@@ -86,6 +86,18 @@ const EXIT_USAGE: u8 = 2;
 const EXIT_RUNTIME: u8 = 3;
 
 fn main() -> ExitCode {
+    // 显式绑定本产品身份，不再依赖 `identity::current()` 的默认值兜底。
+    //
+    // 身份决定单实例互斥体、数据目录与判定/激活管道名，必须在任何窗口、
+    // 任何 IPC 之前定死。init 失败只可能是"本进程已被绑定成另一个产品身份"
+    // （编程错误）；按本文件的既有风格：往 stderr 写一行，**不中断启动**——
+    // 随影的既有行为一个字都不许变（互斥体仍是 Local\ShadeBar.SingleInstance，
+    // 配置仍落 %LOCALAPPDATA%\ShadeBar\）。
+    if let Err(e) = wb_core::identity::init(&wb_core::identity::SHADEBAR) {
+        let mut err = std::io::stderr();
+        let _ = writeln!(err, "identity init failed: {e}");
+    }
+
     let mut args = std::env::args_os().skip(1);
 
     match args.next() {

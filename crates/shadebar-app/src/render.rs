@@ -517,6 +517,19 @@ fn create_text_format(
     Ok(format)
 }
 
+/// 设置页的页面标题。
+///
+/// 跟随当前产品身份（`wb_core::identity::current().full_name()`）：壳层不许出现
+/// 具体产品名（docs/00-repo-layout.md §2）。随影下渲染结果与改前**逐字节相同**
+/// （改前是硬编码的 `随影 ShadeBar — 设置`）；阶段二栏匠接上共享壳后，
+/// 这里显示的是 `栏匠 BarWright — 设置`。
+///
+/// 破折号与前后空格是产品名的一部分，不要随手改成 `-` 或 `--`。
+#[must_use]
+pub fn settings_page_title() -> String {
+    format!("{} — 设置", wb_core::identity::current().full_name())
+}
+
 /// T03.1 的**渲染骨架帧**：证明"B3 上屏链路"完整可用。
 ///
 /// 画三样东西，每一件都对应一条验收判据：
@@ -545,8 +558,12 @@ pub fn paint_skeleton_frame(ctx: &RenderCtx, client_dip: (f32, f32), mode: Theme
         RectDip::new(0.0, 0.0, w, theme::PAGE_HEADING_HEIGHT_DIP),
         palette.heading_bg,
     );
+    // 页面标题跟随产品身份：壳层不许出现具体产品名（docs/00-repo-layout.md §2）。
+    // 随影下渲染结果与改前逐字节相同（"随影 ShadeBar — 设置"）；
+    // 阶段二栏匠接上共享壳后，这里显示的是"栏匠 BarWright — 设置"。
+    let page_title = settings_page_title();
     ctx.draw_text(
-        "随影 ShadeBar — 设置",
+        &page_title,
         RectDip::new(
             margin,
             (theme::PAGE_HEADING_HEIGHT_DIP - theme::TITLE_FONT_SIZE_DIP) / 2.0,
@@ -601,6 +618,21 @@ pub fn paint_skeleton_frame(ctx: &RenderCtx, client_dip: (f32, f32), mode: Theme
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 页面标题必须与改前**逐字节相同**：改前是硬编码的 `随影 ShadeBar — 设置`，
+    /// 现在跟随身份。`wb_core::PRODUCT_NAME` 是随影的既有全名常量（它的值由
+    /// wb-core 自己的单测逐字锁死），所以这条断言等价于"标题与改前一致"，
+    /// 同时**不把产品名写回壳层**。
+    #[test]
+    fn settings_page_title_matches_legacy_text() {
+        assert_eq!(
+            settings_page_title(),
+            format!("{} — 设置", wb_core::PRODUCT_NAME),
+            "设置页标题必须与改造前逐字节相同"
+        );
+        // 顺带钉住"破折号 + 前后空格"这三个易被手滑改掉的字符。
+        assert!(settings_page_title().ends_with(" — 设置"));
+    }
 
     #[test]
     fn dip_to_px_at_96_is_identity() {
