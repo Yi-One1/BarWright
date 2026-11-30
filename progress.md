@@ -1,21 +1,23 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段一骨架落地并发布 v1.5.6；文档与元数据订正完成；下一步为栏匠可行性调研）
+> **最后更新**：2026-12-01（栏匠首个功能可行性调研完成并实测通过；XAML 路线成立；进入实现阶段）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
 > v1.5.6（已发布，可单独下载，行为与 v1.5.5 一致）与栏匠 BarWright v0.1.0（命令行骨架）。
 > 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
 >
-> **最重要的一句话**：栏匠第一个功能（任务栏不合并 + 隐藏标签）的可行性**尚未验证**——
-> 调研跑到一半被用户叫停，没有产出任何结论或文件。**下一个会话第一件事就是做这件事**，
-> 它可能推翻整个栏匠的功能设计。
+> **最重要的一句话**：栏匠第一个功能（任务栏不合并 + 隐藏标签）**已实测可行**——
+> 不合并走系统原生设置（`TaskbarGlomLevel=2`），隐藏标签走 XAML
+> `LabelControl.Visibility=Collapsed`，**不需要二进制补丁或 hook**。结论与证据见
+> `docs/spike-glom-feasibility.md`，下一步是实现。
 
 ---
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为文档订正提交 `20a319c`；其下是阶段一交付、骨架、缺陷修复与 v1.5.5 收尾。
+1. `git log -12 --oneline` —— HEAD 为实验开关提交 `5e32b8a`；其下依次是调研文档、
+   文档订正、阶段一交付、骨架与 v1.5.5 收尾。
 2. `git status` 应干净、与 `origin/main` 零差距。`cargo test --release --workspace` 应全绿
    （**258 项**：shadebar-app 139 + wb-core 106 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
@@ -23,7 +25,8 @@
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `docs/03-recolor-mechanism.md`、`evidence/INVESTIGATION-STATUS.md` —— 随影注入机制的
    既有踩坑，任何新功能都要绕开这些坑。
-6. **做栏匠首个功能的可行性调研**（见 §4.1，要求已写全，可直接开工）。
+6. 读 `docs/spike-glom-feasibility.md` —— 栏匠首个功能的调研结论与实测证据（§4.1）。
+   **不要重新调研、不要重新发明 hook 方案。**
 
 > **验收闸门**：用户要求每组实机验收，说「没问题」后才更新文档并进入下一组。
 > 汇报必须带任务清单与进度；发现问题先说清根因，再给方案。
@@ -42,6 +45,7 @@
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
 | 最新发布 | `v1.5.6`「随影 ShadeBar v1.5.6」，资产 `ShadeBar_v1.5.6.exe`（ASCII 名，沿用旧惯例），703488 B，SHA256 `C3A35ABE557C65B1C594F0127C75E3FC7613BC2B3A03C4822C035FFF53C7694A` |
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
+| 本机任务栏 | **不合并**（`TaskbarGlomLevel=2`） | 副屏 `MMTaskbarGlomLevel=0` 仍合并；实验开关均未触发 |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
 | 门禁 | 随影五项全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）；栏匠阶段一跑 Gate1+2 |
 
@@ -143,7 +147,7 @@
 | 标识符判据 | PCRE 三段式：注释整段跳过 / 含词字符串报告 / 其余字符串跳过 | 不"剥注释"，字符串里的 `//` 不会被误当注释起点。注释里写产品名必须在 `///` 首行；字符串字面量（含测试样例）一律不许写死产品名或目录名 |
 | 验收判据本身 | 每条判据必须能敲出来、能跑过 | 曾有"两次构建 md5 必须相同"这条永远不成立的判据，比没有判据更坏 |
 | 证据口径 | 日志/报告保留被否掉的过程结论，不删原记录 | 过程证据比结果更值钱；QA 在第一轮写下的 No-Go 一字未删 |
-| 栏匠载荷 | 必须与随影载荷**分离**：两个 DLL、各自指纹名、独立失败域；glom 默认关闭、未知 build 号拒绝启用 | 着色只改视觉属性，失败=颜色不对；不合并改 explorer 组合行为，可能崩 explorer、杀软检测严得多 |
+| 栏匠载荷 | 必须与随影载荷**分离**：两个 DLL、各自指纹名、独立失败域；glom 默认关闭 | 功能不同、配置不同；分离后互不连带。**风险已重估**：不合并=原生设置，隐藏标签=XAML 写 Visibility，与着色同级，不需要二进制 hook（见 §4.1） |
 | 随影既有身份值 | `PRODUCT_NAME`/`APP_ID`/`SINGLE_INSTANCE_MUTEX`/`DATA_DIR_NAME`/`ACTIVATE_PIPE_NAME`/`LOG_FILE_PREFIX` **不得改** | 载荷 DLL 硬编码了 `%LOCALAPPDATA%\ShadeBar\`（`payload/ShadeBarTap.cpp` 拼 `L"\\ShadeBar"`，`ShadeBarIpc.h` 定义 `Local\\ShadeBar.Ipc.v1`）。改一个字节着色链路静默断掉 |
 | 夺回事件流 | 新线程 + 新连接名重新 `InitializeXamlDiagnosticsEx`；同一连接 `Unadvise` 后再 `Advise` 必 `E_UNEXPECTED` | 失败线程复用无效；旧连接保持订阅、不退订 |
 | 自动重连触发 | 首连 +10 s 兜底；TTB 进程启动 +8 s；`ExplorerTAP` 加载 +2 s（取最早），两次自动重连至少间隔 10 s | 一次性逻辑下 TTB 晚开 4 分钟会再次抢走事件流 |
@@ -158,20 +162,26 @@
 
 ## 4. 未完成待办
 
-### 4.1 P0：栏匠首个功能可行性调研（被中止，零结论）
+### 4.1 P0：栏匠首个功能可行性调研（已完成，2026-12-01）
 
-**2026-12-01 00:08 用户叫停**：调研跑了 25 分钟被中止，`docs/spike-glom-feasibility.md`
-**没有生成**，一个字的结论都没有。下一个会话**先做这件事**，它决定栏匠能不能做、怎么做。
+完整结论与证据：`docs/spike-glom-feasibility.md`。要点：
 
-可直接复用的调研要求：
+- **Q1 已实机确认**：26H2 Build 26300.9974 设置页切「从不」后 `TaskbarGlomLevel` 由 0 变 2，
+  任务栏立即取消合并。映射以官方/社区口径为准：**0=始终合并、1=满了合并、2=从不合并**
+  （本文件旧版本写反，已订正）。`MMTaskbarGlomLevel=0`：副屏仍合并，多屏是独立问题。
+- **Q2**：ExplorerPatcher 用 `dxgi.dll` 劫持恢复 Win10 任务栏（与随影元素名不兼容）；
+  Windhawk 用服务注入 + 符号 hook + 覆盖注册表读取。两者 26H2 可用性未核实，仅作原理参考。
+- **Q3 已实测**：任务栏结构 `TaskListButton → Grid "IconPanel" → TextBlock "LabelControl"`。
+  `CreateInstance("Windows.UI.Xaml.Visibility","Collapsed")` + `SetProperty` 隐藏标签：
+  **8/8 成功**，按钮自动收缩到图标大小，还原 **8/8 成功**；隐藏期间新开窗口的标签自动隐藏
+  （日志 known 9→10→11，每次 ok=1）。
+  **不需要 hook `HasLabel`、不需要 PDB、不需要特征码扫描。**
+- **Q4**：XAML 路线与着色同级风险；hook 路线（崩 explorer、杀软、更新失效）**不再需要**。
+- **Q5**：五步验证全部完成，过程、判定与回滚见调研文档 §6。
 
-1. **Q1 旧注册表开关**：`HKCU\...\Explorer\Advanced\TaskbarGlomLevel`（0=从不合并、1=合并时隐藏标签、2=合并显示）在 Windows 11 26H2 Build 26300.9711 上是否仍被消费？分三档结论：完全无效 / 有效但需重启 explorer / 有效。只读验证，不改注册表。
-2. **Q2 社区工具**：ExplorerPatcher 与 Windhawk 的 Uncombine 类 mod 用什么手段（IL patch explorer.exe？hook 哪个 API？改哪个 XAML 模板？）、需要什么权限、在 26H2 上是否仍可用、与随影注入是否冲突。**不下载/运行第三方二进制**。
-3. **Q3 轻路径**：随影已有的 `IXamlDiagnostics` + `IVisualTreeService::SetProperty` 能否定位并改任务栏按钮的布局属性（宽度/模板/可见性/列定义），还是合并逻辑在 C++ 侧根本改不了？给明确"能 / 不能 / 部分能"。
-4. **Q4 风险**：崩 explorer 的形态与恢复、杀软/EDR 检测面、Windows 大版本更新必然失效、与 TranslucentTB/Windhawk 共存冲突。
-5. **Q5 最小验证步骤**：编号表格（步骤 / 动作 / 预期 / 判定 / 回滚）。**第一步必须只读或极低风险**（读注册表、枚举控件树打印 Name/类型），不许一上来就 patch explorer.exe。第一步失败要说明哪条路径出局、下一条是什么。
-
-纪律：只读；不改系统状态；不装软件；查不到写"未核实"，不许编造 API 名与版本号。
+机器状态：本机任务栏目前仍是「不合并」；随影正在运行，实验开关均未触发。
+实验代码在 `payload/ShadeBarTap.cpp`，默认关闭（`dump-tree.flag`、`hide-labels.req`），
+实现栏匠时迁出随影载荷。
 
 ### 4.2 阶段二：抽共享壳（依赖 4.1 的结论）
 
