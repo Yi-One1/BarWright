@@ -13,9 +13,9 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 ├─ crates/
 │  ├─ wb-core/                 # 现状 纯逻辑核心：color/engine/win/error + identity + feature 契约；将来只加"两产品都要"的东西，不加 UI 与窗口
 │  ├─ wb-glom/                 # 现状 栏匠功能：只落地契约，availability 恒为 Unsupported；阶段二装"不合并 + 隐藏标签"
-│  ├─ barwright-app/           # 现状 栏匠 exe 0.1.0：只有 CLI 骨架（--version / --status），无托盘；阶段二加托盘与设置窗口
+│  ├─ barwright-app/           # 现状 栏匠 exe 0.2.0：常驻托盘（单实例 + 托盘菜单 + 配置/日志走壳），无设置窗口；功能开关待接线
 │  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 ui/ tray/ config.rs engine/；着色只剩装配适配层 recolor.rs（载荷内嵌 + 设置换算）；阶段二只剩 main.rs（装配点）
-│  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制、日志追加写、内嵌载荷释放已落地；设置窗口等重设计，不搬旧页面
+│  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放已落地；设置窗口等重设计，不搬旧页面
 │  └─ wb-recolor/              # 现状 随影专用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
 ├─ payload/                    注入 DLL（ShadeBarTap）源码 # 阶段二 拆 payload/<product>/
 ├─ resources/                  图标、manifest、中英 TSV 文案 # 阶段二 按产品分目录

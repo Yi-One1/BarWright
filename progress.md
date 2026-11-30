@@ -1,10 +1,11 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684`、G4 着色抽成 `wb-recolor` `dbfa488` 已落地；按组推进）
+> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684`、G4 着色抽成 `wb-recolor` `dbfa488`、G5a 栏匠接壳常驻托盘 `5299150` 已落地；按组推进）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
-> v1.5.6（已发布，可单独下载，行为与 v1.5.5 一致）与栏匠 BarWright v0.1.0（命令行骨架）。
+> v1.5.6（已发布，可单独下载，行为与 v1.5.5 一致）与栏匠 BarWright v0.2.0（已接共享壳，
+> 双击常驻托盘、单实例激活，**无设置页**；功能开关尚未接线）。
 > 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
 >
 > **最重要的一句话**：栏匠第一个功能（任务栏不合并 + 隐藏标签）**已实测可行**——
@@ -16,13 +17,14 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为阶段二 G4 提交 `dbfa488`（着色抽成 `wb-recolor`，
-   日志与载荷释放搬入 `wb-shell`）；其下依次是 G3 `a653684`（托盘与单实例迁入
-   `wb-shell`）、G2 `025062a`（新建共享壳）、G1 `9da6ab4`（config.json 增加
-   显式 `schema` 字段）、调研结案、实验开关、调研文档、文档订正、阶段一交付。
+1. `git log -12 --oneline` —— HEAD 为阶段二 G5a 提交 `5299150`（栏匠接壳常驻托盘）；
+   其下依次是 G4 `dbfa488`（着色抽成 `wb-recolor`，日志与载荷释放搬入 `wb-shell`）、
+   G3 `a653684`（托盘与单实例迁入 `wb-shell`）、G2 `025062a`（新建共享壳）、
+   G1 `9da6ab4`（config.json 增加显式 `schema` 字段）、调研结案、实验开关、调研文档、
+   文档订正、阶段一交付。
 2. `git status` 应干净；本地领先 `origin/main` 若干提交（按用户规则，全部任务完成后再统一推送）。
    `cargo test --release --workspace` 应全绿
-   （**275 项**：shadebar-app 124 + wb-core 106 + wb-shell 22 + wb-recolor 10 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
+   （**287 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 5 + barwright-app 13 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
@@ -42,7 +44,7 @@
 |---|---|
 | 家族品牌 | 栏匠 BarWright（`wright` = 匠，与中文「木匠·铁匠·栏匠」同一构词法；中英文各自用本地后缀） |
 | 随影版本 | **1.5.6**（`crates/shadebar-app/Cargo.toml` → `[package] version`，产品版本唯一来源） |
-| 栏匠版本 | **0.1.0**（`crates/barwright-app/Cargo.toml`，显式版本） |
+| 栏匠版本 | **0.2.0**（`crates/barwright-app/Cargo.toml`，显式版本） |
 | 内部库版本 | workspace `[workspace.package] version = 1.5.5`，**只管内部 crate**，不参与产品版本 |
 | GitHub 仓库 | `Yi-One1/BarWright`（原名 `Yi-One1/ShadeBar`，2026-11-30 改名，旧地址自动跳转，历史 Release 与下载链接全部保留） |
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
@@ -183,6 +185,30 @@
   wb-recolor 10 + wb-glom 5 + barwright 5 + doc 3）；clippy 0 error；标识符外溢 0 命中。
 - 版本判定：不升版本（内部结构搬迁、未发版、无用户可见行为变化；下次发版按 PATCH 处理）。
 
+### 2.9 阶段二 G5a：栏匠接壳常驻托盘（2026-12-01，本地提交 `5299150`）
+
+- 新增 `wb_shell::host`：注册隐藏宿主窗口 + 消息循环，把 `WM_COMMAND`、托盘回调、
+  激活、`TaskbarCreated` 翻译成 `HostMessage`；处理函数 panic 在 FFI 边界被捕获并转成退出。
+  壳里仍无产品名与功能名，窗口类名由装配点传入。
+- `barwright-app`：单实例互斥体 → 二次启动 `activate_existing` 后立即退出；托盘右键菜单为
+  「启用「不合并与隐藏标签」」/「隐藏任务栏标签」/「退出」，功能不可用时前两项灰显
+  （灰显项不产生 `WM_COMMAND`，避免"点了没反应"）。
+- 配置走 `wb_shell::config_store`（`%LOCALAPPDATA%\BarWright\config.json`，位置数组两项：
+  `unmerge` / `hide_labels`，**默认全关**；损坏回退默认并留 `.json.bak`）；
+  日志走 `wb_shell::logging`（`barwright-runtime.log`）。
+- 托盘图标 16×16 BGRA 现场生成（三根竖条），不引图像库；explorer 重启按 `TaskbarCreated`
+  重挂；任何交互都会顺带自检一次托盘，启动时挂载失败可在下次交互恢复。
+- **不做设置页**（用户决定：与随影统一重做）；`--version` / `--status` / `--help` 保留。
+- 未在本机常驻启动（避免在用户机器上留下托盘图标与进程），运行时行为仅经单测与
+  `--status`/`--version` 实跑覆盖。
+- 依赖树：`cargo tree -p wb-shell` 仍只有 `wb-core` + `windows`；`-p barwright-app` 不含
+  `shadebar-app`，`-p shadebar-app` 不含 `wb-glom`。
+- 验证：287 passed / 0 failed / 1 ignored（shadebar 124 + wb-core 106 + wb-shell 26 +
+  wb-recolor 10 + wb-glom 5 + barwright 13 + doc 3）；clippy 改动包 0 warning；
+  标识符外溢产品名 0、功能名 0。
+- 版本判定：`barwright-app 0.1.0 → 0.2.0`（MINOR：向下兼容的新功能——双击常驻托盘 +
+  单实例激活；CLI 参数与身份资源名不变）。
+
 ---
 
 ## 3. 关键决策（含理由，勿重新发明）
@@ -248,7 +274,8 @@
 | G2 | 新建 `crates/wb-shell`，只搬配置存储层（原子写 / 损坏备份 / 数据目录） | 完成 `025062a` |
 | G3 | 托盘 + 单实例互斥体 + 激活管道搬入壳 | 完成 `a653684`（见 §2.7） |
 | G4 | 日志 + 注入宿主搬入壳；着色抽成 `wb-recolor` | 完成 `dbfa488`（见 §2.8） |
-| G5 | `barwright-app` 接壳 + `wb-glom` 实功能（托盘菜单开关） | 待做 |
+| G5a | `barwright-app` 接壳：单实例 + 托盘菜单 + 配置/日志走壳（无设置页） | 完成 `5299150`（见 §2.9） |
+| G5b | `wb-glom` 实功能：不合并（注册表）+ 隐藏标签（独立载荷 + 注入） | 待做 |
 | — | **设置页面暂不做**：旧设置窗口不搬进壳，等栏匠与随影统一重做 | 用户 2026-12-01 决定 |
 
 要点与红线：
