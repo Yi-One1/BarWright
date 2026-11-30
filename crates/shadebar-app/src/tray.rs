@@ -353,7 +353,13 @@ const ICON_CLEAR: [u8; 4] = [0x00, 0x00, 0x00, 0x00];
 const ICON_FRAME: f32 = 1.0;
 const ICON_RADIUS: f32 = 4.0;
 /// 中缝按 45° 垂直宽度 2 px 计，x+y 方向的间隔是 `2×√2`。
-const ICON_SEAM_HALF: f32 = 1.414_213_6; // √2，const 上下文不能调 sqrt()
+///
+/// 用 `std::f32::consts::SQRT_2` 而不是字面量 `1.414_213_6`：后者不是 √2 的
+/// f32 最近值（它比最近值大 1 ULP，差 1.19e-7），且会触发 clippy 的
+/// `approx_constant`（deny 级，clippy 全仓因此失败）。
+/// 换成数学常量后判据阈值从 14.585786 变成 14.5857865，**两者都落在 (14, 15) 之间**，
+/// 而 u+v 恒为整数，故每一个像素的归属完全不变（见 `seam_thresholds_sit_between_integers`）。
+const ICON_SEAM_HALF: f32 = std::f32::consts::SQRT_2;
 
 /// 点是否落在圆角矩形里（角心用 clamp 求，四角才是圆弧而不是尖角）。
 fn in_rounded_rect(u: f32, v: f32, lo: f32, hi: f32, r: f32) -> bool {
@@ -646,6 +652,61 @@ mod tests {
         assert_eq!(icon_pixel(8, 7, false, false), ICON_GRAY);
         assert_eq!(icon_pixel(8, 8, false, false), ICON_GRAY);
         assert_eq!(icon_pixel(8, 9, false, false), ICON_WHITE);
+    }
+
+    /// 中缝判据的两条阈值必须**落在两个整数之间**，这样 √2 的最后一位取舍
+    /// （f32 最近值 1.4142135381698608 vs 旧字面量 1.414_213_6，差 1 ULP）
+    /// 就不可能改变任何一个像素的归属。
+    ///
+    /// 理由：判据里的 `u + v = x + y + 1` 恒为整数（x、y 是像素下标），
+    /// 而阈值若落在 (14, 15) 之间，则 `total <= 阈值` 对 total=14 恒真、
+    /// 对 total=15 恒假——与阈值具体取哪个 f32 无关。上阈值同理落在 (17, 18)。
+    /// 这条测试把"改常量不改变渲染"这件事变成可机械复核的断言，
+    /// 而不是靠"这次改动肉眼没差别"。
+    #[test]
+    fn seam_thresholds_sit_between_integers() {
+        let lo = ICON_SIZE as f32 - ICON_SEAM_HALF;
+        let hi = ICON_SIZE as f32 + ICON_SEAM_HALF;
+        assert!(
+            lo > 14.0 && lo < 15.0,
+            "下阈值 {lo} 必须落在 (14, 15)：否则 √2 的 1 ULP 取舍会改变某个像素"
+        );
+        assert!(
+            hi > 17.0 && hi < 18.0,
+            "上阈值 {hi} 必须落在 (17, 18)：否则 √2 的 1 ULP 取舍会改变某个像素"
+        );
+    }
+
+    /// 旧字面量 `1.414_213_6` 与 `std::f32::consts::SQRT_2` 相差 1 ULP，
+    /// 但**渲染结果逐字节相同**。这里把两个常量同时跑一遍全 256 个像素，
+    /// 逐字节比对，把"改成数学常量不改变图标"钉死。
+    #[test]
+    fn replacing_seam_constant_does_not_change_any_pixel() {
+        // 旧字面量 1.414_213_6 的 f32 位模式（= 1.4142136573791504，
+        // 比 √2 的 f32 最近值大 1 ULP；√2 的位模式是 0x3FB5_04F3）。
+        // 用位模式写，避免再写一次近似字面量触发 clippy::approx_constant。
+        const LEGACY_SEAM_HALF: f32 = f32::from_bits(0x3FB5_04F4);
+
+        for y in 0..ICON_SIZE {
+            for x in 0..ICON_SIZE {
+                let total = x as f32 + 0.5 + y as f32 + 0.5;
+                let new_class = if total <= ICON_SIZE as f32 - ICON_SEAM_HALF {
+                    ICON_DARK
+                } else if total >= ICON_SIZE as f32 + ICON_SEAM_HALF {
+                    ICON_WHITE
+                } else {
+                    ICON_GRAY
+                };
+                let legacy_class = if total <= ICON_SIZE as f32 - LEGACY_SEAM_HALF {
+                    ICON_DARK
+                } else if total >= ICON_SIZE as f32 + LEGACY_SEAM_HALF {
+                    ICON_WHITE
+                } else {
+                    ICON_GRAY
+                };
+                assert_eq!(new_class, legacy_class, "像素 ({x},{y}) 归属变了");
+            }
+        }
     }
 
     #[test]

@@ -108,7 +108,7 @@ static TEST_ALLOCATOR: test_alloc::CountingAllocator = test_alloc::CountingAlloc
 
 pub use color::Rgba;
 pub use error::{SbError, SbResult};
-pub use feature::{Availability, Feature};
+pub use feature::{Availability, Feature, SettingSpec};
 pub use identity::{ProductIdentity, BARWRIGHT, SHADEBAR};
 
 // ---------------------------------------------------------------------------

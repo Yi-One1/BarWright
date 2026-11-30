@@ -22,13 +22,18 @@
 //!
 //! # 阶段一状态
 //!
-//! 只落地契约（[`Feature`] 的三个方法），不接线、不加载、不碰 explorer。
+//! 只落地契约（[`Feature`] 的四个方法），不接线、不加载、不碰 explorer。
 //! [`GlomFeature::availability`] 恒为 [`Availability::Unsupported`]，
 //! 产品界面据此把开关置灰并显示原因。
+//!
+//! 阶段一 [`Feature::settings`] 返回空切片——这个功能目前**没有设置项**
+//! （不合并 / 隐藏标签都是开关本身，没有可调参数）。
+//! **阶段二接入时返回真实的设置项登记**（如「按窗口类型分别处理」「仅对固定窗口生效」
+//! 这类开关，会以 [`wb_core::feature::SettingSpec`] 登记键与中英标签）。
 
 #![warn(missing_docs)]
 
-use wb_core::feature::{Availability, Feature};
+use wb_core::feature::{Availability, Feature, SettingSpec};
 
 /// 「不合并与隐藏标签」功能。
 ///
@@ -60,6 +65,14 @@ impl Feature for GlomFeature {
     fn availability(&self) -> Availability {
         Availability::Unsupported(Self::UNSUPPORTED_REASON)
     }
+
+    /// 阶段一**没有设置项**：不合并 / 隐藏标签本身就是开关，没有可调参数。
+    ///
+    /// 阶段二接入时在这里返回真实的设置项登记
+    /// （[`wb_core::feature::SettingSpec`] 的静态切片）。
+    fn settings(&self) -> &'static [SettingSpec] {
+        &[]
+    }
 }
 
 #[cfg(test)]
@@ -90,5 +103,29 @@ mod tests {
             "原因需说明改动的是什么：{reason}"
         );
         assert!(reason.contains("阶段二"), "原因需给出何时可用：{reason}");
+    }
+
+    /// 阶段一没有设置项：不合并 / 隐藏标签本身是开关，没有可调参数。
+    /// 壳按空切片渲染即可，不会多出空分组。
+    #[test]
+    fn settings_are_empty_in_phase_one() {
+        assert!(
+            GlomFeature.settings().is_empty(),
+            "阶段一不应有设置项，实际：{:?}",
+            GlomFeature.settings()
+        );
+    }
+
+    /// 契约四项一起钉死：改 trait 的方法数或语义时，这条会第一个响。
+    #[test]
+    fn feature_contract_is_unchanged() {
+        let f = GlomFeature;
+        assert_eq!(f.id(), "glom");
+        assert_eq!(f.display_name(), "不合并与隐藏标签");
+        assert_eq!(
+            f.availability(),
+            Availability::Unsupported("需要 explorer 二进制补丁，阶段二实现")
+        );
+        assert!(f.settings().is_empty());
     }
 }

@@ -44,6 +44,27 @@ impl Availability {
     }
 }
 
+/// 一条设置项的登记信息。
+///
+/// 阶段一**只登记键与中英标签**：值类型、默认值、取值范围、迁移策略留到阶段二
+/// 随配置分表（`wb-shell` 的 `SettingDef` / `Store`）一起定。
+///
+/// 为什么现在就把这个类型定下来：设置项是功能与壳之间唯一的交界面，
+/// 契约形状一旦有三个实现再改就要动三个 crate；现在只有一个实现
+/// （`wb-glom`），成本最低。
+///
+/// 这里刻意**不出现**值类型、`Config`、窗口或 UI 类型：`Feature` 只能依赖
+/// `wb-core`，功能 crate 不得反向依赖壳（docs/00-repo-layout.md §2）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingSpec {
+    /// 稳定键（小写下划线，落盘与日志用，不随文案变化）。
+    pub key: &'static str,
+    /// 中文标签（界面显示用，可随文案调整）。
+    pub label_zh: &'static str,
+    /// 英文标签（界面显示用，可随文案调整）。
+    pub label_en: &'static str,
+}
+
 /// 一个可开关的产品功能。
 ///
 /// 实现者通常是 `wb-<功能名>` crate 里的零尺寸结构体；构造它不产生任何副作用，
@@ -56,6 +77,11 @@ pub trait Feature {
     fn display_name(&self) -> &'static str;
     /// 当前能否使用；不可用时必须给出原因。
     fn availability(&self) -> Availability;
+    /// 本功能提供的设置项。阶段一仅用于登记，阶段二由壳统一渲染与落盘。
+    ///
+    /// 阶段一没有任何功能带设置项，故各实现返回空切片。键必须全局唯一
+    /// （落盘时按 `<功能 id>.<设置 key>` 组织，重名会互相覆盖）。
+    fn settings(&self) -> &'static [SettingSpec];
 }
 
 #[cfg(test)]
@@ -72,5 +98,73 @@ mod tests {
             "需要补丁",
             "不可用原因必须原样透出，界面才能直接显示"
         );
+    }
+
+    /// 一个只用于测试的实现，用来验证契约本身可用。
+    struct DummyFeature;
+
+    impl Feature for DummyFeature {
+        fn id(&self) -> &'static str {
+            "dummy"
+        }
+        fn display_name(&self) -> &'static str {
+            "测试功能"
+        }
+        fn availability(&self) -> Availability {
+            Availability::Ready
+        }
+        fn settings(&self) -> &'static [SettingSpec] {
+            const SPECS: [SettingSpec; 2] = [
+                SettingSpec {
+                    key: "alpha",
+                    label_zh: "甲",
+                    label_en: "Alpha",
+                },
+                SettingSpec {
+                    key: "beta",
+                    label_zh: "乙",
+                    label_en: "Beta",
+                },
+            ];
+            &SPECS
+        }
+    }
+
+    #[test]
+    fn settings_are_registrable_and_readable() {
+        let f = DummyFeature;
+        let specs = f.settings();
+        assert_eq!(specs.len(), 2);
+        assert_eq!(specs[0].key, "alpha");
+        assert_eq!(specs[0].label_zh, "甲");
+        assert_eq!(specs[0].label_en, "Alpha");
+        assert_eq!(specs[1].key, "beta");
+    }
+
+    /// 设置项键必须唯一：落盘按 `<功能 id>.<key>` 组织，重名会互相覆盖。
+    /// 契约只能"要求"，不能强制——所以这条测试同时是给实现者的示范。
+    #[test]
+    fn setting_keys_must_be_unique() {
+        let specs = DummyFeature.settings();
+        let mut keys: Vec<&str> = specs.iter().map(|s| s.key).collect();
+        let total = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), total, "设置项键重复了：{keys:?}");
+    }
+
+    /// 设置项键必须是小写下划线，且非空——它要进落盘文件名与日志。
+    #[test]
+    fn setting_keys_are_snake_case_and_non_empty() {
+        for spec in DummyFeature.settings() {
+            assert!(!spec.key.is_empty(), "设置项键不得为空");
+            assert!(
+                spec.key
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+                "设置项键必须是小写下划线：{}",
+                spec.key
+            );
+        }
     }
 }
