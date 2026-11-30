@@ -7,8 +7,8 @@
 //! 绝对多数——那笔税要由所有调用方常年支付。
 //!
 //! 所以分成两个平行概念：**开关**（[`crate::model::Toggle`]）与**字段**（[`Field`]），
-//! 同一张卡片里先排开关再排字段。代价是每条命令各有一个变体（见
-//! [`crate::model::UiCommand`]），收益是两侧都不用为对方的形状写分支。
+//! 排布由 [`crate::model::Row`] 决定（顺序即显示顺序）。代价是每条命令各有一个
+//! 变体（见 [`crate::model::UiCommand`]），收益是两侧都不用为对方的形状写分支。
 
 use serde::{Deserialize, Serialize};
 
@@ -92,6 +92,11 @@ pub struct Field {
     pub available: bool,
     /// 不可用的原因；`available == false` 时必有值。
     pub unavailable_reason: Option<String>,
+    /// 只有这个开关打开时才显示。`None` = 一直显示。
+    ///
+    /// 用在"某区的参数"上：区关掉了，它的起点与宽度留着只会让人以为还能调。
+    /// 注意只影响**显示**，值仍然照常保存——重开该区时用户不必再调一遍。
+    pub visible_when: Option<ItemId>,
     /// 控件本体。
     pub control: Control,
 }
@@ -104,8 +109,16 @@ impl Field {
             hint: None,
             available: true,
             unavailable_reason: None,
+            visible_when: None,
             control,
         }
+    }
+
+    /// 指定"只有这个开关打开时才显示"。
+    #[must_use]
+    pub fn shown_when(mut self, toggle: impl Into<ItemId>) -> Self {
+        self.visible_when = Some(toggle.into());
+        self
     }
 
     /// 整数滑块。

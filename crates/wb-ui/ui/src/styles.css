@@ -2,7 +2,8 @@
  * 栏匠家族共享窗口的视觉层。
  *
  * 定调（用户 2026-12-01 拍板，方向 A）：
- *   暖中性灰 + 紫强调，不用冷蓝灰、不用绿色，与 PointHub 的「数据控制台」气质拉开；
+ *   暖中性灰 + 橙强调（用户 2026-12-02 改：橙色更贴这套暖底色），
+ *   不用冷蓝灰、不用绿色——绿色是 PointHub 的，两个软件放一起会像一个模子；
  *   不画任务栏模拟条、不做预览——效果在任务栏上看，窗口里不重复一遍。
  *
  * 只有这一份样式表，两个产品共用。产品差异只体现在「带哪些节」，
@@ -22,9 +23,12 @@
   --ink-2: #574f46;
   --ink-3: #8b8277;
 
-  --accent: #7c5cd6;
-  --accent-ink: #4f3699;
-  --accent-wash: #f0ebfc;
+  /* 强调色：橙。--accent 用于滑块/开关/选中条（大面积），
+     --accent-ink 用于文字（比 #e8730c 深一档，白底上才够对比），
+     --accent-wash 是浅底强调块。 */
+  --accent: #e8730c;
+  --accent-ink: #b45309;
+  --accent-wash: #fdf0e3;
 
   --warn: #a8621a;
   --warn-wash: #fdf4e8;
@@ -567,4 +571,23 @@ body {
 
 .choice-ctl:disabled {
   opacity: 0.45;
+}
+
+/* 并排两格颜色：暗底 / 亮底 */
+
+.swatch-pair {
+  gap: 14px;
+}
+
+.swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.swatch-caption {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
 }

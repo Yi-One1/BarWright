@@ -720,12 +720,32 @@ impl TaskbarRect {
 /// 用来避开某些壁纸上的强色块。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegionCfg {
-    /// 图标区起点（占任务栏宽度百分比，0~50）。
-    pub icons_start_pct: u8,
-    /// 图标区宽度（占任务栏宽度百分比，10~84；上限为托盘区起点）。
+    /// 图标区从哪儿起算。
+    pub icons_anchor: IconsAnchor,
+    /// 图标区宽度（占任务栏宽度百分比，0~100）。
+    ///
+    /// 上限不再是托盘区起点：窗口里允许 0~100，用户把整个任务栏都算进来
+    /// 也是他的选择（那样判定会被右侧的时钟带走，但那是他要的效果）。
     pub icons_width_pct: u8,
-    /// 采样带相对任务栏顶边的垂直偏移（像素，0~45）。
-    pub top_offset_px: u8,
+}
+
+/// 图标区起点。
+///
+/// 早期是"起点百分比 0~50"，但用户实际只有两种意图：**贴着图标左对齐**，
+/// 或者**以任务栏中心为轴两侧同时延伸**。给一个连续滑块反而要试。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconsAnchor {
+    /// 从任务栏左端起算。
+    #[default]
+    Left,
+    /// 以任务栏中心为轴，向两侧各延伸一半宽度。
+    Center,
+    /// 连续起点百分比（0~50）。**随影 1.x 的旧口径，仅为兼容保留**。
+    ///
+    /// 栏匠的新界面只在「左侧 / 居中」二选一，不再产生这个值；但随影的旧窗口
+    /// 还在用它，而这个采样器是两个产品共用的——把它的行为改掉等于悄悄改变
+    /// 一个已发布产品的判定结果。
+    Offset(u8),
 }
 
 /// 时钟区横向范围（占任务栏宽度）。
@@ -737,8 +757,8 @@ pub const ICONS_SPAN_MAX: f32 = TRAY_SPAN.0;
 
 impl Default for RegionCfg {
     fn default() -> Self {
-        // 默认起点 0 / 宽度 84（= 托盘区起点），不会把时钟与托盘一起平均进来。
-        Self { icons_start_pct: 0, icons_width_pct: 84, top_offset_px: 0 }
+        // 默认左对齐、宽度 84（= 托盘区起点），不会把时钟与托盘一起平均进来。
+        Self { icons_anchor: IconsAnchor::Left, icons_width_pct: 84 }
     }
 }
 
@@ -746,11 +766,21 @@ impl RegionCfg {
     /// 图标区水平范围（百分比）。
     #[must_use]
     fn icons_span(self) -> (f32, f32) {
-        let start = (self.icons_start_pct as f32 / 100.0).clamp(0.0, 0.5);
-        let width = (self.icons_width_pct as f32 / 100.0).clamp(0.1, 1.0);
-        // 上限卡在托盘区起点（84%）。旧配置里的 S-21=100 也在这里被收口，
-        // 否则图标区会把时钟与托盘一起平均进来，左深右浅的壁纸下判定会被右侧带偏。
-        (start, (start + width).min(ICONS_SPAN_MAX))
+        let width = (self.icons_width_pct as f32 / 100.0).clamp(0.0, 1.0);
+        match self.icons_anchor {
+            IconsAnchor::Left => (0.0, width),
+            // 居中：以 0.5 为轴两侧各一半。宽度超过满宽时贴边收口，
+            // 保证不会出现负起点（采样矩形算出来是空的）。
+            IconsAnchor::Center => {
+                let start = (0.5 - width / 2.0).clamp(0.0, 1.0 - width);
+                (start, start + width)
+            }
+            // 旧口径：起点是绝对值，右端仍旧卡在托盘区起点，保持 1.x 的判定不变。
+            IconsAnchor::Offset(pct) => {
+                let start = (f32::from(pct) / 100.0).clamp(0.0, 0.5);
+                (start, (start + width).min(ICONS_SPAN_MAX))
+            }
+        }
     }
 }
 
@@ -816,8 +846,9 @@ impl RegionSampler {
             return RegionLuma::default();
         }
         let bytes = self.buf.as_bytes();
-        let dy = u32::from(region.top_offset_px);
-        let rows = [3 + dy, 5 + dy, 7 + dy];
+        // 采样带贴任务栏顶边取三行：任务栏本身不高，偏移只会把采样推到图标上，
+        // 采到的是图标自己的颜色而不是它背后的壁纸。
+        let rows = [3, 5, 7];
 
         // 行内按步长抽样后取三行中位数（与原实现同口径）。
         // 同时累计平均色与有效像素数，供诊断面板显示「代表色 / 有效像素」。
@@ -1319,23 +1350,31 @@ mod tests {
         assert_eq!(p.indicator_selected, 0xFFF2_F2F2);
     }
 
+    /// 左对齐：从 0 起，宽度就是要的宽度（上限 100%，不再卡在托盘区起点）。
     #[test]
-    fn icons_span_never_reaches_tray_region() {
-        // 默认 0/100：上限必须停在托盘区起点，否则左深右浅的壁纸会把左侧判定带偏
-        let (a, b) = RegionCfg { icons_start_pct: 0, icons_width_pct: 100, top_offset_px: 0 }
+    fn icons_span_left_anchor_starts_at_zero() {
+        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Left, icons_width_pct: 30 }.icons_span();
+        assert_eq!(a, 0.0);
+        assert!((b - 0.30).abs() < 1e-6);
+
+        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Left, icons_width_pct: 100 }.icons_span();
+        assert_eq!(a, 0.0);
+        assert!((b - 1.0).abs() < 1e-6, "宽度允许到 100%，用户要全宽就是他选的");
+    }
+
+    /// 居中：以 0.5 为轴两侧各一半。
+    #[test]
+    fn icons_span_center_anchor_splits_around_middle() {
+        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Center, icons_width_pct: 40 }
+            .icons_span();
+        assert!((a - 0.30).abs() < 1e-6, "40% 宽居中 → 从 30% 起");
+        assert!((b - 0.70).abs() < 1e-6);
+
+        // 满宽时贴边，不能算出负起点。
+        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Center, icons_width_pct: 100 }
             .icons_span();
         assert_eq!(a, 0.0);
-        assert_eq!(b, TRAY_SPAN.0, "图标区不得越进托盘区");
-
-        // 起点抬到 40% 时同样被卡住
-        let (_, b) = RegionCfg { icons_start_pct: 40, icons_width_pct: 100, top_offset_px: 0 }
-            .icons_span();
-        assert_eq!(b, TRAY_SPAN.0);
-
-        // 小范围不受影响
-        let (a, b) = RegionCfg { icons_start_pct: 10, icons_width_pct: 30, top_offset_px: 0 }
-            .icons_span();
-        assert!((a - 0.10).abs() < 1e-6);
-        assert!((b - 0.40).abs() < 1e-6);
+        assert!((b - 1.0).abs() < 1e-6);
+        assert!(a >= 0.0, "起点不得为负，否则采样矩形为空、判定永远拿不到值");
     }
 }

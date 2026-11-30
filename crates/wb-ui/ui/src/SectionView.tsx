@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import { FieldRow } from "./FieldRow";
-import type { Section, ToggleId, UiCommand } from "./types";
+import { ColorSwatch, FieldRow } from "./FieldRow";
+import type { Field, Row, Section, Toggle, ToggleId, UiCommand } from "./types";
 
 interface Props {
   section: Section;
@@ -10,15 +10,29 @@ interface Props {
 }
 
 /**
- * 一节的内容：若干张卡片，每张卡片若干行开关。
+ * 一节的内容：若干组，每组一个标题 + 一张卡片。
  *
- * 界面不出主意：有没有组、组叫什么、开关灰不灰，全来自 Rust 侧的 `Model`。
- * 前端一个判断系统状态的 if 都不写——那是后端的活。
+ * 界面不出主意：有没有组、组叫什么、行怎么排、开关灰不灰，全来自 Rust 侧的
+ * `Model`。前端连"哪些行该显示"都只按 `visibleWhen` 机械过滤——不做任何
+ * "这个开关打开所以那个该亮"的推断，那属于业务，属于后端。
  */
 export function SectionView({ section, busy, onToggle, onCommand }: Props): ReactElement | null {
   if (section.groups.length === 0) {
     return null;
   }
+
+  // 关着的开关 ID 集合：`visibleWhen` 指向它们时整行隐藏。
+  const off = new Set<string>();
+  for (const group of section.groups) {
+    for (const row of group.rows) {
+      if (row.kind === "toggle" && !row.on) {
+        off.add(row.id);
+      }
+    }
+  }
+  const shown = (field: Field): boolean =>
+    field.visibleWhen === null || !off.has(field.visibleWhen);
+
   return (
     <>
       {section.groups.map((group) => (
@@ -32,31 +46,90 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
             </header>
           )}
           <div className="card">
-          {group.toggles.map((toggle) => (
-            <div className="row" key={toggle.id}>
-              <div className="row-main">
-                <div className="row-label">{toggle.label}</div>
-                {toggle.hint !== null && <div className="row-hint">{toggle.hint}</div>}
-                {!toggle.available && toggle.unavailableReason !== null && (
-                  <div className="row-reason">{toggle.unavailableReason}</div>
-                )}
-              </div>
-              <Switch
-                on={toggle.on}
-                available={toggle.available}
-                busy={busy === toggle.id}
-                label={toggle.label}
-                onChange={(next) => onToggle(toggle.id, next)}
+            {group.rows.map((row) => (
+              <RowView
+                key={rowKey(row)}
+                row={row}
+                busy={busy}
+                onToggle={onToggle}
+                onCommand={onCommand}
+                shown={shown}
               />
-            </div>
-          ))}
-          {group.fields.map((field) => (
-            <FieldRow key={field.id} field={field} onCommand={onCommand} />
-          ))}
+            ))}
           </div>
         </section>
       ))}
     </>
+  );
+}
+
+function rowKey(row: Row): string {
+  // 颜色行有两个控件 ID，用行自己的 id 做 key，避免和控件命名空间混在一起。
+  return row.kind === "colors" ? `colors:${row.id}` : row.id;
+}
+
+interface RowProps {
+  row: Row;
+  busy: ToggleId | null;
+  onToggle: (id: ToggleId, on: boolean) => void;
+  onCommand: (command: UiCommand) => void;
+  shown: (field: Field) => boolean;
+}
+
+function RowView({ row, busy, onToggle, onCommand, shown }: RowProps): ReactElement | null {
+  if (row.kind === "toggle") {
+    return (
+      <ToggleRow
+        toggle={row}
+        busy={busy === row.id}
+        onChange={(next) => onToggle(row.id, next)}
+      />
+    );
+  }
+  if (row.kind === "field") {
+    return shown(row) ? <FieldRow field={row} onCommand={onCommand} /> : null;
+  }
+  // 两个颜色并排：分两行时用户要来回扫两行才能确认"这是一对"。
+  if (!shown(row.dark) || !shown(row.light)) {
+    return null;
+  }
+  return (
+    <div className="row">
+      <div className="row-main">
+        <div className="row-label">{row.label}</div>
+      </div>
+      <div className="row-ctl swatch-pair">
+        <ColorSwatch field={row.dark} onCommand={onCommand} caption="暗底" />
+        <ColorSwatch field={row.light} onCommand={onCommand} caption="亮底" />
+      </div>
+    </div>
+  );
+}
+
+interface ToggleRowProps {
+  toggle: Toggle;
+  busy: boolean;
+  onChange: (on: boolean) => void;
+}
+
+function ToggleRow({ toggle, busy, onChange }: ToggleRowProps): ReactElement {
+  return (
+    <div className="row">
+      <div className="row-main">
+        <div className="row-label">{toggle.label}</div>
+        {toggle.hint !== null && <div className="row-hint">{toggle.hint}</div>}
+        {!toggle.available && toggle.unavailableReason !== null && (
+          <div className="row-reason">{toggle.unavailableReason}</div>
+        )}
+      </div>
+      <Switch
+        on={toggle.on}
+        available={toggle.available}
+        busy={busy}
+        label={toggle.label}
+        onChange={onChange}
+      />
+    </div>
   );
 }
 

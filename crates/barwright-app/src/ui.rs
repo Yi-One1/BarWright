@@ -29,13 +29,14 @@ use wb_core::feature::{Availability, Feature};
 use wb_core::identity::ProductIdentity;
 use wb_glom::{unmerge, GlomFeature};
 use wb_recolor::settings::{
-    choice_options, field_title, ColorSwitch, COLOR_FIELDS, NUMBER_FIELDS,
+    choice_options, field_title, ColorSwitch, COLOR_FIELDS, COLOR_PAIRS, NUMBER_DEFAULTS,
+    NUMBER_RANGES,
 };
 use wb_recolor::{Hooks, RecolorService};
 use wb_shell::{config_store, logging};
 use wb_ui::{
-    assemble, Capabilities, ChoiceOption, Field, Group, ItemId, Model, ProductInfo, SectionContent,
-    SectionId, Toggle, UiCommand, UiHost,
+    assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
+    SectionContent, SectionId, Toggle, UiCommand, UiHost,
 };
 
 use crate::settings;
@@ -513,57 +514,59 @@ pub fn build_model(rt: &Runtime) -> Model {
 pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     // 只有一个组：标题留空，界面就不画小标题，两张开关直接落在一张卡上。
     let taskbar = vec![
-        Group::new("taskbar-toggles", "", glom_toggles(rt, availability))
+        Group::new("taskbar-toggles", "", glom_rows(rt, availability))
             .with_note("改完立刻生效，不需要重启资源管理器。"),
     ];
-    let color = vec![
-        Group::new(
-            "color-basic",
-            "基本",
-            color_toggles(rt, &[ColorSwitch::Enabled, ColorSwitch::Follow]),
-        )
-        .with_fields(number_fields(rt, &["color.interval", "color.threshold", "color.ewma"])),
-        Group::new(
-            "color-elements",
-            "跟随配色的元素",
-            color_toggles(
-                rt,
-                &[
-                    ColorSwitch::Time,
-                    ColorSwitch::Date,
-                    ColorSwitch::Tray,
-                    ColorSwitch::Indicator,
-                ],
-            ),
-        )
-        .with_note("关掉的元素保持系统原色，不受自动配色影响。")
-        .with_fields({
-            let mut fields = number_fields(rt, &["color.alpha"]);
-            fields.extend(color_fields(rt));
-            fields
-        }),
-        Group::new(
-            "color-regions",
-            "参与判定的区域",
-            color_toggles(
-                rt,
-                &[
-                    ColorSwitch::RegionClock,
-                    ColorSwitch::RegionTray,
-                    ColorSwitch::RegionIcons,
-                ],
-            ),
-        )
-        .with_note("整块关掉时，该区的元素也会一并停用。")
-        .with_fields({
-            let mut fields = choice_fields(rt);
-            fields.extend(number_fields(
-                rt,
-                &["color.region-start", "color.region-width", "color.region-offset"],
-            ));
-            fields
-        }),
-    ];
+
+    // 基本：一个总开关 + 采样间隔。阈值与平滑系数刻意不在这里（见
+    // `wb_recolor::settings::SLIDER_FIELDS` 的注释）。
+    let basic = Group::new(
+        "color-basic",
+        "基本",
+        vec![
+            Row::Toggle(color_toggle(rt, ColorSwitch::Enabled)),
+            Row::Field(slider(rt, "color.interval")),
+        ],
+    )
+    .with_note("打开后按任务栏背后壁纸的明暗，自动给文字与图标选深色或浅色。");
+
+    // 配色：四组「暗底 / 亮底」并排一行，不透明度跟在两条指示条之后。
+    let palette = Group::new("color-palette", "配色", {
+        let mut rows = Vec::new();
+        for (id, label, dark, light) in COLOR_PAIRS {
+            // 顺序固定：正常态 → 选中态 →（不透明度）→ 托盘 → 时间日期。
+            if id == "tray" {
+                rows.push(Row::Field(slider(rt, "color.alpha")));
+            }
+            rows.push(Row::Colors(ColorPair::new(
+                id,
+                label,
+                color_field(rt, dark),
+                color_field(rt, light),
+            )));
+        }
+        rows
+    })
+    .with_note("暗底与亮底各一个颜色：判定为暗背景时用暗底那一列，反之用亮底。");
+
+    // 判定区域：先判定粒度，再按任务栏从左到右排三个区。
+    // 图标区的起点与宽度只在该区打开时出现（`shown_when`）。
+    let regions = Group::new(
+        "color-regions",
+        "判定区域",
+        vec![
+            Row::Field(choice(rt, "color.mode")),
+            Row::Field(choice(rt, "color.force")),
+            Row::Toggle(color_toggle(rt, ColorSwitch::RegionIcons)),
+            Row::Field(slider(rt, "color.region-width").shown_when("color.region-icons")),
+            Row::Field(choice(rt, "color.region-anchor").shown_when("color.region-icons")),
+            Row::Toggle(color_toggle(rt, ColorSwitch::RegionTray)),
+            Row::Toggle(color_toggle(rt, ColorSwitch::RegionClock)),
+        ],
+    )
+    .with_note("关掉的区不参与判定，该区的元素也一并停用。");
+
+    let color = vec![basic, palette, regions];
 
     assemble(
         ProductInfo {
@@ -583,7 +586,7 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     )
 }
 
-fn glom_toggles(rt: &Runtime, availability: Availability) -> Vec<Toggle> {
+fn glom_rows(rt: &Runtime, availability: Availability) -> Vec<Row> {
     // 界面上的「合并」= 落盘位的 `!unmerge`；两个开关都从 `Key` 取 ID，
     // 保证"模型里有什么"与"能改什么"是同一份清单。
     let specs = [
@@ -603,80 +606,67 @@ fn glom_toggles(rt: &Runtime, availability: Availability) -> Vec<Toggle> {
     specs
         .into_iter()
         .map(|(key, label, on, hint)| {
-            if availability.is_ready() {
+            let toggle = if availability.is_ready() {
                 Toggle::new(ItemId::new(key.id()), label, on).with_hint(hint)
             } else {
                 Toggle::unavailable(ItemId::new(key.id()), label, on, availability.describe())
                     .with_hint(hint)
-            }
+            };
+            Row::Toggle(toggle)
         })
         .collect()
 }
 
-/// 按关键字取数值项，做成滑块。顺序即传入顺序。
-fn number_fields(rt: &Runtime, keys: &[&str]) -> Vec<Field> {
-    keys.iter()
-        .filter_map(|key| {
-            let spec = NUMBER_FIELDS.iter().find(|f| f.0 == *key)?;
-            let value = rt.settings.color.number(key).unwrap_or(spec.2);
-            Some(Field::number(
-                ItemId::new(*key),
-                spec.1,
-                value,
-                spec.3,
-                spec.4,
-                spec.5,
-                spec.6,
-            ))
-        })
-        .collect()
-}
-
-/// 八个分项色，做成取色器。
-fn color_fields(rt: &Runtime) -> Vec<Field> {
-    COLOR_FIELDS
+/// 一个滑块。键只认 [`SLIDER_FIELDS`]（界面上真正显示的三个）。
+fn slider(rt: &Runtime, key: &str) -> Field {
+    let spec = wb_recolor::settings::SLIDER_FIELDS
         .iter()
-        .map(|(key, label)| {
-            let argb = rt.settings.color.color(key).unwrap_or(0xFFFF_FFFF);
-            Field::color(ItemId::new(*key), *label, argb)
-        })
-        .collect()
+        .find(|f| f.key == key)
+        .expect("滑块键必须在 SLIDER_FIELDS 里");
+    let slot = spec.slot;
+    let value = rt
+        .settings
+        .color
+        .number(key)
+        .unwrap_or(NUMBER_DEFAULTS[slot]);
+    let (lo, hi) = NUMBER_RANGES[slot];
+    // 步长：采样间隔 100 ms 一档（细调没有意义），其余 1。
+    let step = if key == "color.interval" { 100 } else { 1 };
+    Field::number(ItemId::new(key), spec.title, value, lo, hi, step, spec.unit)
 }
 
-/// 两个下拉：判定粒度与强制配色方向。
-fn choice_fields(rt: &Runtime) -> Vec<Field> {
-    ["color.mode", "color.force"]
-        .iter()
-        .filter_map(|key| {
-            let title = wb_recolor::settings::field_title(key)?;
-            let options: Vec<ChoiceOption> = choice_options(key)?
-                .iter()
-                .map(|(value, label)| ChoiceOption::new(*value, *label))
-                .collect();
-            let current = wb_recolor::settings::choice_value(&rt.settings.color, key)?;
-            Some(Field::choice(ItemId::new(*key), title, current, options))
-        })
-        .collect()
+/// 一个分项色（下标对应 [`COLOR_FIELDS`]）。
+fn color_field(rt: &Runtime, index: usize) -> Field {
+    let (key, label) = COLOR_FIELDS[index];
+    let argb = rt.settings.color.color(key).unwrap_or(0xFFFF_FFFF);
+    Field::color(ItemId::new(key), label, argb)
 }
 
-fn color_toggles(rt: &Runtime, switches: &[ColorSwitch]) -> Vec<Toggle> {
-    switches
+/// 一个下拉（判定粒度 / 强制配色方向 / 图标区起点）。
+fn choice(rt: &Runtime, key: &str) -> Field {
+    let title = wb_recolor::settings::field_title(key).unwrap_or(key);
+    let options: Vec<ChoiceOption> = choice_options(key)
+        .unwrap_or(&[])
         .iter()
-        .map(|switch| {
-            let toggle = Toggle::new(
-                ItemId::new(switch.key()),
-                switch.label(),
-                rt.settings.color.get(*switch),
-            );
-            let hint = switch.hint();
-            if hint.is_empty() {
-                toggle
-            } else {
-                toggle.with_hint(hint)
-            }
-        })
-        .collect()
+        .map(|(value, label)| ChoiceOption::new(*value, *label))
+        .collect();
+    let current = wb_recolor::settings::choice_value(&rt.settings.color, key)
+        .unwrap_or_default();
+    Field::choice(ItemId::new(key), title, current, options)
 }
+
+/// 单个着色开关。
+fn color_toggle(rt: &Runtime, switch: ColorSwitch) -> Toggle {
+    let on = rt.settings.color.get(switch);
+    let hint = switch.hint();
+    let toggle = Toggle::new(ItemId::new(switch.key()), switch.label(), on);
+    if hint.is_empty() {
+        toggle
+    } else {
+        toggle.with_hint(hint)
+    }
+}
+
 
 /// `%LOCALAPPDATA%\<数据目录>` 的展示形态；取不到环境变量时退化成可读写法。
 fn display_data_dir(id: &ProductIdentity) -> String {
@@ -695,7 +685,7 @@ fn data_dir_of(id: &ProductIdentity) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use wb_core::identity::BARWRIGHT;
-    use wb_recolor::settings::{ColorSettings, COLOR_COUNT, NUMBER_COUNT};
+    use wb_recolor::settings::{ColorSettings, COLOR_COUNT, SLIDER_FIELDS};
     use wb_ui::Control;
 
     fn runtime(unmerge: bool, hide_labels: bool) -> Runtime {
@@ -721,12 +711,12 @@ mod tests {
     fn every_model_toggle_resolves_back_to_a_key() {
         let model = build_model_with(&runtime(false, false), Availability::Ready);
         let mut seen = 0;
-        for toggle in model
-            .sections
-            .iter()
-            .flat_map(|s| s.groups.iter())
-            .flat_map(|g| g.toggles.iter())
-        {
+        for toggle in model.sections.iter().flat_map(|s| s.groups.iter()).flat_map(|g| {
+            g.rows.iter().filter_map(|row| match row {
+                Row::Toggle(t) => Some(t),
+                _ => None,
+            })
+        }) {
             assert!(
                 Key::from_id(toggle.id.as_str()).is_some(),
                 "模型里的开关 {} 无法反查成动作",
@@ -734,10 +724,13 @@ mod tests {
             );
             seen += 1;
         }
+        // 界面上只有 2 个任务栏项 + 总开关 + 三个判定区。
+        // 元素开关（时间/日期/托盘/指示条）与「持续跟随壁纸」已不再显示，
+        // 但 `Key` 仍认它们（旧配置文件里还在），所以这里是"至少"。
         assert_eq!(
             seen,
-            2 + ColorSettings::COUNT,
-            "开关数量必须等于 Key 的全集（2 个任务栏项 + 着色项）"
+            2 + 1 + 3,
+            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区"
         );
     }
 
@@ -747,25 +740,120 @@ mod tests {
         let rt = runtime(false, false);
         let model = build_model_with(&rt, Availability::Ready);
         let mut seen = 0;
-        for field in model
-            .sections
-            .iter()
-            .flat_map(|s| s.groups.iter())
-            .flat_map(|g| g.fields.iter())
-        {
-            let key = field.id.as_str();
-            let known = match &field.control {
-                Control::Number { .. } => rt.settings.color.number(key).is_some(),
-                Control::Color { .. } => rt.settings.color.color(key).is_some(),
-                Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
+        for row in model.sections.iter().flat_map(|s| s.groups.iter()).flat_map(|g| g.rows.iter()) {
+            let fields: Vec<&Field> = match row {
+                Row::Field(f) => vec![f],
+                Row::Colors(p) => vec![&p.dark, &p.light],
+                Row::Toggle(_) => Vec::new(),
             };
-            assert!(known, "字段 {key} 在功能 crate 里不存在");
-            seen += 1;
+            for field in fields {
+                let key = field.id.as_str();
+                let known = match &field.control {
+                    Control::Number { .. } => rt.settings.color.number(key).is_some(),
+                    Control::Color { .. } => rt.settings.color.color(key).is_some(),
+                    Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
+                };
+                assert!(known, "字段 {key} 在功能 crate 里不存在");
+                seen += 1;
+            }
         }
         assert_eq!(
             seen,
-            NUMBER_COUNT + COLOR_COUNT + 2,
-            "字段数量必须等于数值 + 颜色 + 两个下拉"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3,
+            "字段数量 = 三个滑块 + 八个分项色 + 三个下拉"
+        );
+    }
+
+    /// 「判定区域」的行序必须与任务栏从左到右一致：先粒度，再三个区。
+    ///
+    /// 用户按界面上的位置找东西；顺序错了不会报错，但要人重新认一遍。
+    /// 图标区的两个参数必须紧跟该区、并且只在该区打开时出现。
+    #[test]
+    fn region_rows_are_ordered_like_the_taskbar() {
+        let model = build_model_with(&runtime(false, false), Availability::Ready);
+        let group = model
+            .sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .find(|g| g.id == "color-regions")
+            .expect("判定区域组必须存在");
+
+        let ids: Vec<&str> = group
+            .rows
+            .iter()
+            .map(|row| match row {
+                Row::Toggle(t) => t.id.as_str(),
+                Row::Field(f) => f.id.as_str(),
+                Row::Colors(p) => p.id.as_str(),
+            })
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                "color.mode",
+                "color.force",
+                "color.region-icons",
+                "color.region-width",
+                "color.region-anchor",
+                "color.region-tray",
+                "color.region-clock",
+            ],
+            "顺序必须与任务栏从左到右一致，粒度在最上"
+        );
+
+        // 图标区的两个参数绑定在图标区开关上：区关掉就不该还能调。
+        for row in &group.rows {
+            if let Row::Field(f) = row {
+                if f.id.as_str() == "color.region-width" || f.id.as_str() == "color.region-anchor" {
+                    assert_eq!(
+                        f.visible_when.as_ref().map(ItemId::as_str),
+                        Some("color.region-icons"),
+                        "{} 必须只在图标区打开时显示",
+                        f.id
+                    );
+                }
+            }
+        }
+    }
+
+    /// 配色区：四组「暗底/亮底」并排，行标题按用户口径改名，不透明度夹在指示条之间。
+    #[test]
+    fn palette_rows_pair_dark_and_light() {
+        let model = build_model_with(&runtime(false, false), Availability::Ready);
+        let group = model
+            .sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .find(|g| g.id == "color-palette")
+            .expect("配色组必须存在");
+
+        let mut labels = Vec::new();
+        let mut alpha_after = None;
+        for (index, row) in group.rows.iter().enumerate() {
+            match row {
+                Row::Colors(pair) => {
+                    labels.push(pair.label.as_str());
+                    // 一行两格必须一暗一亮，否则界面上看不出区别。
+                    assert!(
+                        pair.dark.id.as_str().ends_with("on-dark")
+                            && pair.light.id.as_str().ends_with("on-light"),
+                        "{} 的两格必须分别是暗底与亮底",
+                        pair.label
+                    );
+                }
+                Row::Field(f) if f.id.as_str() == "color.alpha" => alpha_after = Some(index),
+                _ => {}
+            }
+        }
+        assert_eq!(
+            labels,
+            vec!["正常态指示条", "选中态指示条", "托盘图标", "时间日期"],
+            "四个元素的名字按用户口径"
+        );
+        assert_eq!(
+            alpha_after,
+            Some(2),
+            "不透明度紧跟在两条指示条之后，而不是漂在最后"
         );
     }
 

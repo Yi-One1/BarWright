@@ -132,28 +132,29 @@ fn compile_resources(resources_dir: &Path, out_dir: &Path, version: &str) {
 /// explorer 里若已加载同名模块，`LoadLibraryW` 不会再执行 `DllMain`，指纹可保证
 /// **内容变了就换一个文件名**，升级时不必重启 explorer。
 fn embed_payload_tag(workspace_root: &Path) {
-    // 只算着色载荷一个指纹：G2 起「隐藏标签」也由这个载荷实现（同一 explorer
-    // 只允许一个实时视觉树消费者，两个 DLL 会互相把对方挤成"只有快照"）。
-    // 与随影共用同一个 DLL 文件，但释放到**各自的**数据目录。
-    for (env_key, file) in [("BW_TAP_TAG", "ShadeBarTap.dll")] {
-        let payload = workspace_root.join("payload").join("build").join(file);
-        println!("cargo:rerun-if-changed={}", payload.display());
+    // 只有一份载荷：G2 起「隐藏标签」也由这个 DLL 实现——同一 explorer 只允许
+    // 一个实时视觉树消费者，两个 DLL 会互相把对方挤成"只有连接瞬间的快照"。
+    // 它与随影共用同一个源文件，但释放到**各自的**数据目录。
+    let payload = workspace_root
+        .join("payload")
+        .join("build")
+        .join("ShadeBarTap.dll");
+    println!("cargo:rerun-if-changed={}", payload.display());
 
-        let bytes = std::fs::read(&payload).unwrap_or_else(|e| {
-            panic!(
-                "缺少载荷 DLL：{}（先运行 payload/build.sh）: {e}",
-                payload.display()
-            )
-        });
+    let bytes = std::fs::read(&payload).unwrap_or_else(|e| {
+        panic!(
+            "缺少载荷 DLL：{}（先运行 payload/build.sh）: {e}",
+            payload.display()
+        )
+    });
 
-        // FNV-1a 64：够区分构建产物，且零依赖。
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for b in &bytes {
-            hash ^= u64::from(*b);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        println!("cargo:rustc-env={env_key}={:08x}", hash & 0xFFFF_FFFF);
+    // FNV-1a 64：够区分构建产物，且零依赖。
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in &bytes {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
+    println!("cargo:rustc-env=BW_TAP_TAG={:08x}", hash & 0xFFFF_FFFF);
 }
 
 /// 读取必需的环境变量，缺失时给出可执行的提示。

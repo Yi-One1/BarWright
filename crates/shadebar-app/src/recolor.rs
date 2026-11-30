@@ -116,9 +116,9 @@ fn items_from_config(c: &Config) -> ItemColors {
 /// 由用户配置派生采样区微调（S-20 ~ S-22）。
 fn region_from_config(c: &Config) -> RegionCfg {
     RegionCfg {
-        icons_start_pct: c.get(SettingKey::S20) as u8,
+        // 随影 1.x 的起点是连续百分比，映射到兼容变体；宽度上限仍由采样器收口。
+        icons_anchor: wb_recolor::IconsAnchor::Offset(c.get(SettingKey::S20) as u8),
         icons_width_pct: c.get(SettingKey::S21) as u8,
-        top_offset_px: c.get(SettingKey::S22) as u8,
     }
 }
 

@@ -82,7 +82,7 @@ impl ColorSwitch {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Enabled => "跟随背景自动配色",
+            Self::Enabled => "开启颜色自适应",
             Self::Follow => "持续跟随壁纸",
             Self::Time => "时间",
             Self::Date => "日期",
@@ -98,7 +98,7 @@ impl ColorSwitch {
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
-            Self::Enabled => "按任务栏背后壁纸的明暗，自动选深色或浅色的文字与图标。",
+            Self::Enabled => "按任务栏背后壁纸的明暗，自动给文字、图标与指示条选深色或浅色。",
             Self::Follow => "关掉后沿用上次判定的颜色，壁纸变了也不重新取色。",
             Self::Time => "",
             Self::Date => "",
@@ -117,43 +117,101 @@ impl ColorSwitch {
     }
 }
 
-/// 数值项的个数。
-pub const NUMBER_COUNT: usize = NUMBER_FIELDS.len();
+/// 数值槽位数（落盘数组里留给数值的那一段）。
+///
+/// 槽位**不随界面增删而变**：改槽位数等于把之后所有项的下标整体挪位，
+/// 用户升级后会发现"我明明关了的开关自己开了"。所以"不显示某一项"只是
+/// 不再画它，槽位照样留着。
+pub const NUMBER_SLOTS: usize = 7;
+
+const N_INTERVAL: usize = 0;
+const N_THRESHOLD: usize = 1;
+const N_EWMA: usize = 2;
+const N_ALPHA: usize = 3;
+const N_ANCHOR: usize = 4;
+const N_WIDTH: usize = 5;
+// 槽位 6 是旧「采样带偏移」（已删）。槽位保留、值恒 0，但代码里不再有名字引用。
+
+/// 每个槽位的默认值。**下标即槽位**，顺序永远不动。
+pub const NUMBER_DEFAULTS: [i64; NUMBER_SLOTS] = [
+    500, // 采样间隔 ms
+    550, // 亮度阈值 ‰（不显示，见下）
+    300, // 平滑系数 ‰（不显示）
+    45,  // 正常态指示条不透明度 %
+    0,   // 图标区起点：0=左侧 1=居中
+    84,  // 图标区宽度 %
+    0,   // 旧「采样带偏移」，恒 0
+];
+
+/// 每个槽位的取值范围，读写都按它夹。隐藏项也要有范围——手工改坏的配置
+/// 不该让界面显示一个拖不到的值。
+pub const NUMBER_RANGES: [(i64, i64); NUMBER_SLOTS] = [
+    (200, 5000),
+    (0, 1000),
+    (50, 1000),
+    (0, 100),
+    (0, 1),
+    (0, 100),
+    (0, 0),
+];
+
+/// 一个滑块项。
+#[derive(Debug, Clone, Copy)]
+pub struct NumberSpec {
+    /// 稳定键。
+    pub key: &'static str,
+    /// 标题。
+    pub title: &'static str,
+    /// 槽位（落盘数组里的偏移）。
+    pub slot: usize,
+    /// 显示后缀。
+    pub unit: &'static str,
+}
+
+/// 界面上真正显示的滑块。
+///
+/// **亮度阈值与平滑系数不在这里**（用户明确"看不懂、不要显示"）：它们是判定
+/// 内部的调参旋钮，默认值已经适配绝大多数壁纸，露出来只会让人以为必须调。
+/// 值仍然落盘、仍然参与换算——隐藏的是入口，不是能力。
+///
+/// 采样间隔留下：它对应一个用户能理解的问题——"多久看一次壁纸"。
+pub const SLIDER_FIELDS: [NumberSpec; 3] = [
+    NumberSpec { key: "color.interval", title: "采样间隔", slot: N_INTERVAL, unit: "ms" },
+    NumberSpec { key: "color.alpha", title: "指示条不透明度", slot: N_ALPHA, unit: "%" },
+    NumberSpec { key: "color.region-width", title: "图标区宽度", slot: N_WIDTH, unit: "%" },
+];
 
 /// 分项色的个数。
 pub const COLOR_COUNT: usize = COLOR_FIELDS.len();
 
-/// 数值项：`(稳定键, 标题, 默认值, 下限, 上限, 步长, 单位)`。
-///
-/// **顺序即落盘下标**，与 [`ColorSettings::to_values`] 一致，永远只追加。
-pub const NUMBER_FIELDS: [(&str, &str, i64, i64, i64, i64, &str); 7] = [
-    ("color.interval", "采样间隔", 500, 200, 5000, 100, "ms"),
-    ("color.threshold", "亮度阈值", 550, 0, 1000, 10, "‰"),
-    ("color.ewma", "平滑系数", 300, 50, 1000, 10, "‰"),
-    ("color.alpha", "状态条不透明度", 45, 0, 100, 1, "%"),
-    ("color.region-start", "图标区起点", 0, 0, 50, 1, "%"),
-    ("color.region-width", "图标区宽度", 84, 10, 84, 1, "%"),
-    ("color.region-offset", "采样带偏移", 0, 0, 45, 1, "px"),
-];
-
 /// 分项色：`(稳定键, 标题)`，顺序即落盘下标。
 ///
 /// 白/黑是默认端色：暗背景上用近白、亮背景上用近黑，与系统 Fluent 观感一致。
+/// 标题只写元素名——"暗底 / 亮底"由并排两格的角标给出，不必挤进标题。
 pub const COLOR_FIELDS: [(&str, &str); 8] = [
-    ("color.normal-on-dark", "状态条 · 暗底"),
-    ("color.normal-on-light", "状态条 · 亮底"),
-    ("color.selected-on-dark", "选中条 · 暗底"),
-    ("color.selected-on-light", "选中条 · 亮底"),
-    ("color.tray-on-dark", "托盘图标 · 暗底"),
-    ("color.tray-on-light", "托盘图标 · 亮底"),
-    ("color.clock-on-dark", "时钟日期 · 暗底"),
-    ("color.clock-on-light", "时钟日期 · 亮底"),
+    ("color.normal-on-dark", "正常态指示条"),
+    ("color.normal-on-light", "正常态指示条"),
+    ("color.selected-on-dark", "选中态指示条"),
+    ("color.selected-on-light", "选中态指示条"),
+    ("color.tray-on-dark", "托盘图标"),
+    ("color.tray-on-light", "托盘图标"),
+    ("color.clock-on-dark", "时间日期"),
+    ("color.clock-on-light", "时间日期"),
+];
+
+/// 界面上的一行两格：`(行 ID, 行标题, 暗底下标, 亮底下标)`。
+pub const COLOR_PAIRS: [(&str, &str, usize, usize); 4] = [
+    ("normal", "正常态指示条", 0, 1),
+    ("selected", "选中态指示条", 2, 3),
+    ("tray", "托盘图标", 4, 5),
+    ("clock", "时间日期", 6, 7),
 ];
 
 /// 下拉项：`(稳定键, 标题)`。
-pub const CHOICE_FIELDS: [(&str, &str); 2] = [
+pub const CHOICE_FIELDS: [(&str, &str); 3] = [
     ("color.mode", "判定粒度"),
     ("color.force", "强制配色方向"),
+    ("color.region-anchor", "图标区起点"),
 ];
 
 const MODE_OPTIONS: [(&str, &str); 2] = [
@@ -167,13 +225,18 @@ const FORCE_OPTIONS: [(&str, &str); 3] = [
     ("light", "一律用浅色"),
 ];
 
+const ANCHOR_OPTIONS: [(&str, &str); 2] = [
+    ("left", "左侧（与图标左对齐）"),
+    ("center", "居中（向两侧延伸）"),
+];
+
 /// 取某个键的人读标题（数值 / 颜色 / 下拉）。日志与报错都用它，未知键返回 `None`。
 #[must_use]
 pub fn field_title(key: &str) -> Option<&'static str> {
-    NUMBER_FIELDS
+    SLIDER_FIELDS
         .iter()
-        .find(|f| f.0 == key)
-        .map(|f| f.1)
+        .find(|f| f.key == key)
+        .map(|f| f.title)
         .or_else(|| COLOR_FIELDS.iter().find(|f| f.0 == key).map(|f| f.1))
         .or_else(|| CHOICE_FIELDS.iter().find(|f| f.0 == key).map(|f| f.1))
 }
@@ -184,11 +247,12 @@ pub fn choice_options(key: &str) -> Option<&'static [(&'static str, &'static str
     match key {
         "color.mode" => Some(&MODE_OPTIONS),
         "color.force" => Some(&FORCE_OPTIONS),
+        "color.region-anchor" => Some(&ANCHOR_OPTIONS),
         _ => None,
     }
 }
 
-/// 某个下拉键当前选中的值（`color.mode` → `"per-region"`，`color.force` → `"auto"`）。
+/// 某个下拉键当前选中的值。
 #[must_use]
 pub fn choice_value(settings: &ColorSettings, key: &str) -> Option<&'static str> {
     match key {
@@ -197,6 +261,11 @@ pub fn choice_value(settings: &ColorSettings, key: &str) -> Option<&'static str>
             1 => "dark",
             2 => "light",
             _ => "auto",
+        }),
+        "color.region-anchor" => Some(if settings.numbers[N_ANCHOR] == 1 {
+            "center"
+        } else {
+            "left"
         }),
         _ => None,
     }
@@ -209,8 +278,8 @@ pub fn choice_value(settings: &ColorSettings, key: &str) -> Option<&'static str>
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColorSettings {
     bits: u16,
-    /// 七个数值项，顺序见 [`NUMBER_FIELDS`]。
-    numbers: [i64; NUMBER_COUNT],
+    /// 数值槽位，含义见 [`NUMBER_DEFAULTS`]。
+    numbers: [i64; NUMBER_SLOTS],
     /// 强制端色：0 自动 / 1 一律深色 / 2 一律浅色。
     force: i64,
     /// 判定粒度：0 分区独立 / 1 全任务栏统一。
@@ -223,7 +292,7 @@ impl Default for ColorSettings {
     fn default() -> Self {
         let mut s = Self {
             bits: 0,
-            numbers: NUMBER_FIELDS.map(|f| f.2),
+            numbers: NUMBER_DEFAULTS,
             force: 0,
             mode: 0,
             colors: ColorSettings::default_colors(),
@@ -242,8 +311,8 @@ impl ColorSettings {
     /// 布尔项个数，用于切片下标。
     pub const COUNT: usize = ColorSwitch::ALL.len();
 
-    /// 落盘数组总长度（布尔 + 数值 + 两个下拉 + 八个颜色）。
-    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_COUNT + 2 + COLOR_COUNT;
+    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉 + 八个颜色）。
+    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT;
 
     /// 八个分项色的默认值：暗底用近白、亮底用近黑。
     const fn default_colors() -> [u32; COLOR_COUNT] {
@@ -268,12 +337,13 @@ impl ColorSettings {
                 out.set(switch, *value != 0);
             }
         }
-        for (i, field) in NUMBER_FIELDS.iter().enumerate() {
-            if let Some(v) = values.get(ColorSettings::COUNT + i) {
-                out.numbers[i] = (*v).clamp(field.3, field.4);
+        for slot in 0..NUMBER_SLOTS {
+            if let Some(v) = values.get(ColorSettings::COUNT + slot) {
+                let (lo, hi) = NUMBER_RANGES[slot];
+                out.numbers[slot] = (*v).clamp(lo, hi);
             }
         }
-        let base = ColorSettings::COUNT + NUMBER_COUNT;
+        let base = ColorSettings::COUNT + NUMBER_SLOTS;
         if let Some(v) = values.get(base) {
             out.mode = i64::from(*v != 0);
         }
@@ -305,24 +375,24 @@ impl ColorSettings {
         out
     }
 
-    /// 一个数值项的当前值。
+    /// 一个滑块的当前值（只认界面上显示的滑块）。
     #[must_use]
     pub fn number(&self, key: &str) -> Option<i64> {
-        NUMBER_FIELDS
+        SLIDER_FIELDS
             .iter()
-            .position(|f| f.0 == key)
-            .map(|i| self.numbers[i])
+            .find(|f| f.key == key)
+            .map(|f| self.numbers[f.slot])
     }
 
-    /// 写一个数值项，**自动夹进声明的范围**；返回"值是否真的变了"。
+    /// 写一个滑块，**自动夹进声明的范围**；返回"值是否真的变了"。
     ///
     /// 未知键返回 `None`（与"值没变"区分开：前者是调用方的错，后者是正常情况）。
     pub fn set_number(&mut self, key: &str, value: i64) -> Option<bool> {
-        let index = NUMBER_FIELDS.iter().position(|f| f.0 == key)?;
-        let field = NUMBER_FIELDS[index];
-        let next = value.clamp(field.3, field.4);
-        let changed = self.numbers[index] != next;
-        self.numbers[index] = next;
+        let spec = *SLIDER_FIELDS.iter().find(|f| f.key == key)?;
+        let (lo, hi) = NUMBER_RANGES[spec.slot];
+        let next = value.clamp(lo, hi);
+        let changed = self.numbers[spec.slot] != next;
+        self.numbers[spec.slot] = next;
         Some(changed)
     }
 
@@ -346,22 +416,32 @@ impl ColorSettings {
         if !options.iter().any(|(v, _)| *v == value) {
             return None;
         }
-        let slot = match key {
-            "color.mode" => i64::from(value == "global"),
-            "color.force" => match value {
-                "dark" => 1,
-                "light" => 2,
-                _ => 0,
-            },
+        // 三个下拉各有自己的存放位置：两个在独立字段，图标区起点借用数值槽位。
+        let changed = match key {
+            "color.mode" => {
+                let next = i64::from(value == "global");
+                let changed = self.mode != next;
+                self.mode = next;
+                changed
+            }
+            "color.force" => {
+                let next = match value {
+                    "dark" => 1,
+                    "light" => 2,
+                    _ => 0,
+                };
+                let changed = self.force != next;
+                self.force = next;
+                changed
+            }
+            "color.region-anchor" => {
+                let next = i64::from(value == "center");
+                let changed = self.numbers[N_ANCHOR] != next;
+                self.numbers[N_ANCHOR] = next;
+                changed
+            }
             _ => return None,
         };
-        let target = if key == "color.mode" {
-            &mut self.mode
-        } else {
-            &mut self.force
-        };
-        let changed = *target != slot;
-        *target = slot;
         Some(changed)
     }
 
@@ -389,26 +469,24 @@ impl ColorSettings {
     /// 这样 G2a 就能真的着色，而不必等整张设置表。
     #[must_use]
     pub fn to_runtime_cfg(self) -> RuntimeCfg {
+        // 掩码只由「判定区域」决定：单个元素的开关已经不在界面上（用户要求
+        // 统一由总开关控制），它们仍按"开"参与换算。关掉某个区时，该区里的
+        // 元素一起停用——这才是"这个区不参与判定"该有的表现。
         let mut mask = 0u32;
-        // 元素开关与分区开关是"与"关系：任一关掉，该元素就不下发颜色。
         if self.get(ColorSwitch::RegionClock) {
-            if self.get(ColorSwitch::Time) {
-                mask |= elem_mask::TIME;
-            }
-            if self.get(ColorSwitch::Date) {
-                mask |= elem_mask::DATE;
-            }
+            mask |= elem_mask::TIME | elem_mask::DATE;
         }
-        if self.get(ColorSwitch::RegionTray) && self.get(ColorSwitch::Tray) {
+        if self.get(ColorSwitch::RegionTray) {
             mask |= elem_mask::TRAY;
         }
-        if self.get(ColorSwitch::RegionIcons) && self.get(ColorSwitch::Indicator) {
+        if self.get(ColorSwitch::RegionIcons) {
             mask |= elem_mask::INDICATOR;
         }
         let policy = PolicyCfg {
-            threshold: permille(self.numbers[1]),
-            ewma_alpha: permille(self.numbers[2]).clamp(0.05, 1.0),
-            normal_alpha: alpha_pct_to_u8(self.numbers[3]),
+            // 阈值与平滑系数不再显示，但仍在换算链上：用户看不到不等于可以不传。
+            threshold: permille(self.numbers[N_THRESHOLD]),
+            ewma_alpha: permille(self.numbers[N_EWMA]).clamp(0.05, 1.0),
+            normal_alpha: alpha_pct_to_u8(self.numbers[N_ALPHA]),
             force: u8::try_from(self.force).unwrap_or(0),
             ..PolicyCfg::default()
         };
@@ -423,14 +501,19 @@ impl ColorSettings {
             clock_on_light: argb_to_rgba(self.colors[7]),
         };
         let region = RegionCfg {
-            icons_start_pct: u8::try_from(self.numbers[4]).unwrap_or(0),
-            icons_width_pct: u8::try_from(self.numbers[5]).unwrap_or(84),
-            top_offset_px: u8::try_from(self.numbers[6]).unwrap_or(0),
+            icons_anchor: if self.numbers[N_ANCHOR] == 1 {
+                crate::IconsAnchor::Center
+            } else {
+                crate::IconsAnchor::Left
+            },
+            icons_width_pct: u8::try_from(self.numbers[N_WIDTH].clamp(0, 100)).unwrap_or(84),
         };
         RuntimeCfg {
             enabled: self.get(ColorSwitch::Enabled),
-            follow: self.get(ColorSwitch::Follow),
-            interval_ms: u32::try_from(self.numbers[0]).unwrap_or(500),
+            // 不再有「持续跟随壁纸」开关：颜色自适应的意思就是一直跟。
+            // 槽位仍留着（ColorSwitch::Follow），读到的值一律忽略。
+            follow: true,
+            interval_ms: u32::try_from(self.numbers[N_INTERVAL]).unwrap_or(500),
             mode: if self.mode == 1 {
                 JudgeMode::Global
             } else {
@@ -535,12 +618,14 @@ mod tests {
         assert!(s.set(ColorSwitch::Enabled, false), "开→关 属于变化");
     }
 
-    /// 元素开关与分区开关是"与"关系，四个元素各测一遍。
+    /// 掩码只由「判定区域」决定。
+    ///
+    /// 单个元素的开关已经从界面上去掉（用户要求统一由总开关控制），
+    /// 所以它们不再参与与运算——这正是这条测试要锁的行为变化：
+    /// 关掉 `color.indicator` 不再影响掩码。
     #[test]
-    fn element_and_region_switches_are_both_required() {
-        // 全开 → 掩码全开
-        let mut s = ColorSettings::default();
-        assert!(s.set(ColorSwitch::Enabled, true));
+    fn mask_follows_regions_only() {
+        let s = ColorSettings::default();
         assert_eq!(s.to_runtime_cfg().mask, elem_mask::ALL);
 
         // 关时钟区：时间与日期一起关，托盘与指示条不受影响
@@ -552,15 +637,19 @@ mod tests {
         assert_eq!(m & elem_mask::TRAY, elem_mask::TRAY);
         assert_eq!(m & elem_mask::INDICATOR, elem_mask::INDICATOR);
 
-        // 分区开、单个元素关 → 该元素不下发
-        let mut s = ColorSettings::default();
-        s.set(ColorSwitch::Indicator, false);
-        assert_eq!(s.to_runtime_cfg().mask & elem_mask::INDICATOR, 0);
-
-        // 分区关、元素开 → 同样不下发
+        // 分区关 → 该区元素不下发
         let mut s = ColorSettings::default();
         s.set(ColorSwitch::RegionIcons, false);
         assert_eq!(s.to_runtime_cfg().mask & elem_mask::INDICATOR, 0);
+
+        // 元素开关（旧配置里可能还是 0）不再参与：掩码照样有指示条。
+        let mut s = ColorSettings::default();
+        s.set(ColorSwitch::Indicator, false);
+        assert_eq!(
+            s.to_runtime_cfg().mask & elem_mask::INDICATOR,
+            elem_mask::INDICATOR,
+            "元素开关已不在界面上，不得再影响掩码"
+        );
     }
 
     /// 全部项都能往返：布尔 + 数值 + 两个下拉 + 八个颜色。
@@ -571,10 +660,11 @@ mod tests {
         let mut s = ColorSettings::default();
         s.set(ColorSwitch::Enabled, true);
         s.set_number("color.interval", 1200);
-        s.set_number("color.threshold", 700);
+        s.set_number("color.alpha", 30);
         s.set_color("color.clock-on-dark", 0xFF11_2233);
         s.set_choice("color.mode", "global");
         s.set_choice("color.force", "light");
+        s.set_choice("color.region-anchor", "center");
 
         let values = s.to_values();
         assert_eq!(
@@ -592,11 +682,15 @@ mod tests {
         assert_eq!(s.set_number("color.interval", 99_999), Some(true));
         assert_eq!(s.number("color.interval"), Some(5000), "写入要夹到上限");
 
-        assert_eq!(s.set_number("color.threshold", -1), Some(true));
-        assert_eq!(s.number("color.threshold"), Some(0), "写入要夹到下限");
+        assert_eq!(s.set_number("color.alpha", -1), Some(true));
+        assert_eq!(s.number("color.alpha"), Some(0), "写入要夹到下限");
 
         // 值没变时返回 false（调用方据此跳过落盘）。
-        assert_eq!(s.set_number("color.threshold", 0), Some(false));
+        assert_eq!(s.set_number("color.alpha", 0), Some(false));
+
+        // 已从界面移除的两项不再是合法滑块键：拒绝，而不是"用默认值凑合"。
+        assert_eq!(s.set_number("color.threshold", 700), None);
+        assert_eq!(s.number("color.ewma"), None);
 
         // 从越界的落盘值读回来也要夹。
         let mut values = ColorSettings::default().to_values();
@@ -639,24 +733,20 @@ mod tests {
         let mut s = ColorSettings::default();
         s.set(ColorSwitch::Enabled, true);
         s.set_number("color.interval", 1200);
-        s.set_number("color.threshold", 700);
         s.set_number("color.alpha", 50);
-        s.set_number("color.region-start", 10);
         s.set_number("color.region-width", 60);
-        s.set_number("color.region-offset", 5);
         s.set_color("color.clock-on-dark", 0xFF11_2233);
         s.set_choice("color.mode", "global");
         s.set_choice("color.force", "light");
+        s.set_choice("color.region-anchor", "center");
 
         let cfg = s.to_runtime_cfg();
         assert_eq!(cfg.interval_ms, 1200);
-        assert!((cfg.policy.threshold - 0.7).abs() < f32::EPSILON);
         assert_eq!(cfg.policy.normal_alpha, 127, "50% → 127");
         assert_eq!(cfg.policy.force, 2, "light → 2");
         assert_eq!(cfg.mode, JudgeMode::Global);
-        assert_eq!(cfg.region.icons_start_pct, 10);
+        assert_eq!(cfg.region.icons_anchor, crate::IconsAnchor::Center);
         assert_eq!(cfg.region.icons_width_pct, 60);
-        assert_eq!(cfg.region.top_offset_px, 5);
         assert_eq!(
             cfg.items.clock_on_dark,
             Rgba { r: 0x11, g: 0x22, b: 0x33, a: 0xFF },
@@ -664,17 +754,20 @@ mod tests {
         );
     }
 
-    /// 总开关与跟随开关必须原样带到运行时配置里——它们在引擎里不是掩码。
+    /// 总开关原样传到引擎；「跟随」恒为 true（界面上已经没有这个开关）。
     #[test]
-    fn enabled_and_follow_map_directly() {
-        let mut s = ColorSettings::default();
+    fn enabled_maps_directly_and_follow_is_always_on() {
+        let s = ColorSettings::default();
         assert!(!s.to_runtime_cfg().enabled, "默认关必须传到引擎");
-        assert!(s.to_runtime_cfg().follow);
+        assert!(s.to_runtime_cfg().follow, "颜色自适应就是一直跟");
 
+        let mut s = ColorSettings::default();
         s.set(ColorSwitch::Enabled, true);
+        // 旧配置里 Follow 可能是 0（用户当年关过）。现在它必须被忽略：
+        // 留着"关"会导致壁纸换了颜色不更新，而界面上又找不到开关去打开。
         s.set(ColorSwitch::Follow, false);
         let cfg = s.to_runtime_cfg();
         assert!(cfg.enabled);
-        assert!(!cfg.follow);
+        assert!(cfg.follow, "旧的 Follow=0 不得让自适应停摆");
     }
 }

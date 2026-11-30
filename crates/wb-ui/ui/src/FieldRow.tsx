@@ -27,7 +27,7 @@ export function FieldRow({ field, onCommand }: Props): ReactElement {
           <NumberControl field={field} onCommand={onCommand} />
         )}
         {field.control.kind === "color" && (
-          <ColorControl field={field} onCommand={onCommand} />
+          <ColorSwatch field={field} onCommand={onCommand} />
         )}
         {field.control.kind === "choice" && (
           <ChoiceControl field={field} onCommand={onCommand} />
@@ -84,7 +84,11 @@ function NumberControl({ field, onCommand }: Props): ReactElement {
  * 等于把几百条命令、几百次落盘打给后端——日志里能看到同一秒几十行"已保存"。
  * 所以：本地即时显示，停手 350 ms 才下发一次，失焦时立即补一次。
  */
-function ColorControl({ field, onCommand }: Props): ReactElement {
+export function ColorSwatch({
+  field,
+  onCommand,
+  caption,
+}: Props & { caption?: string }): ReactElement {
   if (field.control.kind !== "color") {
     return <span />;
   }
@@ -110,13 +114,13 @@ function ColorControl({ field, onCommand }: Props): ReactElement {
     }
   };
 
-  return (
+  const input = (
     <input
       type="color"
       className="color-ctl"
       value={local}
       disabled={!field.available}
-      aria-label={field.label}
+      aria-label={caption === undefined ? field.label : `${field.label} · ${caption}`}
       onChange={(e) => {
         const hex = e.target.value;
         setLocal(hex);
@@ -133,6 +137,17 @@ function ColorControl({ field, onCommand }: Props): ReactElement {
       }}
       onBlur={(e) => flush(e.target.value)}
     />
+  );
+
+  if (caption === undefined) {
+    return input;
+  }
+  // 并排两格时标签只剩「暗底 / 亮底」，行标题在左侧统一给出元素名。
+  return (
+    <label className="swatch">
+      {input}
+      <span className="swatch-caption">{caption}</span>
+    </label>
   );
 }
 

@@ -41,16 +41,30 @@ export interface Field {
   hint: string | null;
   available: boolean;
   unavailableReason: string | null;
+  /** 只有这个开关打开时才显示（只影响显示，值仍然保存）。 */
+  visibleWhen: string | null;
   control: Control;
 }
+
+/** 一行两个颜色：暗底 / 亮底。 */
+export interface ColorPair {
+  id: string;
+  label: string;
+  dark: Field;
+  light: Field;
+}
+
+/** 卡片里的一行。顺序即显示顺序。 */
+export type Row =
+  | { kind: "toggle"; id: string; label: string; hint: string | null; on: boolean; available: boolean; unavailableReason: string | null }
+  | ({ kind: "field" } & Field)
+  | ({ kind: "colors" } & ColorPair);
 
 export interface Group {
   id: string;
   title: string;
   note: string | null;
-  toggles: Toggle[];
-  /** 滑块 / 颜色 / 下拉，排在开关之后。 */
-  fields: Field[];
+  rows: Row[];
 }
 
 export interface Section {

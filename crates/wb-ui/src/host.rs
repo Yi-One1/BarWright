@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use crate::field::{Control, Field};
-use crate::model::{ItemId, Model, UiCommand};
+use crate::model::{ItemId, Model, Row, UiCommand};
 
 /// 窗口的尺寸与标题。产品自己决定，本 crate 不猜。
 #[derive(Debug, Clone, PartialEq)]
@@ -140,9 +140,13 @@ fn expect_kind(field: &Field, actual: &Control, wanted: &str) -> String {
 pub fn set_toggle_value(model: &mut Model, id: &ItemId, on: bool) -> bool {
     for section in &mut model.sections {
         for group in &mut section.groups {
-            if let Some(toggle) = group.toggles.iter_mut().find(|t| &t.id == id) {
-                toggle.on = on;
-                return true;
+            for row in &mut group.rows {
+                if let Row::Toggle(toggle) = row {
+                    if &toggle.id == id {
+                        toggle.on = on;
+                        return true;
+                    }
+                }
             }
         }
     }
@@ -175,32 +179,38 @@ mod tests {
                 "behaviour",
                 "行为",
                 vec![
-                    if available {
-                        Toggle::new(fake_id("unmerge"), "不合并任务栏按钮", false)
+                    Row::Toggle(if available {
+                        Toggle::new(fake_id("unmerge"), "合并任务栏图标", false)
                     } else {
                         Toggle::unavailable(
                             fake_id("unmerge"),
-                            "不合并任务栏按钮",
+                            "合并任务栏图标",
                             false,
                             "需要 Windows 11 23H2",
                         )
-                    },
-                    Toggle::new(fake_id("hide-labels"), "隐藏任务栏标签", false),
+                    }),
+                    Row::Toggle(Toggle::new(fake_id("hide-labels"), "隐藏标签", false)),
+                    Row::Field(Field::number(
+                        fake_id("interval"),
+                        "采样间隔",
+                        500,
+                        200,
+                        5000,
+                        100,
+                        "ms",
+                    )),
+                    Row::Field(Field::color(fake_id("clock-color"), "时间颜色", 0xFFF2_F2F2)),
+                    Row::Field(Field::choice(
+                        fake_id("mode"),
+                        "判定粒度",
+                        "per-region",
+                        vec![
+                            ChoiceOption::new("per-region", "分区独立"),
+                            ChoiceOption::new("global", "全任务栏统一"),
+                        ],
+                    )),
                 ],
-            )
-            .with_fields(vec![
-                Field::number(fake_id("interval"), "采样间隔", 500, 200, 5000, 100, "ms"),
-                Field::color(fake_id("clock-color"), "时间颜色", 0xFFF2_F2F2),
-                Field::choice(
-                    fake_id("mode"),
-                    "判定粒度",
-                    "per-region",
-                    vec![
-                        ChoiceOption::new("per-region", "分区独立"),
-                        ChoiceOption::new("global", "全任务栏统一"),
-                    ],
-                ),
-            ])];
+            )];
             let model = assemble(
                 ProductInfo {
                     name: String::from("栏匠 BarWright"),

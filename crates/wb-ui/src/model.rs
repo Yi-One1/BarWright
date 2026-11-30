@@ -175,30 +175,79 @@ pub struct Group {
     pub title: String,
     /// 卡片说明（可选）。
     pub note: Option<String>,
-    /// 组内的开关，按数组顺序显示。
-    pub toggles: Vec<Toggle>,
-    /// 组内的其它控件（滑块 / 颜色 / 下拉），排在开关之后。
-    pub fields: Vec<Field>,
+    /// 卡片里的行，**顺序即显示顺序**。
+    ///
+    /// 早先是 `toggles` + `fields` 两个平行数组，字段永远排在开关之后。
+    /// 那套在"判定区域"这种"先选粒度、再每个区一组、区的参数跟在区后面"的
+    /// 结构里排不出来——只能靠拆成四张卡片凑，而四张卡片各装一个开关更难看。
+    /// 改成有序行之后，排布由装配点自己决定。
+    pub rows: Vec<Row>,
+}
+
+/// 卡片里的一行。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Row {
+    /// 一个开关。
+    Toggle(Toggle),
+    /// 一个非布尔控件（滑块 / 颜色 / 下拉）。
+    Field(Field),
+    /// 一行两个颜色：暗底 / 亮底。
+    ///
+    /// 分两行时用户要来回扫两行才能确认"这是一对"；并排之后标签只剩
+    /// 「暗底」「亮底」，读起来是"这个元素在两个底上的颜色"。
+    Colors(ColorPair),
+}
+
+/// 并排的两个颜色格。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorPair {
+    /// 行的稳定 ID（给前端做 key，不是控件 ID）。
+    pub id: String,
+    /// 行标题，例如「正常态指示条」。
+    pub label: String,
+    /// 暗底那一格。
+    pub dark: Field,
+    /// 亮底那一格。
+    pub light: Field,
+}
+
+impl ColorPair {
+    /// 造一行两格。
+    #[must_use]
+    pub fn new(id: impl Into<String>, label: impl Into<String>, dark: Field, light: Field) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            dark,
+            light,
+        }
+    }
+}
+
+impl Row {
+    /// 这一行用到的控件 ID（去重、测试与"每个控件都能反查"都用它）。
+    #[must_use]
+    pub fn ids(&self) -> Vec<&ItemId> {
+        match self {
+            Self::Toggle(t) => vec![&t.id],
+            Self::Field(f) => vec![&f.id],
+            Self::Colors(p) => vec![&p.dark.id, &p.light.id],
+        }
+    }
 }
 
 impl Group {
     /// 造一个组。`note` 用 [`Group::with_note`] 补。
     #[must_use]
-    pub fn new(id: impl Into<String>, title: impl Into<String>, toggles: Vec<Toggle>) -> Self {
+    pub fn new(id: impl Into<String>, title: impl Into<String>, rows: Vec<Row>) -> Self {
         Self {
             id: id.into(),
             title: title.into(),
             note: None,
-            toggles,
-            fields: Vec::new(),
+            rows,
         }
-    }
-
-    /// 追加非布尔控件。它们排在开关之后，顺序即传入顺序。
-    #[must_use]
-    pub fn with_fields(mut self, fields: Vec<Field>) -> Self {
-        self.fields = fields;
-        self
     }
 
     /// 补一行说明。
@@ -262,8 +311,11 @@ impl Model {
         self.sections
             .iter()
             .flat_map(|s| s.groups.iter())
-            .flat_map(|g| g.toggles.iter())
-            .find(|t| &t.id == id)
+            .flat_map(|g| g.rows.iter())
+            .find_map(|row| match row {
+                Row::Toggle(t) if &t.id == id => Some(t),
+                _ => None,
+            })
     }
 
     /// 按 ID 找字段（跨全部节）。
@@ -272,8 +324,24 @@ impl Model {
         self.sections
             .iter()
             .flat_map(|s| s.groups.iter())
-            .flat_map(|g| g.fields.iter())
-            .find(|f| &f.id == id)
+            .flat_map(|g| g.rows.iter())
+            .find_map(|row| match row {
+                Row::Field(f) if &f.id == id => Some(f),
+                Row::Colors(p) if &p.dark.id == id => Some(&p.dark),
+                Row::Colors(p) if &p.light.id == id => Some(&p.light),
+                _ => None,
+            })
+    }
+
+    /// 全部控件 ID，按界面顺序。测试用它断言"每个控件都能被装配点认出来"。
+    #[must_use]
+    pub fn item_ids(&self) -> Vec<&ItemId> {
+        self.sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .flat_map(|g| g.rows.iter())
+            .flat_map(Row::ids)
+            .collect()
     }
 
     /// 有没有这一节。
@@ -307,27 +375,19 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
             .unwrap_or_default();
 
         for group in &mut groups {
-            group.toggles.retain(|t| {
-                if seen.contains(&t.id) {
-                    false
-                } else {
-                    seen.push(t.id.clone());
-                    true
-                }
-            });
-            // 字段与开关共用一个命名空间：ID 撞了就说明装配点搞错了，
+            // 开关与字段共用一个命名空间：ID 撞了就说明装配点搞错了，
             // 留先出现的那个，另一个悄悄丢掉——界面上不能出现两个同 ID 的控件。
-            group.fields.retain(|f| {
-                if seen.contains(&f.id) {
-                    false
-                } else {
-                    seen.push(f.id.clone());
-                    true
+            group.rows.retain(|row| {
+                let ids = row.ids();
+                if ids.iter().any(|id| seen.contains(id)) {
+                    return false;
                 }
+                seen.extend(ids.into_iter().cloned());
+                true
             });
         }
         // 去重后可能整组空了，空组不显示（用户看到一张没有控件的卡片只会困惑）。
-        groups.retain(|g| !g.toggles.is_empty() || !g.fields.is_empty());
+        groups.retain(|g| !g.rows.is_empty());
 
         sections.push(Section {
             id,
@@ -391,6 +451,18 @@ pub enum UiCommand {
 #[serde(transparent)]
 pub struct ItemId(String);
 
+impl From<&str> for ItemId {
+    fn from(id: &str) -> Self {
+        Self(id.to_string())
+    }
+}
+
+impl From<String> for ItemId {
+    fn from(id: String) -> Self {
+        Self(id)
+    }
+}
+
 impl ItemId {
     /// 由静态字符串造一个 ID。
     #[must_use]
@@ -433,8 +505,8 @@ mod tests {
             "behaviour",
             "行为",
             vec![
-                Toggle::new(id("unmerge"), "不合并任务栏按钮", true),
-                Toggle::new(id("hide-labels"), "隐藏任务栏标签", false),
+                Row::Toggle(Toggle::new(id("unmerge"), "合并任务栏图标", true)),
+                Row::Toggle(Toggle::new(id("hide-labels"), "隐藏标签", false)),
             ],
         )]
     }
@@ -549,7 +621,7 @@ mod tests {
                     vec![Group::new(
                         "dup",
                         "重复",
-                        vec![Toggle::new(id("unmerge"), "不该出现", false)],
+                        vec![Row::Toggle(Toggle::new(id("unmerge"), "不该出现", false))],
                     )],
                 ),
             ],
@@ -558,8 +630,8 @@ mod tests {
             .sections
             .iter()
             .flat_map(|s| s.groups.iter())
-            .flat_map(|g| g.toggles.iter())
-            .filter(|t| t.id == id("unmerge"))
+            .flat_map(|g| g.rows.iter())
+            .filter(|row| matches!(row, Row::Toggle(t) if t.id == id("unmerge")))
             .count();
         assert_eq!(count, 1, "同一个开关只能出现一次");
         // 空掉的组要整组消失，不留一张没有开关的空卡片。
@@ -634,7 +706,7 @@ mod tests {
         assert_eq!(value["product"]["name"], "栏匠 BarWright");
         assert_eq!(value["product"]["version"], "0.4.0");
         assert_eq!(value["sections"][0]["id"], "taskbar");
-        assert_eq!(value["sections"][0]["title"], "任务栏");
+        assert_eq!(value["sections"][0]["title"], "任务栏图标");
         assert!(
             value["sections"][0]["subtitle"]
                 .as_str()
@@ -642,17 +714,19 @@ mod tests {
             "每一节都要有非空副标题，否则页面标题下面会空一行"
         );
         assert_eq!(value["sections"][0]["groups"][0]["id"], "behaviour");
-        let toggle = &value["sections"][0]["groups"][0]["toggles"][0];
-        assert_eq!(toggle["id"], "unmerge");
-        assert_eq!(toggle["on"], true);
-        assert_eq!(toggle["available"], true);
+        // 行是带标签的联合体：前端按 `kind` 分支渲染，所以 kind 必须在最外层。
+        let row = &value["sections"][0]["groups"][0]["rows"][0];
+        assert_eq!(row["kind"], "toggle");
+        assert_eq!(row["id"], "unmerge");
+        assert_eq!(row["on"], true);
+        assert_eq!(row["available"], true);
         // 可选字段也必须出现（值为 null），前端才不用区分"键不存在"和"值为空"。
-        assert!(toggle.get("hint").is_some(), "hint 键必须存在");
+        assert!(row.get("hint").is_some(), "hint 键必须存在");
         assert!(
-            toggle.get("unavailableReason").is_some(),
+            row.get("unavailableReason").is_some(),
             "unavailableReason 键必须存在"
         );
-        assert_eq!(toggle["label"], "不合并任务栏按钮");
+        assert_eq!(row["label"], "合并任务栏图标");
     }
 
     /// 命令的 JSON 形状：`{"kind":"setToggle","id":"unmerge","on":false}`。
