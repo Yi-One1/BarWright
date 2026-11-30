@@ -117,3 +117,94 @@ P2（不阻断，须一并订正）：
 - 全部结论由本次独立执行得出：自跑 `cargo test --release --workspace`（改前用 `git worktree` 检出 `16dc4fb~1` 独立复现基线 235）、自跑两个 `build.ps1`、自跑两个 exe 的 7 个命令行用例、自下载 Release 资产取哈希、自做 PE 逐字节归因。 临时验证文件 `crates/wb-core/tests/tmp_qa_identity_probe.rs`（身份 init 幂等/拒绝切换）**跑完已删除**；临时 worktree `git worktree remove --force` 已清理。
 - 未改业务代码、未改 `Cargo.toml`、未改 `build.ps1`、未提交 git。验收结束时 `git status --porcelain` 仅剩本文件（`?? evidence/stage1-qa.md`），其余为空。
 - 副作用（如实记录）：本人在验收中运行 `build.ps1` 两次，覆盖了 `dist/` 下 `随影ShadeBar_v1.5.5.exe`（MD5 变为 `29367C52…`）与 `栏匠BarWright_v0.1.0.exe`（MD5 `802A6308…`，字节未变），并生成了 `dist/verify/`、`dist/compare/` 对照件；`dist/` 在 `.gitignore` 内，不影响仓库状态。R1 的修复需把已发布件重新放回 `dist/`。
+
+
+---
+
+# 第二轮复验（修复后）
+
+- 复验提交：`31dc0ae`（R1/R2/R3 + P2 文档）、`c483077`（clippy + `settings()` 契约）、`ae4e937`（布局文档）
+- 复验人：mvp-dev-expert-team-qa2；日期：2026-11-30；范围：仅 R1 / R3 / clippy+测试 / √2 等价性四项
+- 第一轮的 No-Go 记录**原样保留**（过程证据），本节为修复后的独立复验结论。
+
+## 11. 复验结论速览
+
+| 项 | 判定 | 关键数字 |
+|---|---|---|
+| R1 dist 覆盖 | **通过** | 重跑打包脚本后 `随影ShadeBar_v1.5.5.exe` 仍为 `6DD6DB2237AD7C711B1141FC4A367FDF` |
+| R3 版本来源 | **通过** | `--version` = `随影 ShadeBar v1.5.6`；把 wb-core 改成 9.9.9 后**仍**是 1.5.6 |
+| clippy + 测试 | **通过** | clippy **0 error**（exit 0）；`cargo test --release` **257 passed / 0 failed / 1 ignored** |
+| √2 替换 | **通过（像素等价成立，且比实现者的论证更强）** | 两条阈值经 f32 舍入后**逐位相同**；变异测试两条新测试均 FAIL |
+
+## 12. R1 dist 覆盖复验（通过）
+
+| 核查项 | 命令 | 实际输出 | 判定 |
+|---|---|---|---|
+| 复验前 md5 | `Get-FileHash dist\随影ShadeBar_v1.5.5.exe -Algorithm MD5` | `6DD6DB2237AD7C711B1141FC4A367FDF`（= GitHub Release v1.5.5 资产） | 通过 |
+| **故意重跑打包** | `powershell -ExecutionPolicy Bypass -File build.ps1` | 退出码 0，`BUILD OK (formal + verify + no-en gates all green)`；`[keep] same-version artifact already exists, keeping the original: ...\随影ShadeBar_v1.5.6.exe`；`[new ] this build was saved as: ...\随影ShadeBar_v1.5.6.new.exe` | 通过 |
+| 跑完 md5（验收点） | 同上 | `v1.5.5` = `6DD6DB22…`（mtime 仍 23:11:47，**未被触碰**）；`v1.5.6` = `07FF9B6EBB585E3DAC38783696C57802`（mtime 仍 23:29:29，**原件保留**）；新增 `v1.5.6.new.exe` = `D3A51E8806006ADFDA807D9DB800850D` | 通过 |
+| 门禁未跳过 | 打包脚本输出 + `build.ps1:396` | Summary 行 `artifact : ...\随影ShadeBar_v1.5.6.new.exe`；formal/verify/no-en 三份各跑满 Gate 1..5，**门禁跑在新构建那份**（`$gatedExe`）上 | 通过 |
+| 对照产物仍覆盖 | `Get-ChildItem dist\verify\*.exe,dist\compare\*.exe` | v1.5.6 两份 mtime 刷新到 23:34（旧 v1.5.5 两份仍 23:01，因本轮版本已是 1.5.6） | 通过 |
+
+机制核对：落盘段改为「目标不存在 -> 直接落；已存在 -> 保留原件 + 新构建另存 `<产物名>.new.exe`」，并把门禁入参从 `$distExe` 换成 `$gatedExe`。脚本行为与设计一致。
+
+## 13. R3 版本来源复验（通过）
+
+| 核查项 | 命令 | 实际输出 | 判定 |
+|---|---|---|---|
+| `--version` | `shadebar-app --version` | `随影 ShadeBar v1.5.6`（exit 0） | 通过 |
+| exe 属性 | `Get-Item dist\随影ShadeBar_v1.5.6.exe .VersionInfo` | `FileVersion=1.5.6.0`、`ProductVersion=1.5.6.0`、`ProductName=随影 ShadeBar` | 通过 |
+| 产物名 | `ls dist` | `随影ShadeBar_v1.5.6.exe` | 通过 |
+| About 页 | `crates/shadebar-app/src/ui/mod.rs:83` | `const VERSION_TEXT: &str = concat!("v", env!("CARGO_PKG_VERSION"));` -> `v1.5.6`，用于 `:2020` 与 `:2211`（代码级证据；未开 GUI 实跑） | 通过 |
+| **反证：断开 core 版本依赖** | 把 `crates/wb-core/Cargo.toml` 的 `version.workspace = true` 改成 `version = "9.9.9"`，`cargo build --release --bin shadebar-app --bin barwright-app` | `shadebar-app --version` = **`随影 ShadeBar v1.5.6`**（未变）；`barwright-app --version` = **`栏匠 BarWright v0.1.0`**（未变） | 通过 |
+| 依赖面复查 | `grep -rn "wb_core::VERSION" crates/` | 仅剩两处**注释**与一条**反向断言**（`barwright-app/src/main.rs:143` `assert_ne!(VERSION, wb_core::VERSION)`）；shadebar-app 已无任何 `wb_core::VERSION` 使用 | 通过 |
+
+六处版本展示点全部改读各自 crate 的 `env!("CARGO_PKG_VERSION")`：`main.rs:203/211`（`--version`/`--help`）、`app.rs:258`（复制版本到剪贴板）、`app.rs:396`（诊断包环境信息）、`tray.rs:210`（托盘版本项）、`ui/mod.rs:83`（About 页）。
+`ProductVersion` 在资源里是 4 段形式 `1.5.6.0`（`build.rs:148` `SB_VERSION_CSV` / `:149` `SB_VERSION_STR` = `version_quad`），这正是本仓 Gate 3 期望的 `$version.0` 口径。
+反证实验后已 `git checkout -- crates/wb-core/Cargo.toml` 与 `-- Cargo.lock` 还原，复测 `--version` 回到 1.5.6 / 0.1.0。
+
+## 14. clippy 与测试复验（通过）
+
+| 核查项 | 命令 | 实际输出 | 判定 |
+|---|---|---|---|
+| clippy | `cargo clippy --workspace --all-targets` | **exit 0**；`grep -cE "^error(\[|:)"` = **0**（无 error）；70 条 warning 全是既有 dead_code 与 12 类风格 lint；`approx_constant` 命中 **0** | 通过 |
+| 测试总数 | `cargo test --release --workspace` | **257 passed / 0 failed / 1 ignored**（barwright-app 5 + shadebar-app 138 + wb-core 106 + wb-glom 5 + doc 3） | 通过 |
+| 既有 235 项未删 | 逐文件 `#[test]` 计数比对（`16dc4fb~1` vs `HEAD`） | **只有 `crates/shadebar-app/src/tray.rs` 从 14 -> 16**（新增 2 条），其余既有文件计数全等 | 通过 |
+| 既有断言未被弱化 | `git diff 16dc4fb HEAD -- crates/` 中 grep `^[+-].*(assert\|expect\|panic\|ignore\|skip)` | **无一条 `-` 开头的 assert/expect/panic/ignore/skip 行**；全部 `+` 行都是新增测试的断言；无新增 `#[ignore]`/skip/only | 通过 |
+
+## 15. √2 替换的像素等价性（独立判断：通过）
+
+| 核查项 | 命令 | 实际输出 | 判定 |
+|---|---|---|---|
+| 使用点穷举 | `grep -n "ICON_SEAM_HALF" crates/shadebar-app/src/tray.rs` | 生产代码仅 `tray.rs:397`（`total <= ICON_SIZE - ICON_SEAM_HALF`）与 `:399`（`total >= ICON_SIZE + ICON_SEAM_HALF`）两处阈值比较；**无别的用途**。`in_rounded_rect` 用的是 `ICON_RADIUS`/`ICON_FRAME`，与本常量无关；输出是 `ICON_DARK`/`ICON_WHITE`/`ICON_GRAY` 三色离散分类，常量不参与任何可被观察的乘法 | 通过 |
+| 位模式独立复算 | Python `struct` 复算 f32 | 字面量 `1.414_213_6` -> 1.4142136573791504，bits **0x3FB504F4**（测试里的 `LEGACY_SEAM_HALF` 正是这个值）；`SQRT_2` -> 1.4142135381698608，bits **0x3FB504F3**；差 1.1920928955078125e-07 = **正好 1 ULP**。实现者的说法成立 | 通过 |
+| **更强的结论** | 同上 | 两条阈值经 f32 舍入后**逐位相同**：`16 - 旧` 与 `16 - 新` 都舍入成 `14.585786819458008`，`16 + 旧` 与 `16 + 新` 都舍入成 `17.414213180541992`（14.58 处 f32 的 ULP ≈ 9.54e-7 > 1.19e-7，两次舍入落到同一 f32）。故**比较的是同一个数**，不需要靠「u+v 恒为整数」兜底 | 通过 |
+| 穷举像素等价 | Python 遍历 16x16，两种 total 口径 | 归属不同的像素 **0 个** | 通过 |
+| 新测试不是恒真（变异 1） | 把 `ICON_SEAM_HALF` 临时改成 `2.0` 后跑 `cargo test -p shadebar-app --release --bin shadebar-app seam` | `seam_thresholds_sit_between_integers` **FAILED**：`下阈值 14 必须落在 (14, 15)` | 通过（测试有牙） |
+| 新测试不是恒真（变异 2） | 改成 `0.5` | `replacing_seam_constant_does_not_change_any_pixel` **FAILED**：`像素 (14,0) 归属变了`；`seam_thresholds_sit_between_integers` FAILED；既有 `icon_pixel_has_dark_gray_frame_and_two_pixel_diagonal_seam` 也 FAILED | 通过（测试有牙） |
+
+第二条新测试用的是 `f32::from_bits(0x3FB5_04F4)`（旧字面量）与当前常量**两个不同位模式**逐像素比对，**不是拿同一个常量比自己**；两次变异后它都能失败，证明它确实在比较两个不同值。
+两次变异均已 `git checkout -- crates/shadebar-app/src/tray.rs` 还原，代码零改动。
+
+**判定：像素等价成立。** 依据两层：(a) 数学层——两条阈值在 f32 下是同一个数，比较结果必然相同；(b) 变异层——两条新测试在常量被破坏时都会失败，不是恒真断言。
+
+## 16. 对第一轮报告的更正（自查，必须记录）
+
+第一轮 §1 R2 与 §6 写的「改造前后差 343,318 / 346,276 字节 = 49%」是**位置口径**的逐字节比对，容易被读成「内容改了一半」，表述不够严谨。
+我独立复算（Python 解 PE 节表）：已发布 v1.5.5 与当前 v1.5.6 构建的**每个节的 rawsize 一字不差**（`.text` 318976/318976、`.rdata` 353792/353792、`.data` 3072/3072、`.pdata` 12288/12288、`.rsrc` 6656/6656、`.reloc` 2560/2560 …），文件总长同为 701952 B；`.rsrc` 只差 5 字节（1.5.5 -> 1.5.6 的 VERSIONINFO）。
+差异来自 `lto="fat"` + `codegen-units=1` 的函数重排与符号名长度变化；按 8 字节块做**顺序无关**比对，`.rdata` 的 Jaccard=0.924、`.data`=0.957。
+**正确表述：体积口径零变化，差异是重排而非内容改写。** 实现者对这一条的反驳在实质上成立。
+R2 的**结论不变**：「两次 hash 必须相同」在当前构建配置下不可执行（PE `TimeDateStamp` 每次构建都变），必须换成可机械执行的判据——`31dc0ae` 已把 §3 改成四条可执行判据，此项**通过**。
+
+## 17. 本轮 P3 观察（不阻断，非本轮引入）
+
+- `crates/shadebar-app/build.rs:139` 的 `SB_ORIGINAL_FILENAME` = `随影_ShadeBar_v1.5.6.exe`，与实际产物名 `随影ShadeBar_v1.5.6.exe` 差一个下划线。**历史遗留**（自 v1.1.0 起未变）。
+- `栏匠BarWright_v0.1.0.exe` 无 VERSIONINFO（FileVersion/ProductVersion 为空）——阶段一 barwright 无 build.rs 资源，脚本 Gate 3/4/5 显式 `[skip]`，属设计内。
+- 复验期间 `docs/00-repo-layout.md` 被**另一位成员**并发修改（工作区未提交，36+/26-），非我改动；我全程未触碰该文件。
+
+## 18. 本轮副作用与清理声明
+
+- 临时改动并已全部 `git checkout` 还原：`crates/wb-core/Cargo.toml`（9.9.9 反证）、`Cargo.lock`（cargo 自动改）、`crates/shadebar-app/src/tray.rs`（两次变异）。
+- 临时脚本（系统临时目录，未落仓库）：`sqrt2.py` / `pesec.py` / `vers.py` / `clippy.txt` / `test_r2.txt`，已删除。
+- 副作用：打包脚本复跑在 `dist/` 生成了 `随影ShadeBar_v1.5.6.new.exe`（脚本设计行为），并刷新了 `dist/verify/`、`dist/compare/` 的 v1.5.6 对照件；`dist/` 在 `.gitignore` 内。
+- 未改业务代码、未改 `Cargo.toml`、未改打包脚本、未提交 git。复验结束时 `git status --porcelain` 只有 `M docs/00-repo-layout.md`（他人并发改动）与本文件 `M evidence/stage1-qa.md`。
