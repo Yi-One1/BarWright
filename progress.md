@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段二开工：G1 配置 schema 版本字段已落地 `9da6ab4`；按组推进）
+> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684` 已落地；按组推进）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
@@ -16,11 +16,12 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为阶段二 G1 提交 `9da6ab4`（`config.json` 增加显式
-   `schema` 字段）；其下依次是调研结案、实验开关、调研文档、文档订正、阶段一交付。
+1. `git log -12 --oneline` —— HEAD 为阶段二 G3 提交 `a653684`（托盘与单实例机制迁入
+   `wb-shell`）；其下依次是 G2 `025062a`（新建共享壳）、G1 `9da6ab4`（config.json 增加
+   显式 `schema` 字段）、调研结案、实验开关、调研文档、文档订正、阶段一交付。
 2. `git status` 应干净；本地领先 `origin/main` 若干提交（按用户规则，全部任务完成后再统一推送）。
    `cargo test --release --workspace` 应全绿
-   （**262 项**：shadebar-app 143 + wb-core 106 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
+   （**275 项**：shadebar-app 135 + wb-core 106 + wb-shell 21 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
@@ -143,6 +144,21 @@
 - 验证：262 passed / 0 failed / 1 ignored；clippy 0 error。
 - 版本判定：不升版本（内部格式演进、未发版、无用户可见行为变化；下次发版按 PATCH 处理）。
 
+### 2.7 阶段二 G3：托盘与单实例机制迁入壳（2026-12-01，本地提交 `a653684`）
+
+- 新增 `wb_shell::tray`：托盘挂载/更新、16×16 BGRA 像素生成 HICON、右键菜单弹出、
+  `Shell_NotifyIcon` 短路策略、单击/双击判别。**提示文案、图标像素、菜单项全部由调用方
+  传入**，壳里没有产品名与功能名。
+- 新增 `wb_shell::single_instance`：互斥体守卫、`FindWindowW + PostMessageW` 激活、
+  `post_to_main`。互斥体名与窗口类名由调用方传入，两产品共用实现而互不串扰。
+- `shadebar-app` 改为薄委托：`ipc_server.rs` 只留窗口类名与 3 个 WM_APP 消息号；
+  `tray.rs` 只留 A·对分像素几何、菜单 ID/双语/版本后缀与左键动作；
+  `window.rs` / `app.rs` / `main.rs` 的调用点**一行未改**。
+- 可见行为不变。唯一非逐次等价：外观缓存键由 `(show_dot, degraded, lang)` 收敛为
+  **tip 文案**，语言变化但文案不变（非降级态）时少发一次 `NIM_MODIFY`——图标像素本就恒定。
+- 验证：275 passed / 0 failed / 1 ignored；clippy 0 error；标识符外溢产品名 0 行、功能名 0 行。
+- 版本判定：不升版本（内部重构、无用户可见行为变化；下次发版按 PATCH 处理）。
+
 ---
 
 ## 3. 关键决策（含理由，勿重新发明）
@@ -205,8 +221,8 @@
 | 组 | 内容 | 状态 |
 |---|---|---|
 | G1 | `config.json` 补显式 `schema` 版本字段 | 完成 `9da6ab4`（见 §2.6） |
-| G2 | 新建 `crates/wb-shell`，只搬配置存储层（原子写 / 损坏备份 / 数据目录） | 进行中 |
-| G3 | 托盘 + 单实例互斥体 + 激活管道搬入壳 | 待做 |
+| G2 | 新建 `crates/wb-shell`，只搬配置存储层（原子写 / 损坏备份 / 数据目录） | 完成 `025062a` |
+| G3 | 托盘 + 单实例互斥体 + 激活管道搬入壳 | 完成 `a653684`（见 §2.7） |
 | G4 | 日志 + 注入宿主搬入壳；着色抽成 `wb-recolor` | 待做 |
 | G5 | `barwright-app` 接壳 + `wb-glom` 实功能（托盘菜单开关） | 待做 |
 | — | **设置页面暂不做**：旧设置窗口不搬进壳，等栏匠与随影统一重做 | 用户 2026-12-01 决定 |
@@ -274,7 +290,7 @@ cd "E:\Projects\BarWright"
 
 # 宿主 / 测试 / 打包
 cargo build --release --bin shadebar-app --bin barwright-app
-cargo test --release --workspace       # 258 passed, 1 ignored
+cargo test --release --workspace       # 275 passed, 1 ignored
 cargo clippy --workspace --all-targets # 0 error
 powershell -ExecutionPolicy Bypass -File build.ps1                  # 随影
 powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright
