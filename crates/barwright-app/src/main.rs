@@ -172,11 +172,12 @@ impl App {
     /// 加载配置、写启动日志。此时还没有窗口。
     fn start(id: &'static ProductIdentity) -> Self {
         let (settings, outcome) = settings::load(&config_store::config_path());
+        let (pixels, icon_source) = icon::tray_pixels();
         let app = Self {
             id,
             hwnd: None,
             tray: TrayIcon::new(),
-            pixels: icon::pixels(),
+            pixels,
             tip: format!("{} v{}", id.full_name(), VERSION),
             settings,
             config_version: 1,
@@ -186,6 +187,7 @@ impl App {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
             app.note("配置", &format!("配置文件损坏，已回退默认值（备份：{kept}）"));
         }
+        app.note("图标", &format!("托盘图标来源：{}", icon_source.describe()));
         let line = format!("{}，常驻托盘", app.tip);
         app.note("启动", &line);
         app
@@ -465,7 +467,7 @@ fn should_restore_unmerge(cfg: &settings::Settings) -> bool {
     cfg.unmerge
 }
 
-/// `--version` 的一行输出：`<全名> v<版本>`，例如 `栏匠 BarWright v0.2.0`。
+/// `--version` 的一行输出：`<全名> v<版本>`，例如 `栏匠 BarWright v0.3.0`。
 ///
 /// 纯函数：不碰 stdout，便于单测锁死格式（版本号变了、名字拼错了都要能被测出来）。
 fn version_line(id: &ProductIdentity) -> String {
@@ -556,7 +558,7 @@ mod tests {
             format!("栏匠 BarWright v{VERSION}")
         );
         // 版本必须来自本 crate，不能被随影的版本带动。
-        assert_eq!(VERSION, "0.2.0");
+        assert_eq!(VERSION, "0.3.0");
         assert_ne!(VERSION, wb_core::VERSION, "产品版本不得等于家族库版本");
     }
 

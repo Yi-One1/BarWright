@@ -13,8 +13,13 @@
     resources/barwright-icon.png     1024×1024 主图
     scratch/icon-design/final-preview.png  各尺寸在浅底/深底上的实拍预览
 
-小尺寸单独处理：卡片间距加大、去掉描边与阴影、卡内改纯色，
+小尺寸单独处理：卡片间距加大、去掉描边与阴影、**卡内改纯色**，
 保证 16/24px 仍能看出"三张不同颜色的卡斜向叠放"。
+
+为什么 ≤32px 不画渐变（用户问过，记下来免得再猜）：16px 时一张卡只有 ~7px 见方，
+渐变在里面只会变成噪点；更要命的是三张卡在渐变里是**相邻的两段颜色**，
+铺满后彼此几乎同色，卡与卡的边界就消失了。纯色是"各取渐变里最中间那一色"，
+既保住同一套配色，又把卡与卡的色差拉到最大。48px 起才画渐变。
 换配色只需改 CARD_STOPS，三组颜色分别对应左、中、右三张卡。
 
 用法：python resources/gen_barwright_ico.py
@@ -42,23 +47,34 @@ RAINBOW_STOPS = (
 
 PLATE_INSET = 0.055      # 白底板四周留白（占边长）
 PLATE_RADIUS = 0.22      # 底板圆角
-CARD_SIDE = 0.44         # 单张卡边长
-CARD_STEP = 0.125        # 相邻卡的位移
+CARD_SIDE = 0.50         # 单张卡边长（用户 2026-12-01 定稿：0.44 → 0.50）
+CARD_STEP = 0.142        # 相邻卡的位移（与卡边长同比例：0.50 × 0.284）
 CARD_RADIUS = 0.225      # 卡片圆角
 BORDER_RATIO = 50 / 1024  # 描边宽度：用户选定 1024 尺度下 50px
 BORDER_COLOR = (255, 255, 255, 235)
 
 
-def geometry(size: int) -> tuple[float, float, float, float]:
+def geometry(
+    size: int,
+    card_side: float | None = None,
+    card_step: float | None = None,
+) -> tuple[float, float, float, float]:
     """按目标尺寸返回 (底板留白, 卡边长, 卡位移, 卡圆角) 比例。
 
     小尺寸减少留白、加大卡片与间距，抵消像素不够带来的糊。
+    `card_side` / `card_step` 只覆盖大尺寸（≥128）那一档：16–64px 的比例是
+    按"一眼能看出三张卡"单独调过的，跟着放大反而会糊成一块。
     """
     if size <= 32:
         return 0.02, 0.46, 0.23, 0.20
     if size <= 64:
         return 0.045, 0.48, 0.16, 0.215
-    return PLATE_INSET, CARD_SIDE, CARD_STEP, CARD_RADIUS
+    return (
+        PLATE_INSET,
+        CARD_SIDE if card_side is None else card_side,
+        CARD_STEP if card_step is None else card_step,
+        CARD_RADIUS,
+    )
 
 
 def hex_rgb(s: str) -> tuple[int, int, int]:
@@ -66,24 +82,38 @@ def hex_rgb(s: str) -> tuple[int, int, int]:
     return tuple(int(s[i : i + 2], 16) for i in (0, 2, 4))
 
 
-def diagonal_gradient(side: int, stops) -> Image.Image:
+def diagonal_gradient(side: int, stops, inset: int = 0) -> Image.Image:
     """沿左上→右下方向铺满整块区域的多段渐变。
 
-    做法：竖向渐变带旋转 45°，色带长度取区域对角线长，
-    保证 stops 的首尾正好落在区域的左上角与右下角。
+    颜色只取决于 `x + y`（对角投影），所以先造一条颜色查找带，再逐行平移贴上去。
+
+    `inset` 是**可见区起点**：卡片有圆角与白边，最外那个尖角是画不出来的。
+    把 stops 的首尾压在 `(inset, inset)` 与 `(side-inset, side-inset)` 上，
+    紫与红才真的看得见；`inset` 之外的区域按端点色平涂。
+
+    （早先的实现是"竖向渐变带旋转 45° 再裁中心"，旋转会把两头裁到画布外，
+    画面上只剩中间的蓝→橙——看着像没铺满，其实是渐变被裁掉了。）
     """
-    length = max(2, round(side * 2**0.5 * 1.02))
-    strip = Image.new("RGBA", (1, length))
+    lut_len = max(2, side * 2 - 1)
+    span = max(1, side - inset * 2)
+    strip = Image.new("RGBA", (lut_len, 1))
     px = strip.load()
-    segs = len(stops) - 1
-    for y in range(length):
-        t = (y / max(1, length - 1)) * segs
-        i = min(int(t), segs - 1)
-        f = t - i
-        px[0, y] = tuple(round(stops[i][k] + (stops[i + 1][k] - stops[i][k]) * f) for k in range(4))
-    band = strip.resize((length, length), Image.NEAREST).rotate(45, resample=Image.BICUBIC, expand=False)
-    off = (length - side) // 2
-    return band.crop((off, off, off + side, off + side))
+    segs = max(1, len(stops) - 1)
+    for i in range(lut_len):
+        half = i / 2  # 该像素对应的 x（y=0 时 x=half）
+        t = (half - inset) / span
+        t = 0.0 if t < 0 else (1.0 if t > 1 else t)
+        s = t * segs
+        k = min(int(s), segs - 1)
+        f = s - k
+        px[i, 0] = tuple(
+            round(stops[k][c] + (stops[k + 1][c] - stops[k][c]) * f) for c in range(4)
+        )
+
+    out = Image.new("RGBA", (side, side))
+    for y in range(side):
+        out.paste(strip.crop((y, 0, y + side, 1)), (0, y))
+    return out
 
 
 def render(
@@ -91,6 +121,8 @@ def render(
     stops=RAINBOW_STOPS,
     border_ratio: float | None = None,
     border_color=BORDER_COLOR,
+    card_side: float | None = None,
+    card_step: float | None = None,
 ) -> Image.Image:
     """按目标尺寸渲染一张完整图标（含白底板），返回 RGBA 图。"""
     ss = 4 if size <= 256 else 2
@@ -100,7 +132,7 @@ def render(
 
     canvas = Image.new("RGBA", (s, s), (0, 0, 0, 0))
 
-    inset_ratio, side_ratio, step_ratio, radius_ratio = geometry(size)
+    inset_ratio, side_ratio, step_ratio, radius_ratio = geometry(size, card_side, card_step)
     inset = round(s * inset_ratio)
     plate_side = s - inset * 2
     plate_radius = round(plate_side * PLATE_RADIUS)
@@ -147,8 +179,11 @@ def render(
         border_ratio = BORDER_RATIO
     border_w = max(2, round(s * border_ratio))
 
-    # 一条覆盖整个卡片组的彩虹，三张卡只是从里面裁出各自区域
-    rainbow = diagonal_gradient(span, [hex_rgb(c) + (255,) for c in stops])
+    # 一条覆盖整个卡片组的彩虹，三张卡只是从里面裁出各自区域。
+    # inset：圆角 + 白边吃掉的那部分，紫与红要压在**看得见**的角上，
+    # 否则两端颜色永远藏在圆角外面（缩小看就像只有蓝→橙）。
+    gradient_inset = border_w + round(radius * (1 - 0.5**0.5))
+    rainbow = diagonal_gradient(span, [hex_rgb(c) + (255,) for c in stops], inset=gradient_inset)
     for i, (x, y) in enumerate(positions):
         if not detailed:
             color = rainbow.getpixel((i * step + side // 2, i * step + side // 2))
@@ -284,6 +319,50 @@ def build_border_compare(path: Path) -> None:
     board.convert("RGB").save(path)
 
 
+def build_card_scale_compare(path: Path, variants) -> None:
+    """卡片放大比例对比：每列一种 (边长, 位移)，上排浅底、下排深底。
+
+    每列都给出 240px 大图（看构图）+ 48/32/24/16 的 1:1（看小尺寸还能不能分辨）。
+    标题里写清"卡片与底板之间的剩余边距"，边距太小说明再放大就会顶出白底板。
+    """
+    cell_w, cell_h = 330, 420
+    board = Image.new("RGBA", (cell_w * len(variants), cell_h * 2), (0xF2, 0xF4, 0xF7, 255))
+    board.paste(
+        Image.new("RGBA", (cell_w * len(variants), cell_h), (0x18, 0x1C, 0x22, 255)),
+        (0, cell_h),
+    )
+    title_font = ImageFont.truetype(r"C:\Windows\Fonts\msyhbd.ttc", 15)
+    tag_font = ImageFont.truetype(r"C:\Windows\Fonts\msyh.ttc", 12)
+
+    for row in range(2):
+        for col, (label, side, step) in enumerate(variants):
+            fg = (0x1E, 0x23, 0x2A, 255) if row == 0 else (0xE8, 0xEC, 0xF2, 255)
+            sub = (0x55, 0x5D, 0x68, 255) if row == 0 else (0xB4, 0xBC, 0xC6, 255)
+            x0 = col * cell_w
+            y0 = row * cell_h
+            d = ImageDraw.Draw(board)
+
+            d.text((x0 + 14, y0 + 12), label, font=title_font, fill=fg)
+            margin = (1 - (side + step * 2)) / 2 - PLATE_INSET
+            d.text(
+                (x0 + 14, y0 + 34),
+                f"卡 {side:.2f} / 位移 {step:.3f} / 边距 {margin:.1%}",
+                font=tag_font,
+                fill=sub,
+            )
+
+            big = render(512, card_side=side, card_step=step).resize((240, 240), Image.LANCZOS)
+            board.alpha_composite(big, (x0 + 45, y0 + 60))
+
+            sx = x0 + 18
+            for n in (48, 32, 24, 16):
+                board.alpha_composite(render(n, card_side=side, card_step=step), (sx, y0 + 322))
+                d.text((sx, y0 + 322 + n + 4), f"{n}", font=tag_font, fill=sub)
+                sx += n + 20
+
+    board.convert("RGB").save(path)
+
+
 def main() -> None:
     root = Path(__file__).resolve().parent.parent
     ico = root / "resources" / "barwright.ico"
@@ -291,13 +370,26 @@ def main() -> None:
     preview = root / "scratch" / "icon-design" / "final-preview.png"
     compare = root / "scratch" / "icon-design" / "compare-directions.png"
     border_cmp = root / "scratch" / "icon-design" / "border-widths.png"
+    scale_cmp = root / "scratch" / "icon-design" / "card-scales.png"
+
+    # 预览图目录可能还不存在（scratch/ 被 gitignore，新克隆是空的）。
+    scale_cmp.parent.mkdir(parents=True, exist_ok=True)
 
     write_ico(ico)
     render(1024).save(big)
     write_preview(preview)
     build_compare(compare)
     build_border_compare(border_cmp)
-    for p in (ico, big, preview, compare, border_cmp):
+    build_card_scale_compare(
+        scale_cmp,
+        [
+            ("当前", CARD_SIDE, CARD_STEP),
+            ("再小一点", 0.46, 0.131),
+            ("再大一点", 0.54, 0.152),
+            ("放到极限", 0.56, 0.159),
+        ],
+    )
+    for p in (ico, big, preview, compare, border_cmp, scale_cmp):
         print(f"wrote {p} ({p.stat().st_size} bytes)")
 
 

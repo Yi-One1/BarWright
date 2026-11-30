@@ -1,0 +1,58 @@
+// 栏匠 BarWright — Win32 资源脚本
+//
+// 由 crates/barwright-app/build.rs 调用 SDK 的 rc.exe 编译为 .res，
+// 再通过 cargo:rustc-link-arg 交给链接器。
+//
+// 版本号不写死在这里：build.rs 从 CARGO_PKG_VERSION（= crates/barwright-app/Cargo.toml
+// 的 [package] version，不读 workspace）生成 OUT_DIR/bw_version.h，本文件通过 /I 包含它。
+// 运行时 --version / exe 属性读同一个来源，故三处不可能漂移。
+//
+// 故意不 #include <winver.h>：VERSIONINFO / ICON / RT_MANIFEST 都是资源语句关键字，
+// 不依赖系统头文件，因此 rc.exe 无需 INCLUDE 环境变量即可编译。
+//
+// 与随影的 app.rc 的关系：结构相同，但**各自一份**。理由：两个产品的
+// OriginalFilename / FileDescription / 图标都不同，共用一份就得在里面写 #ifdef 分支，
+// 而资源脚本的分支比两份文件更难读。
+
+#pragma code_page(65001)
+
+#include "bw_version.h"
+
+// ---- 图标：资源 ID 1（最低 ID 即 Explorer / 任务管理器 / 属性页显示的应用程序图标） ----
+// 九个尺寸（16/20/24/32/40/48/64/128/256），PNG 压缩；生成脚本 resources/gen_barwright_ico.py
+1 ICON "barwright.ico"
+
+// ---- 应用程序清单：RT_MANIFEST = 24，ID 1 表示进程级清单 ----
+1 24 "barwright.manifest"
+
+// ---- 版本信息 ----
+1 VERSIONINFO
+ FILEVERSION     BW_VERSION_CSV
+ PRODUCTVERSION  BW_VERSION_CSV
+ FILEFLAGSMASK   0x3fL
+ FILEFLAGS       0x0L
+ FILEOS          0x40004L   // VOS_NT_WINDOWS32
+ FILETYPE        0x1L       // VFT_APP
+ FILESUBTYPE     0x0L       // VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        // 0804 = zh-CN，04B0 = 1200 (Unicode)。中文优先，英文系统回退到 0409 表不存在时
+        // 仍读本表，故 ProductName 用中英并列以保证任何语言的资源管理器里都可辨认。
+        BLOCK "080404B0"
+        BEGIN
+            VALUE "CompanyName",      BW_COMPANY_NAME
+            VALUE "FileDescription",  BW_FILE_DESCRIPTION
+            VALUE "FileVersion",      BW_VERSION_STR
+            VALUE "InternalName",     BW_INTERNAL_NAME
+            VALUE "LegalCopyright",   BW_LEGAL_COPYRIGHT
+            VALUE "OriginalFilename", BW_ORIGINAL_FILENAME
+            VALUE "ProductName",      BW_PRODUCT_NAME
+            VALUE "ProductVersion",   BW_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END

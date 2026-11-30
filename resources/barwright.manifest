@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- 栏匠 BarWright — 应用程序清单
+     与随影的 app.manifest 同构，只有 assemblyIdentity 的名字换成栏匠自己的。
+
+     要点：
+       1. PerMonitorV2：DPI 变化必须收到 WM_DPICHANGED（NFR-08 / FR-42）。
+       2. asInvoker：全生命周期不提权。栏匠只写 HKCU 与 %LOCALAPPDATA%，不碰系统目录；
+          注入 explorer 走 medium IL，不需要管理员。
+       3. supportedOS 只声明 Win10/11 与 8.1：声明更老的 OS 会让部分 shell 行为回退到兼容层。
+       4. activeCodePage=UTF-8：日志与 JSON 配置全 UTF-8，避免代码页转换丢字。
+       5. 依赖 comctl32 v6：托盘气泡（Shell_NotifyIcon 的 NIIF_INFO）走它的实现。
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <!-- assemblyIdentity 的 version 与应用版本**无关**（应用清单不参与程序集解析），
+       故意固定 1.0.0.0，避免每次改版本还要同步这里。真正的版本号只有 Cargo.toml 一处。 -->
+  <assemblyIdentity
+      type="win32"
+      name="Yi-One1.BarWright"
+      version="1.0.0.0"
+      processorArchitecture="amd64"/>
+
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 / Windows 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <!-- Windows 8.1 -->
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+    </application>
+  </compatibility>
+
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+          type="win32"
+          name="Microsoft.Windows.Common-Controls"
+          version="6.0.0.0"
+          processorArchitecture="amd64"
+          publicKeyToken="6595b64144ccf1df"
+          language="*"/>
+    </dependentAssembly>
+  </dependency>
+</assembly>

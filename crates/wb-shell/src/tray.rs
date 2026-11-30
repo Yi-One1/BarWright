@@ -10,19 +10,20 @@
 
 use wb_core::win::to_wide;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{BOOL, GetLastError, HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{BOOL, GetLastError, HINSTANCE, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteObject, GetDC, HDC, HBITMAP, ReleaseDC, RGBQUAD,
+    DeleteObject, GetDC, GetDIBits, HDC, HBITMAP, ReleaseDC, RGBQUAD,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
-    HICON, ICONINFO, MF_CHECKED, MF_GRAYED, MF_STRING, PostMessageW, SetForegroundWindow,
-    TrackPopupMenu, TPM_RIGHTBUTTON, WM_NULL,
+    GetIconInfo, HICON, ICONINFO, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_GRAYED,
+    MF_STRING, PostMessageW, SetForegroundWindow, TrackPopupMenu, TPM_RIGHTBUTTON, WM_NULL,
 };
 
 /// 图标边长（像素）。
@@ -422,6 +423,83 @@ fn make_icon(pixels: &IconPixels) -> Option<HICON> {
         let _ = ReleaseDC(HWND::default(), screen_dc);
     }
     icon
+}
+
+/// 从本进程的图标资源里取出 16×16 像素（BGRA，DIB 口径）。
+///
+/// 参数是本 exe 资源脚本里 `1 ICON "…"` 的那个 ID。返回 `None` 表示取不到
+/// （没有该资源、加载失败、或取到的整幅透明）——**调用方应当回退**到自己
+/// 的程序化图标，而不是把空白图标挂上托盘。
+///
+/// 让系统负责从多尺寸 ICO 里挑 16×16（PNG 压缩帧同样支持），再 `GetDIBits`
+/// 取出 BGRA，与 [`IconPixels`] 的口径一致，因此不需要任何图像库。
+#[must_use]
+pub fn icon_pixels_from_resource(resource_id: u16) -> Option<IconPixels> {
+    // SAFETY: 每个句柄都在本函数内成对取得与释放；写入缓冲区的大小与 bmi 声明一致。
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        let instance = HINSTANCE(module.0);
+        let handle = LoadImageW(
+            instance,
+            // MAKEINTRESOURCEW：把整数 ID 直接当字符串指针传，系统按低位判断是 ID。
+            PCWSTR(resource_id as usize as *const u16),
+            IMAGE_ICON,
+            ICON_EDGE,
+            ICON_EDGE,
+            LR_DEFAULTCOLOR,
+        )
+        .ok()?;
+        let icon = HICON(handle.0);
+
+        let mut info = ICONINFO::default();
+        if GetIconInfo(icon, &mut info).is_err() {
+            let _ = DestroyIcon(icon);
+            return None;
+        }
+
+        let screen_dc: HDC = GetDC(HWND::default());
+        let mut pixels = [0u8; ICON_BYTES];
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or(40),
+                biWidth: ICON_EDGE,
+                biHeight: -ICON_EDGE, // top-down，与 IconPixels 的行序一致
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [RGBQUAD::default(); 1],
+        };
+        let lines = GetDIBits(
+            screen_dc,
+            info.hbmColor,
+            0,
+            u32::try_from(ICON_EDGE).unwrap_or(16),
+            Some(pixels.as_mut_ptr().cast()),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
+
+        // 先释放，再判结果：无论成功失败都不能漏 GDI 句柄。
+        let _ = ReleaseDC(HWND::default(), screen_dc);
+        let _ = DeleteObject(info.hbmColor);
+        let _ = DeleteObject(info.hbmMask);
+        let _ = DestroyIcon(icon);
+
+        if lines == 0 {
+            return None;
+        }
+        // 整幅透明说明没拿到有效像素，交回调用方回退。
+        if pixels.iter().skip(3).step_by(4).all(|a| *a == 0) {
+            return None;
+        }
+        Some(pixels)
+    }
 }
 
 #[cfg(test)]

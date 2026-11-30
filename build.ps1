@@ -4,8 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright  # build BarWright
 #
 # This repo hosts two products sharing one workspace (see docs/00-repo-layout.md):
-#   shadebar   -> crates/shadebar-app   (Shipped, has resources + inject payload)
-#   barwright  -> crates/barwright-app  (tray app; embeds GlomTap.dll via build.rs, no .rc resources yet)
+#   shadebar   -> crates/shadebar-app   (Shipped: resources + inject payload + verify/no-en profiles)
+#   barwright  -> crates/barwright-app  (tray app: resources + GlomTap.dll embedded by build.rs)
 #
 # Steps (fixed order):
 #   0. verify no .ps1 in this repo is "non-ASCII without BOM"
@@ -26,19 +26,18 @@
 #      release-no-en) into dist\compare\ and assert the bilingual delta
 #      (formal - no-en) is <= 40 KB (NFR-19 / A-26)
 #
-# Steps 3 and 6/7 and gates 3/4/5 only apply to shadebar:
-#   they need the inject DLL, app.rc resources (icon / manifest / VERSIONINFO)
-#   and the -features of shadebar-app. barwright has none of that in phase one,
-#   so those steps print a "[skip]" line instead of failing.
+# Steps 3 (inject DLL) and 6/7 (verify / no-en profiles) only apply to shadebar:
+#   only it has an inject crate and the -features of shadebar-app. barwright
+#   prints a "[skip]" line for those instead of failing.
 #
-# Gates (shadebar: unchanged, five of them, all hard failures):
+# Gates (both products, five of them, all hard failures):
 #        1/5 size <= 4096 KB                (NFR-01, hard fail)
 #        2/5 no VCRUNTIME140 / MSVCP140    (FR-15 / A-15)
 #        3/5 FileVersion == <ver>.0        (FR-16 / A-16)
 #        4/5 manifest has PerMonitorV2 + requestedExecutionLevel (NFR-08)
 #        5/5 icon resource extractable     (FR-06)
-#   Gates 1/2 apply to both products (they need no resources). barwright runs
-#   them too; 3/4/5 are skipped with a note until it gets a build.rs.
+#   Both products compile a .rc (barwright: resources/barwright.rc), so all five
+#   gates run for both. The 400 KB soft goal is checked for shadebar only.
 #   The 400 KB figure is an ENGINEERING SOFT GOAL only (v1.4 K-07); it is
 #   printed as a note and never blocks the build.
 #
@@ -231,14 +230,14 @@ $dumpbin = Join-Path $msvcBin 'dumpbin.exe'
 $rcExe = Join-Path $sdkBin 'x64\rc.exe'
 if (Test-Path $rcExe) {
     $env:SB_RC_EXE = $rcExe
-} elseif ($isShadebar) {
-    Fail "rc.exe not found: $rcExe (needed to compile resources/app.rc)"
 } else {
-    Write-Host '    [skip] rc.exe not found; barwright has no .rc resources in phase one'
+    # Both products now compile a .rc (icon / manifest / VERSIONINFO), so a
+    # missing rc.exe is a hard failure for either of them.
+    Fail "rc.exe not found: $rcExe (needed to compile resources\<product>.rc)"
 }
 
 # ---------------------------------------------------------------------------
-# 3. inject DLL (shadebar only: only it has a payload)
+# 3. inject DLL (shadebar only: barwright's payload is embedded by its build.rs)
 # ---------------------------------------------------------------------------
 if ($isShadebar) {
     $injectCrate = Join-Path $Root 'crates\shadebar-inject\Cargo.toml'
@@ -312,7 +311,7 @@ $formalSize = (Get-Item $gatedExe).Length
 # ---------------------------------------------------------------------------
 # 6. gates (shared by all three artifacts)
 # ---------------------------------------------------------------------------
-function Invoke-Gates([string]$Exe, [string]$Label, [bool]$CheckSoft, [bool]$ResourceGates = $true) {
+function Invoke-Gates([string]$Exe, [string]$Label, [bool]$CheckSoft) {
     $failures = New-Object System.Collections.Generic.List[string]
     Write-Host ''
     Write-Host "---- Gates for [$Label] : $Exe ----" -ForegroundColor Cyan
@@ -339,17 +338,6 @@ function Invoke-Gates([string]$Exe, [string]$Label, [bool]$CheckSoft, [bool]$Res
         $failures.Add("[$Label] dynamic CRT dependency: $($hit -join ', ') (expected static CRT)")
     } else {
         Write-Host '    OK: no VCRUNTIME140 / MSVCP140'
-    }
-
-    # 6.3 - 6.5 need app.rc output (VERSIONINFO / manifest / icon). Products
-    # without a build.rs cannot satisfy them, so they are skipped with a note
-    # instead of failing: the gate stays meaningful, it just has nothing to
-    # assert yet. Gates 1/2 above run for every product.
-    if (-not $ResourceGates) {
-        Write-Host ''
-        Write-Step "Gates 3/5 - 5/5 [$Label]: skipped"
-        Write-Host '    [skip] no build.rs resources yet (VERSIONINFO / manifest / icon)'
-        return $failures.ToArray()
     }
 
     # 6.3 version resource
@@ -397,7 +385,9 @@ if ($SkipChecks) {
     Write-Host 'WARNING: -SkipChecks used, all gates skipped. Do not ship this artifact.' -ForegroundColor Yellow
     exit 0
 }
-foreach ($f in (Invoke-Gates $gatedExe 'formal' $true $isShadebar)) { $allFailures.Add($f) }
+# CheckSoft only for shadebar: the 400 KB soft goal (v1.4 K-07) is a shadebar
+# engineering target; barwright has no size NFR yet, so the note would be noise.
+foreach ($f in (Invoke-Gates $gatedExe 'formal' $isShadebar)) { $allFailures.Add($f) }
 
 # ---------------------------------------------------------------------------
 # 7. VERIFY artifact (task #9: second profile, same gates) - shadebar only

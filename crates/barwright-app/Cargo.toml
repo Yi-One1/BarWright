@@ -3,7 +3,9 @@ name = "barwright-app"
 description = "栏匠 BarWright 主程序（Windows 11 任务栏综合工具）"
 # 显式版本，**不继承 workspace**：栏匠是新产品，
 # 不能被随影的版本（或家族库版本）带动。
-version = "0.2.0"
+# 0.3.0（MINOR）：新增应用图标资源与 VERSIONINFO / manifest，属向下兼容的新能力；
+# 同批的「退出即还原」是缺陷修正（PATCH 级），被这一档覆盖。
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
