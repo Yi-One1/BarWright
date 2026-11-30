@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684` 已落地；按组推进）
+> **最后更新**：2026-12-01（阶段二：G1 配置 schema `9da6ab4`、G2 配置存储层 `025062a`、G3 托盘与单实例 `a653684`、G4 着色抽成 `wb-recolor` `dbfa488` 已落地；按组推进）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
@@ -16,12 +16,13 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为阶段二 G3 提交 `a653684`（托盘与单实例机制迁入
-   `wb-shell`）；其下依次是 G2 `025062a`（新建共享壳）、G1 `9da6ab4`（config.json 增加
+1. `git log -12 --oneline` —— HEAD 为阶段二 G4 提交 `dbfa488`（着色抽成 `wb-recolor`，
+   日志与载荷释放搬入 `wb-shell`）；其下依次是 G3 `a653684`（托盘与单实例迁入
+   `wb-shell`）、G2 `025062a`（新建共享壳）、G1 `9da6ab4`（config.json 增加
    显式 `schema` 字段）、调研结案、实验开关、调研文档、文档订正、阶段一交付。
 2. `git status` 应干净；本地领先 `origin/main` 若干提交（按用户规则，全部任务完成后再统一推送）。
    `cargo test --release --workspace` 应全绿
-   （**275 项**：shadebar-app 135 + wb-core 106 + wb-shell 21 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
+   （**275 项**：shadebar-app 124 + wb-core 106 + wb-shell 22 + wb-recolor 10 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
@@ -159,6 +160,29 @@
 - 验证：275 passed / 0 failed / 1 ignored；clippy 0 error；标识符外溢产品名 0 行、功能名 0 行。
 - 版本判定：不升版本（内部重构、无用户可见行为变化；下次发版按 PATCH 处理）。
 
+### 2.8 阶段二 G4：着色抽成 `wb-recolor`（2026-12-01，本地提交 `dbfa488`）
+
+- 新增 `crates/wb-recolor`：`recolor/` 本体整体搬入（IPC 布局、颜色计划、判定器、
+  分区采样、载荷注入、服务线程）。依赖只有 `wb-core` + `windows`，**不依赖 `wb-shell`**。
+- 产品耦合留在装配层 `shadebar-app/src/recolor.rs`：内嵌载荷字节与文件名
+  （`ShadeBarTap_v<产品版本>_<内容指纹>.dll`）、`Config → RuntimeCfg` 换算
+  （S-10~S-60、分区开关与元素掩码）。`app.rs` 的启停与热更新调用点改走这一层。
+- 功能 crate 需要的日志、诊断快照、1 Hz 唤醒改由 `wb_recolor::Hooks` 回调注入；
+  诊断写入仍落在 `DiagView`，对比度仍用 `contrast_ratio(rep, decision)` 计算，数值路径不变。
+- `engine/screen.rs` 的 `GdiScreenSource` 随采样迁入 `wb-recolor`（判为着色专用）；
+  `shadebar-app` 侧保留同名 re-export，`EngineSession` 与 `--verify` 取证档零改动。
+- 新增 `wb_shell::logging`：统一 `[pid=.. HH:MM:SS.mmm] <tag>: line` 追加写；
+  `config::note()` 改成一行委托，日志文件仍是 `shadebar.log`、正文标签仍是 `config`，
+  输出逐字节不变。`local_stamp` 的单测随实现搬到壳（总数不变）。
+- 新增 `wb_shell::payload::ensure_embedded`：内嵌字节落产品数据目录 + 覆盖写失败时
+  “同名同内容复用”。载荷文件名、数据目录（身份 `ShadeBar`）与失败分支一字未改。
+  远端注入原语（`OpenProcess`/`CreateRemoteThread`）留在 `wb-recolor`：它是着色自身协议，
+  功能 crate 不能反向依赖壳，因此没有搬进壳。
+- 依赖树：`cargo tree -p wb-recolor` 与 `-p wb-shell` 均只有 `wb-core` + `windows`。
+- 验证：275 passed / 0 failed / 1 ignored（shadebar 124 + wb-core 106 + wb-shell 22 +
+  wb-recolor 10 + wb-glom 5 + barwright 5 + doc 3）；clippy 0 error；标识符外溢 0 命中。
+- 版本判定：不升版本（内部结构搬迁、未发版、无用户可见行为变化；下次发版按 PATCH 处理）。
+
 ---
 
 ## 3. 关键决策（含理由，勿重新发明）
@@ -223,7 +247,7 @@
 | G1 | `config.json` 补显式 `schema` 版本字段 | 完成 `9da6ab4`（见 §2.6） |
 | G2 | 新建 `crates/wb-shell`，只搬配置存储层（原子写 / 损坏备份 / 数据目录） | 完成 `025062a` |
 | G3 | 托盘 + 单实例互斥体 + 激活管道搬入壳 | 完成 `a653684`（见 §2.7） |
-| G4 | 日志 + 注入宿主搬入壳；着色抽成 `wb-recolor` | 待做 |
+| G4 | 日志 + 注入宿主搬入壳；着色抽成 `wb-recolor` | 完成 `dbfa488`（见 §2.8） |
 | G5 | `barwright-app` 接壳 + `wb-glom` 实功能（托盘菜单开关） | 待做 |
 | — | **设置页面暂不做**：旧设置窗口不搬进壳，等栏匠与随影统一重做 | 用户 2026-12-01 决定 |
 
