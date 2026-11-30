@@ -1,7 +1,8 @@
-//! 随影 ShadeBar 共享核心库。
+//! 栏匠 BarWright 家族共享核心库（采样 / 判定 / 身份 / 功能契约，无 UI）。
 //!
 //! 本 crate **不含任何 UI、窗口、线程**，只提供可单元测试的纯逻辑与 FFI 小工具，
-//! 被 `shadebar-app`（主进程）与 `shadebar-inject`（注入 DLL）共同依赖。
+//! 被 `shadebar-app`（随影主进程）、`barwright-app`（栏匠主进程）与
+//! `shadebar-inject`（注入 DLL）共同依赖。
 //!
 //! # 模块划分（docs/02-architecture.md §4）
 //!
@@ -9,6 +10,8 @@
 //! |---|---|---|
 //! | [`error`] | 统一错误类型与其 i18n key / 技术描述 | T01.8 |
 //! | [`win`] | 共享 FFI 小工具（`wide!`、`HResultExt`、字符串互转） | T01.8 |
+//! | [`identity`] | 产品身份（名称/互斥体/数据目录/管道名）与当前身份 | 家族化 |
+//! | [`feature`] | 功能契约（[`Feature`] / [`Availability`]） | 家族化 |
 //!
 //! 后续任务将按 §4 的编号继续补充：
 //! `config` / `config_store` / `state`（T01.2）、`color` / `stats`（T01.3）、
@@ -38,6 +41,8 @@
 pub mod color;
 pub mod engine;
 pub mod error;
+pub mod feature;
+pub mod identity;
 pub mod win;
 
 // ---------------------------------------------------------------------------
@@ -103,39 +108,55 @@ static TEST_ALLOCATOR: test_alloc::CountingAllocator = test_alloc::CountingAlloc
 
 pub use color::Rgba;
 pub use error::{SbError, SbResult};
+pub use feature::{Availability, Feature};
+pub use identity::{ProductIdentity, BARWRIGHT, SHADEBAR};
 
 // ---------------------------------------------------------------------------
 // 全局常量（§4 #10：模块导出、全局常量 —— 版本、管道名格式）
+//
+// 下面这组「随影」身份常量是**既有值**，被注入载荷 DLL 逐字依赖（互斥体、数据目录、
+// 管道名、日志前缀），任何改动都会让整条注入链路失效。
+// 新代码请用 [`identity::current()`] 取当前产品的身份，不要再直接引用本组常量。
 // ---------------------------------------------------------------------------
 
-/// 版本号。**唯一来源是 workspace 的 `Cargo.toml`**，任何界面都不得硬编码
+/// 版本号。**唯一来源是 crate 的 `Cargo.toml`**，任何界面都不得硬编码
 /// （FR-16 / A-16：文件名、关于页、exe 属性三处必须一致）。
+///
+/// 注意：本常量跟随 `wb-core` 自己的版本（继承 workspace），因此等于内部库版本；
+/// 产品 exe 对外的版本应取该 exe 自己的 `env!("CARGO_PKG_VERSION")`。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// 产品中文名。
+/// 产品中文名（随影既有身份值；新代码请用 [`identity::current()`]）。
 pub const PRODUCT_NAME_ZH: &str = "随影";
 
-/// 产品英文名。
+/// 产品英文名（随影既有身份值；新代码请用 [`identity::current()`]）。
 pub const PRODUCT_NAME_EN: &str = "ShadeBar";
 
 /// 产品全名（中英并列），用于窗口标题、`关于` 页与 VERSIONINFO 的 `ProductName`。
+///
+/// 随影既有身份值；新代码请用 [`identity::current()`] 的 `full_name()`。
 pub const PRODUCT_NAME: &str = "随影 ShadeBar";
 
 /// 清单与注册表项使用的稳定应用标识（与 `resources/app.manifest` 中一致）。
 ///
 /// 用途：`RegisterApplicationRestart` 的 `pwzAppId`、诊断包环境信息。
+/// 随影既有身份值；新代码请用 [`identity::current()`]。
 pub const APP_ID: &str = "Yi-One1.ShadeBar";
 
 /// 单实例互斥体名（§2 D12）。
 ///
 /// 用 `Local\` 前缀而非 `Global\`：多用户会话之间互不影响，且不依赖
-/// `SeCreateGlobalPrivilege`。
+/// `SeCreateGlobalPrivilege`。随影既有身份值；新代码请用 [`identity::current()`]。
 pub const SINGLE_INSTANCE_MUTEX: &str = r"Local\ShadeBar.SingleInstance";
 
 /// 安装/便携数据目录名（`%LOCALAPPDATA%\ShadeBar\`）。
+///
+/// 随影既有身份值；新代码请用 [`identity::current()`]。
 pub const DATA_DIR_NAME: &str = "ShadeBar";
 
 /// 日志文件名格式前缀：`shadebar-YYYYMMDD.log`（FR-13）。
+///
+/// 随影既有身份值；新代码请用 [`identity::current()`]。
 pub const LOG_FILE_PREFIX: &str = "shadebar-";
 
 /// 进程间通信协议魔数 `"SHDB"`（§5.1 `IPC_MAGIC`）。
@@ -145,11 +166,13 @@ pub const LOG_FILE_PREFIX: &str = "shadebar-";
 pub const IPC_MAGIC: u32 = 0x5348_4442;
 
 /// 设备前缀后缀分隔符：`\\.\pipe\`。
-const PIPE_DEVICE_PREFIX: &str = r"\\.\pipe\";
+pub(crate) const PIPE_DEVICE_PREFIX: &str = r"\\.\pipe\";
 
 /// 判定下发管道名（主进程为服务器，DLL 为客户端，§2 D6）。
 ///
 /// 形如 `\\.\pipe\ShadeBar.12345`。用 PID 后缀避免多实例/多会话冲突。
+///
+/// 随影既有身份值；新代码请用 [`identity::current()`] 的 `decision_pipe_name()`。
 pub fn decision_pipe_name(pid: u32) -> String {
     let mut s = String::with_capacity(PIPE_DEVICE_PREFIX.len() + 16);
     s.push_str(PIPE_DEVICE_PREFIX);
@@ -163,6 +186,8 @@ pub fn decision_pipe_name(pid: u32) -> String {
 /// 第二实例用于激活已有实例的管道名（§2 D12）。
 ///
 /// 与判定管道**分开**，避免第二实例的激活帧干扰正在进行的判定下发。
+///
+/// 随影既有身份值；新代码请用 [`identity::current()`]。
 pub const ACTIVATE_PIPE_NAME: &str = r"\\.\pipe\ShadeBar.activate";
 
 /// 激活管道名的函数形态。§5.1 的接口签名写的是 `activate_pipe_name()`，
@@ -173,7 +198,10 @@ pub const fn activate_pipe_name() -> &'static str {
 }
 
 /// 把 `u32` 以十进制追加到字符串，避免 `format!` 的分配开销。
-fn push_u32_decimal(out: &mut String, mut value: u32) {
+///
+/// 身份层（[`identity`]）生成判定管道名时复用本函数，保证两个产品的管道名
+/// 拼接方式逐字一致（含无前导零的十进制写法）。
+pub(crate) fn push_u32_decimal(out: &mut String, mut value: u32) {
     if value == 0 {
         out.push('0');
         return;

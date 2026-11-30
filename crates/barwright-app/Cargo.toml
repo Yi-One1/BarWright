@@ -1,0 +1,23 @@
+[package]
+name = "barwright-app"
+description = "栏匠 BarWright 主程序（Windows 11 任务栏综合工具）"
+# 显式版本，**不继承 workspace**：栏匠是新产品，首版 0.1.0，
+# 不能被随影的 1.5.5（或家族库版本）带动。
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# 阶段一没有 build.rs、没有 resources（图标 / 清单 / VERSIONINFO 都还没有），
+# 也还没有注入载荷，故不声明 build 脚本。阶段二接入托盘与设置页时再补。
+
+[[bin]]
+name = "barwright-app"
+path = "src/main.rs"
+
+[dependencies]
+wb-core = { path = "../wb-core" }
+wb-glom = { path = "../wb-glom" }

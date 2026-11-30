@@ -1,0 +1,14 @@
+[package]
+name = "wb-glom"
+description = "栏匠 BarWright「不合并与隐藏标签」功能模块（阶段一仅契约空壳）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# 只依赖共享核心（功能契约 + 身份），不依赖任何其他功能 crate。
+wb-core = { path = "../wb-core" }

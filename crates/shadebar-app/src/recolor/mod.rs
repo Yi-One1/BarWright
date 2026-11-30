@@ -24,11 +24,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use shadebar_core::color::Rgba;
+use wb_core::color::Rgba;
 
 use crate::config::{argb_to_rgba, Config, SettingKey};
 use crate::engine::screen::GdiScreenSource;
-use shadebar_core::engine::ScreenBuffer;
+use wb_core::engine::ScreenBuffer;
 
 // ---------------------------------------------------------------------------
 // 原始 FFI
@@ -812,7 +812,7 @@ pub struct RegionLuma {
     /// 任务栏运行图标区（中部）。
     pub icons: Option<f32>,
     /// 图标区的平均颜色（诊断面板的「代表色」）。采样失败时为 `None`。
-    pub icons_rep: Option<shadebar_core::color::Rgba>,
+    pub icons_rep: Option<wb_core::color::Rgba>,
     /// 图标区实际参与统计的像素数（诊断面板「有效像素」）。
     pub icons_px: u32,
 }
@@ -869,7 +869,7 @@ impl RegionSampler {
 
         // 行内按步长抽样后取三行中位数（与原实现同口径）。
         // 同时累计平均色与有效像素数，供诊断面板显示「代表色 / 有效像素」。
-        let measure = |x_ratio0: f32, x_ratio1: f32| -> (Option<f32>, Option<shadebar_core::color::Rgba>, u32) {
+        let measure = |x_ratio0: f32, x_ratio1: f32| -> (Option<f32>, Option<wb_core::color::Rgba>, u32) {
             let x0 = (width as f32 * x_ratio0) as u32;
             let x1 = (width as f32 * x_ratio1) as u32;
             if x1 <= x0 {
@@ -910,7 +910,7 @@ impl RegionSampler {
             row_vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let luma = row_vals.get(row_vals.len() / 2).copied();
             let rep = if total > 0 {
-                Some(shadebar_core::color::Rgba::opaque(
+                Some(wb_core::color::Rgba::opaque(
                     (sr / u64::from(total)) as u8,
                     (sg / u64::from(total)) as u8,
                     (sb / u64::from(total)) as u8,
@@ -1239,7 +1239,7 @@ fn run_loop(
                 }
                 if let Some(rep) = luma.icons_rep {
                     d.rep_color = rep;
-                    d.contrast_milli = (shadebar_core::engine::contrast_ratio(rep, c_normal) * 1000.0) as u32;
+                    d.contrast_milli = (wb_core::engine::contrast_ratio(rep, c_normal) * 1000.0) as u32;
                 }
                 d.decision_color = c_normal;
                 d.valid_px = luma.icons_px;

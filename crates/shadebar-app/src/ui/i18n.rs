@@ -258,10 +258,10 @@ mod tests {
 
     #[test]
     fn swatch_colours_are_parseable_and_globally_unique() {
-        let mut seen: Vec<shadebar_core::color::Rgba> = Vec::new();
+        let mut seen: Vec<wb_core::color::Rgba> = Vec::new();
         for (key, colors) in COLOR_SWATCH_GROUPS {
             for hex in colors {
-                let c = shadebar_core::color::Rgba::parse_hex(hex)
+                let c = wb_core::color::Rgba::parse_hex(hex)
                     .unwrap_or_else(|| panic!("{key} 里有无法解析的色值: {hex}"));
                 assert_eq!(c.a, 255, "{hex} 必须是 6 位不透明色");
                 assert!(!seen.contains(&c), "{hex} 在色板里重复了");

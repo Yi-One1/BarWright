@@ -18,12 +18,12 @@
 
 use std::path::{Path, PathBuf};
 
-use shadebar_core::engine::{
+use wb_core::engine::{
     EngineConfig, RegionCfg, SINGLE_SAMPLE_BUDGET_US, SAMPLE_RECT_TOLERANCE_PX, ScreenBuffer,
     ScreenSource, Side, TaskbarGeom, compute_sample_rect, rect_contains, rect_height, rect_width,
     screen::clip_rect_to_screens,
 };
-use shadebar_core::SbResult;
+use wb_core::SbResult;
 
 use crate::engine::platform::{
     RecordingDiagSink, logical_cpu_count, process_cpu_100ns,
@@ -154,11 +154,11 @@ fn append_log(path: &Path, lines: &[String]) {
 /// 把 PNG 字节写到磁盘。
 fn write_png(path: &Path, bytes: &[u8]) -> SbResult<PathBuf> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| shadebar_core::SbError::PathNotWritable {
+        std::fs::create_dir_all(parent).map_err(|e| wb_core::SbError::PathNotWritable {
             path: format!("{}: {e}", parent.display()),
         })?;
     }
-    std::fs::write(path, bytes).map_err(|e| shadebar_core::SbError::PathNotWritable {
+    std::fs::write(path, bytes).map_err(|e| wb_core::SbError::PathNotWritable {
         path: format!("{}: {e}", path.display()),
     })?;
     Ok(path.to_path_buf())
@@ -167,7 +167,7 @@ fn write_png(path: &Path, bytes: &[u8]) -> SbResult<PathBuf> {
 /// 用真实 `BitBlt` 抓一块屏幕区域，叠加标注矩形后编码成 PNG。
 fn capture_annotated(
     screen: &mut GdiScreenSource,
-    rect: &shadebar_core::engine::RectPx,
+    rect: &wb_core::engine::RectPx,
     annotations: &[Mark],
 ) -> SbResult<Vec<u8>> {
     let w = rect_width(rect).max(1) as u32;
@@ -182,7 +182,7 @@ fn capture_annotated(
             w,
             h,
             &Mark {
-                rect: shadebar_core::engine::rect_px(
+                rect: wb_core::engine::rect_px(
                     m.rect.left - rect.left,
                     m.rect.top - rect.top,
                     m.rect.right - rect.left,
@@ -193,7 +193,7 @@ fn capture_annotated(
             },
         );
     }
-    encode_bgra_png(w, h, &bgra).ok_or(shadebar_core::SbError::Unsupported {
+    encode_bgra_png(w, h, &bgra).ok_or(wb_core::SbError::Unsupported {
         what: "png encoding of captured pixels",
     })
 }
@@ -218,7 +218,7 @@ fn mean_rgb(bytes: &[u8]) -> (u8, u8, u8) {
 }
 
 /// 抓一小块真实屏幕并返回平均色（不写文件）。
-fn sample_mean(screen: &mut GdiScreenSource, rect: &shadebar_core::engine::RectPx) -> SbResult<(u8, u8, u8)> {
+fn sample_mean(screen: &mut GdiScreenSource, rect: &wb_core::engine::RectPx) -> SbResult<(u8, u8, u8)> {
     let w = rect_width(rect).max(1) as u32;
     let h = rect_height(rect).max(1) as u32;
     let mut buffer = ScreenBuffer::new();
@@ -228,7 +228,7 @@ fn sample_mean(screen: &mut GdiScreenSource, rect: &shadebar_core::engine::RectP
 }
 
 /// 取采样区中心像素的 `#RRGGBB`（区域基线的像素级证据）。
-fn center_pixel_hex(screen: &mut GdiScreenSource, rect: &shadebar_core::engine::RectPx) -> Option<String> {
+fn center_pixel_hex(screen: &mut GdiScreenSource, rect: &wb_core::engine::RectPx) -> Option<String> {
     let w = rect_width(rect).max(1) as u32;
     let h = rect_height(rect).max(1) as u32;
     let mut buffer = ScreenBuffer::new();
@@ -490,7 +490,7 @@ fn distinct_rgb_count(bytes: &[u8]) -> usize {
 fn capture_plain(
     screen: &mut GdiScreenSource,
     hwnd: windows::Win32::Foundation::HWND,
-    rect: &shadebar_core::engine::RectPx,
+    rect: &wb_core::engine::RectPx,
 ) -> SbResult<Option<Vec<u8>>> {
     let w = rect_width(rect).max(1) as u32;
     let h = rect_height(rect).max(1) as u32;
@@ -502,7 +502,7 @@ fn capture_plain(
     }
     encode_bgra_png(w, h, buffer.as_bytes())
         .map(Some)
-        .ok_or(shadebar_core::SbError::Unsupported {
+        .ok_or(wb_core::SbError::Unsupported {
             what: "png encoding of captured pixels",
         })
 }
@@ -883,8 +883,8 @@ fn verify_ex24(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult 
         let o = session.tick();
         if matches!(
             o,
-            shadebar_core::engine::TickOutcome::Published(_)
-                | shadebar_core::engine::TickOutcome::Sampled(_)
+            wb_core::engine::TickOutcome::Published(_)
+                | wb_core::engine::TickOutcome::Sampled(_)
         ) {
             recovered = true;
         }
@@ -936,8 +936,8 @@ fn verify_ex24(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult 
         log.push("real screen screenshot NOT obtained (sample rect unavailable)".to_string());
     }
     // 附加截图：自建诊断面板（DWM 下可能抓不到，失败即如实标注未取得）。
-    let fake_tray = shadebar_core::engine::rect_px(40, 210, 640, 330);
-    let fake_sample = shadebar_core::engine::rect_px(60, 230, 620, 310);
+    let fake_tray = wb_core::engine::rect_px(40, 210, 640, 330);
+    let fake_sample = wb_core::engine::rect_px(60, 230, 620, 310);
     let lines = vec![
         "ShadeBar T04 / EX-24 BitBlt fault".to_string(),
         format!("last_decision_kept={} bad_frames_delta={}", kept, bad_after - bad_before),
@@ -1141,8 +1141,8 @@ fn verify_cpu(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
         log.push("real screen screenshot NOT obtained (sample rect unavailable)".to_string());
     }
     // 附加截图：CPU 结果面板（自建窗口，DWM 下可能抓不到）。
-    let fake_tray = shadebar_core::engine::rect_px(40, 210, 640, 330);
-    let fake_sample = shadebar_core::engine::rect_px(60, 230, 620, 310);
+    let fake_tray = wb_core::engine::rect_px(40, 210, 640, 330);
+    let fake_sample = wb_core::engine::rect_px(60, 230, 620, 310);
     let lines = vec![
         "ShadeBar T04 / A-20 NFR-03 CPU".to_string(),
         format!("wall={}ms samples={} cpus={}", wall_ms, samples, cpus),
@@ -1249,7 +1249,7 @@ fn write_summary(report: &VerifyReport, opts: &VerifyOptions) {
 /// 返回 `SbError::Win32`。单项取证失败不会中断整体，只在该项标记「未取得」。
 pub fn run(opts: &VerifyOptions) -> SbResult<VerifyReport> {
     std::fs::create_dir_all(&opts.out_dir).map_err(|e| {
-        shadebar_core::SbError::PathNotWritable {
+        wb_core::SbError::PathNotWritable {
             path: format!("{}: {e}", opts.out_dir.display()),
         }
     })?;

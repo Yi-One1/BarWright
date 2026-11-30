@@ -15,7 +15,7 @@
 1. `git log -8 --oneline` —— HEAD 为 v1.5.5 收尾提交，其下是两组修复与证据归档。
 2. `cargo test --release` —— 应全绿（**235 项**：app 136 + core 97 + doc 2，1 ignored）。
 3. 读 `evidence/INVESTIGATION-STATUS.md` —— 根因、实证数据与最终结论，别重走已排除方向。
-4. 预览：双击 `1. 一键启动预览.bat`（重编并启动 `target\` 最新版，不覆盖 `dist\`）。
+4. 预览：双击 `2. 随影ShadeBar一键启动预览.bat`（重编并启动 `target\` 最新版，不覆盖 `dist\`）。
    打包：`powershell -ExecutionPolicy Bypass -File build.ps1`。
 
 > **验收闸门**：用户要求每组实机验收，说「没问题」后才更新文档并进入下一组。

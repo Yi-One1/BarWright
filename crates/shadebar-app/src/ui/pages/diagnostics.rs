@@ -4,7 +4,7 @@
 //! 通知主线程重绘，主线程**不做任何抓屏/采样**，只画已有纯数据。
 //! 绘制在 `ui::View::paint_diagnostics`，本文件只负责数据判定。
 
-use shadebar_core::color::Rgba;
+use wb_core::color::Rgba;
 
 use crate::ui::pages::region;
 

@@ -2,7 +2,7 @@
 //!
 //! # 设计约束
 //!
-//! * 全部实现 `shadebar_core::engine` 里定义的对象安全 trait（§11.7 依赖注入）。
+//! * 全部实现 `wb_core::engine` 里定义的对象安全 trait（§11.7 依赖注入）。
 //! * 所有 Win32 调用按 §11.9 统一处理 `windows` 0.58 的 `Result<()>` 返回类型，
 //!   失败时保留 `GetLastError()` 原值到 `SbError::Win32`（§11.2）。
 //! * 不持有任何 `HWND`；不停留任何跨时点的 COM 元素引用（§11.10）。
@@ -18,12 +18,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use shadebar_core::engine::{
+use wb_core::engine::{
     Clock, ConfigSource, DecisionSink, DiagSink, DiagSnapshot, EngineConfig, Judgement,
     PowerSource, Sleeper, StopToken, SuspendReason,
 };
-use shadebar_core::win::last_error_code;
-use shadebar_core::{SbError, SbResult};
+use wb_core::win::last_error_code;
+use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::{
@@ -479,8 +479,8 @@ mod tests {
 
     #[test]
     fn decision_sink_counts_flips() {
-        use shadebar_core::engine::Side;
-        use shadebar_core::Rgba;
+        use wb_core::engine::Side;
+        use wb_core::Rgba;
         let mut s = RecordingDecisionSink::new();
         let base = Judgement {
             side: Side::Light,
@@ -507,8 +507,8 @@ mod tests {
     fn steady_flips_excludes_segment_head() {
         // v1.4 §9.1：段首第一拍（切背景那一拍）不计入稳态翻转。
         let mut s = RecordingDecisionSink::new();
-        use shadebar_core::engine::Side;
-        use shadebar_core::Rgba;
+        use wb_core::engine::Side;
+        use wb_core::Rgba;
         let base = Judgement {
             side: Side::Light,
             color: Rgba::opaque(255, 255, 255),

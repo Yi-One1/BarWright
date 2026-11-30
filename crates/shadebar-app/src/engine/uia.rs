@@ -28,8 +28,8 @@ use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
-use shadebar_core::engine::{MaskKind, MaskRect, MaskSet};
-use shadebar_core::{SbError, SbResult};
+use wb_core::engine::{MaskKind, MaskRect, MaskSet};
+use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
     CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -144,7 +144,7 @@ impl UiaClockRectSource {
     }
 }
 
-impl shadebar_core::engine::ClockRectSource for UiaClockRectSource {
+impl wb_core::engine::ClockRectSource for UiaClockRectSource {
     fn refresh_into(&mut self, out: &mut MaskSet) -> SbResult<()> {
         // 每次刷新重新定位 Shell_TrayWnd（不缓存 HWND，避免窗口重建后失效）。
         let hwnd = find_shell_tray();
@@ -303,7 +303,7 @@ fn query_rects(
                 Ok(r) => r,
                 Err(_) => continue,
             };
-            if shadebar_core::engine::rect_is_empty(&rect) {
+            if wb_core::engine::rect_is_empty(&rect) {
                 continue;
             }
             let kind = classify(&name, &aid, &class, is_text, &rect);
@@ -333,7 +333,7 @@ fn classify(
     aid: &str,
     class: &str,
     is_text: bool,
-    rect: &shadebar_core::engine::RectPx,
+    rect: &wb_core::engine::RectPx,
 ) -> Option<MaskKind> {
     let lower_name = name.to_ascii_lowercase();
     let lower_aid = aid.to_ascii_lowercase();
@@ -353,8 +353,8 @@ fn classify(
     let looks_like_date = name.contains('/') || (name.contains('-') && name.len() >= 8);
 
     // 托盘区文字控件兜底：小矩形、位于任务栏右侧、Text 类型。
-    let w = shadebar_core::engine::rect_width(rect);
-    let h = shadebar_core::engine::rect_height(rect);
+    let w = wb_core::engine::rect_width(rect);
+    let h = wb_core::engine::rect_height(rect);
     let plausible = is_text && w > 8 && w < 260 && h > 6 && h < 60;
 
     if clock_by_id || (looks_like_time && (is_text || plausible)) {
@@ -388,7 +388,7 @@ fn push_diag(d: &Arc<Mutex<Vec<String>>>, line: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shadebar_core::engine::rect_px;
+    use wb_core::engine::rect_px;
 
     #[test]
     fn classify_matches_known_xaml_automation_ids() {
@@ -421,7 +421,7 @@ mod tests {
     fn timeout_constant_matches_arch() {
         assert_eq!(UIA_CONNECT_TIMEOUT_MS, 350, "team-lead 本批指派 350ms");
         assert_eq!(
-            shadebar_core::engine::UIA_TIMEOUT_MS,
+            wb_core::engine::UIA_TIMEOUT_MS,
             300,
             "core 的熔断阈值为 300ms"
         );

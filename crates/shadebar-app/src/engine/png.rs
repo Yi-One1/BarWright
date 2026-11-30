@@ -14,7 +14,7 @@
 //!
 //! # 输入
 //!
-//! [`ScreenBuffer`](shadebar_core::engine::ScreenBuffer) 是 top-down BGRA8；
+//! [`ScreenBuffer`](wb_core::engine::ScreenBuffer) 是 top-down BGRA8；
 //! 这里逐像素转换为 RGBA8（PNG color type 6）。
 //!
 //! # 零 panic
@@ -177,7 +177,7 @@ pub fn encode_bgra_png(width: u32, height: u32, bgra: &[u8]) -> Option<Vec<u8>> 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
     /// 屏幕绝对坐标矩形（调用方负责换算到缓冲相对坐标）。
-    pub rect: shadebar_core::engine::RectPx,
+    pub rect: wb_core::engine::RectPx,
     /// BGRA 颜色。
     pub color: [u8; 4],
     /// 边框宽度（0 = 实心填充）。
@@ -320,14 +320,14 @@ mod tests {
     fn draw_rect_clips_out_of_bounds() {
         let mut buf = vec![0u8; 4 * 4 * 4];
         let fill = Mark {
-            rect: shadebar_core::engine::rect_px(-10, -10, 99, 99),
+            rect: wb_core::engine::rect_px(-10, -10, 99, 99),
             color: [1, 2, 3, 255],
             thickness: 0,
         };
         draw_rect(&mut buf, 4, 4, &fill);
         assert!(buf.as_chunks::<4>().0.iter().all(|p| *p == [1, 2, 3, 255]));
         let offscreen = Mark {
-            rect: shadebar_core::engine::rect_px(100, 100, 200, 200),
+            rect: wb_core::engine::rect_px(100, 100, 200, 200),
             color: [9, 9, 9, 255],
             thickness: 0,
         };

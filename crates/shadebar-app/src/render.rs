@@ -30,8 +30,8 @@
 //! `D2DERR_RECREATE_TARGET`，此时必须重建目标并重绘，否则窗口会一直空白。
 //! [`RenderCtx::end_frame`] 用返回值表达这件事，由 `window.rs` 重新触发重绘。
 
-use shadebar_core::color::Rgba;
-use shadebar_core::{SbError, SbResult};
+use wb_core::color::Rgba;
+use wb_core::{SbError, SbResult};
 use windows::core::{Interface, HSTRING};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::{

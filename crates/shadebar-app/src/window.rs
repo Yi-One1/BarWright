@@ -20,8 +20,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use shadebar_core::win::HResultExt;
-use shadebar_core::{PRODUCT_NAME, SbError, SbResult};
+use wb_core::win::HResultExt;
+use wb_core::{PRODUCT_NAME, SbError, SbResult};
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -138,7 +138,7 @@ pub fn create_main_window(app: Arc<App>) -> SbResult<HWND> {
     };
     // SAFETY: wc 已完整初始化，class 字符串在调用期间存活。
     if unsafe { RegisterClassW(&wc) } == 0 {
-        let code = shadebar_core::win::last_error_code();
+        let code = wb_core::win::last_error_code();
         if code != ERROR_CLASS_ALREADY_EXISTS {
             return Err(SbError::Win32 { op: "RegisterClassW", code });
         }

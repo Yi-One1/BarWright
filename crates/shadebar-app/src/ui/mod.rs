@@ -35,8 +35,8 @@ pub mod widgets;
 
 use std::time::Instant;
 
-use shadebar_core::color::Rgba;
-use shadebar_core::SbResult;
+use wb_core::color::Rgba;
+use wb_core::SbResult;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, SYSTEMTIME, WPARAM};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};

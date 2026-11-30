@@ -3,9 +3,9 @@
 //! # 设计前提（与架构 §4 文件路径的偏离及理由）
 //!
 //! 架构 §4 文件清单 #40–#45 把 `engine/` 放在 `shadebar-app`，本实现按 team-lead
-//! 本轮指派放在 `shadebar-core`。理由来自两条硬约束：
+//! 本轮指派放在 `wb-core`。理由来自两条硬约束：
 //!
-//! 1. `shadebar-core/src/lib.rs` 规定本 crate **无 UI、无窗口、无线程**；
+//! 1. `wb-core/src/lib.rs` 规定本 crate **无 UI、无窗口、无线程**；
 //! 2. §11.7 规定「单测不得依赖真实屏幕 / explorer，`screen` / `uia` 通过 trait 注入假实现」。
 //!
 //! 因此这里把**所有平台能力抽成对象安全的薄 trait**（[`TaskbarSource`] /

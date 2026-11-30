@@ -1,8 +1,10 @@
-# 随影 ShadeBar — Cargo workspace 根清单
+# 栏匠 BarWright 家族 — Cargo workspace 根清单
 #
-# 成员划分见 docs/02-architecture.md §4：
-#   crates/shadebar-core   共享库（无 UI、无窗口、可单测）
-#   crates/shadebar-app    主 exe（bin）
+# 本仓库同时容纳两个产品（目录与依赖规则见 docs/00-repo-layout.md）：
+#   crates/wb-core         共享库（无 UI、无窗口、可单测）：采样/判定/身份/功能契约
+#   crates/wb-glom         「不合并与隐藏标签」功能模块（栏匠，阶段二实现）
+#   crates/shadebar-app    随影 ShadeBar 主 exe（bin）
+#   crates/barwright-app   栏匠 BarWright 主 exe（bin）
 #   crates/shadebar-inject 注入 DLL（cdylib）—— 随 T05 加入 members
 #
 # 注意：scratch/ 下的技术验证原型是独立工程，必须排除在 workspace 之外，
@@ -11,8 +13,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/shadebar-core",
+    "crates/wb-core",
+    "crates/wb-glom",
     "crates/shadebar-app",
+    "crates/barwright-app",
 ]
 exclude = [
     "scratch",
@@ -20,8 +24,14 @@ exclude = [
     "scratch/sp2_xaml_locate",
 ]
 
-# 版本单一来源：build.ps1 从这里读取版本号，同时决定产物文件名与 VERSIONINFO，
-# 三处（文件名 / 关于页 / exe 属性）物理上不可能漂移（FR-16 / A-16）。
+# 内部库 crate 的版本来源（wb-core / wb-glom 继承它）。
+#
+# 两个产品 exe 各自声明自己的版本，不继承这里：
+#   crates/shadebar-app  → 显式 1.5.5（随影对外版本，FR-16 / A-16 的单一来源，
+#                          文件名 / 关于页 / exe 属性三处必须一致）
+#   crates/barwright-app → 显式 0.1.0（栏匠首版）
+# build.ps1 按 -Product 读取对应产品 crate 的 [package] version，
+# 不再从这里抓首条 version（多 crate 后那样会抓错）。
 [workspace.package]
 version = "1.5.5"
 edition = "2021"

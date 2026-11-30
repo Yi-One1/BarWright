@@ -19,7 +19,7 @@ use windows::Win32::Foundation::{GetLastError, BOOL, HANDLE};
 /// 调用点必须在**同一条语句**内取 `.as_ptr()`，否则临时量会在语句结束时被释放：
 ///
 /// ```
-/// # use shadebar_core::win::to_wide;
+/// # use wb_core::win::to_wide;
 /// # fn takes_ptr(_p: *const u16) {}
 /// takes_ptr(to_wide("ShadeBar").as_ptr());
 /// ```
@@ -46,7 +46,7 @@ pub fn from_wide_lossy(buffer: &[u16]) -> String {
 /// 构造以 `NUL` 结尾的 UTF-16 缓冲，用法与 `windows::core::w!` 类似但支持运行时字符串。
 ///
 /// ```
-/// # use shadebar_core::wide;
+/// # use wb_core::wide;
 /// let name = "ShadeBar";
 /// let buf = wide!(name);          // Vec<u16>，末尾含 NUL
 /// assert_eq!(buf.last(), Some(&0));

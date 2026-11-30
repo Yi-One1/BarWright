@@ -1,7 +1,9 @@
 [package]
 name = "shadebar-app"
 description = "随影 ShadeBar 主程序（Windows 11 任务栏自适应着色）"
-version.workspace = true
+# 显式版本，不继承 workspace：随影对外版本（FR-16 / A-16 的单一来源）。
+# 家族内其他 crate 升版本不得带动本产品版本。
+version = "1.5.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -34,7 +36,7 @@ verify = []
 no-en = []
 
 [dependencies]
-shadebar-core = { path = "../shadebar-core" }
+wb-core = { path = "../wb-core" }
 
 # 版本锁定 =0.58.0（升级须单独 PR + 回归体积，§9.1）。
 # 本组 feature 是 T03.1 渲染骨架的最小集合：

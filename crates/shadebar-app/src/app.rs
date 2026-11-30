@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use shadebar_core::color::Rgba;
-use shadebar_core::engine::EngineConfig;
-use shadebar_core::win::to_wide;
-use shadebar_core::{PRODUCT_NAME, SbResult, VERSION};
+use wb_core::color::Rgba;
+use wb_core::engine::EngineConfig;
+use wb_core::win::to_wide;
+use wb_core::{PRODUCT_NAME, SbResult, VERSION};
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -407,7 +407,7 @@ impl App {
             ("shadebar.log", &log),
         ];
         let dir = Config::data_dir().join("diagnostics");
-        std::fs::create_dir_all(&dir).map_err(|e| shadebar_core::SbError::PathNotWritable {
+        std::fs::create_dir_all(&dir).map_err(|e| wb_core::SbError::PathNotWritable {
             path: format!("{}: {e}", dir.display()),
         })?;
         let stamp = std::time::SystemTime::now()
@@ -488,7 +488,7 @@ impl App {
         st.decision_color = j.color;
         st.diag.has_data = true;
         st.diag.seq = j.seq;
-        st.diag.rep_color = shadebar_core::color::Rgba::opaque(rep.0, rep.1, rep.2);
+        st.diag.rep_color = wb_core::color::Rgba::opaque(rep.0, rep.1, rep.2);
         st.diag.decision_color = j.color;
         st.diag.y_milli = y_milli;
         st.diag.contrast_milli = (j.contrast * 1000.0) as u32;
@@ -607,11 +607,11 @@ fn write_stored_zip(path: &Path, entries: &[(&str, &[u8])]) -> SbResult<()> {
     push_u16(&mut out, 0);
 
     if out.len() > 2 * 1024 * 1024 {
-        return Err(shadebar_core::SbError::PathNotWritable {
+        return Err(wb_core::SbError::PathNotWritable {
             path: "diagnostic bundle exceeds 2 MB (NFR-10)".to_string(),
         });
     }
-    std::fs::write(path, &out).map_err(|e| shadebar_core::SbError::PathNotWritable {
+    std::fs::write(path, &out).map_err(|e| wb_core::SbError::PathNotWritable {
         path: format!("{}: {e}", path.display()),
     })
 }

@@ -17,7 +17,7 @@
 //! 滑块轨 / 警告 / 危险 / 置灰）。它们同样全部 α = 255：客户区不透明是 B3 定稿，
 //! 置灰靠换色而不是降透明度，避免重新引入 α 合成。
 
-use shadebar_core::color::Rgba;
+use wb_core::color::Rgba;
 use windows::core::HSTRING;
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,

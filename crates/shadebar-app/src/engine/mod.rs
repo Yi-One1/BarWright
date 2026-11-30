@@ -2,7 +2,7 @@
 //!
 //! # 分工
 //!
-//! [`shadebar_core::engine`] 是纯逻辑（几何/遮罩/直方图/判定/闭环状态机），
+//! [`wb_core::engine`] 是纯逻辑（几何/遮罩/直方图/判定/闭环状态机），
 //! 所有平台能力经对象安全 trait 注入。本模块提供 **8 类真实实现**：
 //!
 //! | trait | 实现 |
@@ -59,12 +59,12 @@ pub mod uia;
 #[cfg(feature = "verify")]
 pub mod visual;
 
-use shadebar_core::engine::{Clock, Engine, EngineConfig, EngineDeps, Sleeper, TickOutcome};
+use wb_core::engine::{Clock, Engine, EngineConfig, EngineDeps, Sleeper, TickOutcome};
 #[cfg(feature = "verify")]
-use shadebar_core::engine::EngineReport;
+use wb_core::engine::EngineReport;
 #[cfg(not(feature = "verify"))]
-use shadebar_core::SbError;
-use shadebar_core::SbResult;
+use wb_core::SbError;
+use wb_core::SbResult;
 
 #[cfg(feature = "verify")]
 use self::platform::{ClockBackedStop, DeadlineStopToken};
@@ -86,8 +86,8 @@ use self::uia::UiaClockRectSource;
 pub struct FixedFallbackClockRectSource;
 
 #[cfg(not(feature = "verify"))]
-impl shadebar_core::engine::ClockRectSource for FixedFallbackClockRectSource {
-    fn refresh_into(&mut self, _out: &mut shadebar_core::engine::MaskSet) -> SbResult<()> {
+impl wb_core::engine::ClockRectSource for FixedFallbackClockRectSource {
+    fn refresh_into(&mut self, _out: &mut wb_core::engine::MaskSet) -> SbResult<()> {
         Err(SbError::UiaUnavailable { hr: -1 })
     }
 }

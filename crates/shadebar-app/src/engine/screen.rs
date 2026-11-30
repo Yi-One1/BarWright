@@ -24,8 +24,8 @@
 
 use std::ffi::c_void;
 
-use shadebar_core::engine::{RectPx, ScreenBuffer, ScreenSource, rect_height, rect_width};
-use shadebar_core::{SbError, SbResult};
+use wb_core::engine::{RectPx, ScreenBuffer, ScreenSource, rect_height, rect_width};
+use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
@@ -158,7 +158,7 @@ impl GdiScreenSource {
             // SAFETY: dib 由本次调用创建，未被选入 DC。
             let _ = unsafe { DeleteObject(dib) };
             return Err(SbError::BitBltFailed {
-                code: shadebar_core::win::last_error_code(),
+                code: wb_core::win::last_error_code(),
             });
         }
         // SAFETY: dib 有效且尚未被选入；SelectObject 返回旧对象。
@@ -242,7 +242,7 @@ impl GdiScreenSource {
         // SAFETY: 与上面的 GetDC 成对。
         unsafe { ReleaseDC(hwnd, window_dc) };
         ret.map_err(|_| SbError::BitBltFailed {
-            code: shadebar_core::win::last_error_code(),
+            code: wb_core::win::last_error_code(),
         })?;
 
         // SAFETY: bits 指向 CreateDIBSection 分配的 w*h*4 字节，长度与 buffer 一致。
@@ -300,7 +300,7 @@ impl GdiScreenSource {
             )
         };
         ret.map_err(|_| SbError::BitBltFailed {
-            code: shadebar_core::win::last_error_code(),
+            code: wb_core::win::last_error_code(),
         })?;
 
         // SAFETY: bits 指向 CreateDIBSection 分配的 w*h*4 字节。
@@ -349,7 +349,7 @@ impl ScreenSource for GdiScreenSource {
         };
         self.blits = self.blits.saturating_add(1);
         ret.map_err(|_| SbError::BitBltFailed {
-            code: shadebar_core::win::last_error_code(),
+            code: wb_core::win::last_error_code(),
         })?;
 
         // SAFETY: bits 指向 CreateDIBSection 分配的 w*h*4 字节，且 DIB 在本对象

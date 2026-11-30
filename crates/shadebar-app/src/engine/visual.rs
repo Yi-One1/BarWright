@@ -17,8 +17,8 @@
 
 use std::cell::RefCell;
 
-use shadebar_core::engine::{RectPx, rect_height, rect_width};
-use shadebar_core::{SbError, SbResult};
+use wb_core::engine::{RectPx, rect_height, rect_width};
+use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect,
@@ -102,7 +102,7 @@ impl ProbeWindow {
         // 且 GetLastError=ERROR_CLASS_ALREADY_EXISTS，属于可复用状态，不视为失败。
         let atom = unsafe { RegisterClassW(&wc) };
         if atom == 0 {
-            let code = shadebar_core::win::last_error_code();
+            let code = wb_core::win::last_error_code();
             if code != 1410 {
                 // ERROR_CLASS_ALREADY_EXISTS
                 return Err(SbError::Win32 {
@@ -335,7 +335,7 @@ pub fn map_rect_to_panel(real: &RectPx, origin_x: i32, origin_y: i32, max_w: i32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shadebar_core::engine::rect_px;
+    use wb_core::engine::rect_px;
 
     #[test]
     fn colorref_swaps_channels() {

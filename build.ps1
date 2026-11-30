@@ -1,33 +1,49 @@
-# ShadeBar - one-click build script  (docs/02-architecture.md section 4 #4 / section 10.1)
+# ShadeBar / BarWright - one-click build script  (docs/02-architecture.md section 4 #4 / section 10.1)
 #
-#   powershell -ExecutionPolicy Bypass -File build.ps1
+#   powershell -ExecutionPolicy Bypass -File build.ps1                     # build ShadeBar (default)
+#   powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright  # build BarWright
+#
+# This repo hosts two products sharing one workspace (see docs/00-repo-layout.md):
+#   shadebar   -> crates/shadebar-app   (Shipped, has resources + inject payload)
+#   barwright  -> crates/barwright-app  (Phase 1 CLI only: no build.rs, no payload)
 #
 # Steps (fixed order):
 #   0. verify no .ps1 in this repo is "non-ASCII without BOM"
 #      (see tools\check-ps1-encoding.ps1 for why that is a silent-failure class)
-#   1. read version from Cargo.toml (single source of truth, FR-16 / A-16)
+#   1. read the version from THAT PRODUCT's crate manifest
+#      (crates\<product-app>\Cargo.toml, [package] section, first version key).
+#      NOT from the workspace manifest: with several crates the workspace
+#      version is the internal library version and would be the wrong number.
 #   2. locate Visual Studio + Windows SDK, inject PATH / LIB / INCLUDE
 #      (a plain shell has no VC environment; rust-lld cannot find kernel32.lib)
 #   3. build the FORMAL release (no features): evidence/visual/png + --verify
 #      branch are NOT compiled (requirement baseline v1.4 section 7 / K-07)
-#   4. copy to dist\<product>_ShadeBar_v<ver>.exe  (keep prior versions)
-#   5. run the five gates on the formal artifact (hard limit 4096 KB)
+#   4. copy to dist\<cn product name><en product name>_v<ver>.exe  (keep prior versions)
+#   5. run the gates on the formal artifact (hard limit 4096 KB)
 #   6. build the VERIFY artifact (--features verify) into dist\verify\
-#      and run the SAME five gates on it (task #9: two profiles, one gate set)
+#      and run the SAME gates on it (task #9: two profiles, one gate set)
 #   7. build the A-26 comparison artifact (--features no-en, profile
 #      release-no-en) into dist\compare\ and assert the bilingual delta
 #      (formal - no-en) is <= 40 KB (NFR-19 / A-26)
 #
-# Gates (unchanged, five of them, all hard failures):
+# Steps 3 and 6/7 and gates 3/4/5 only apply to shadebar:
+#   they need the inject DLL, app.rc resources (icon / manifest / VERSIONINFO)
+#   and the -features of shadebar-app. barwright has none of that in phase one,
+#   so those steps print a "[skip]" line instead of failing.
+#
+# Gates (shadebar: unchanged, five of them, all hard failures):
 #        1/5 size <= 4096 KB                (NFR-01, hard fail)
 #        2/5 no VCRUNTIME140 / MSVCP140    (FR-15 / A-15)
 #        3/5 FileVersion == <ver>.0        (FR-16 / A-16)
 #        4/5 manifest has PerMonitorV2 + requestedExecutionLevel (NFR-08)
 #        5/5 icon resource extractable     (FR-06)
+#   Gates 1/2 apply to both products (they need no resources). barwright runs
+#   them too; 3/4/5 are skipped with a note until it gets a build.rs.
 #   The 400 KB figure is an ENGINEERING SOFT GOAL only (v1.4 K-07); it is
 #   printed as a note and never blocks the build.
 #
 # Params:
+#   -Product      shadebar (default) or barwright
 #   -Clean        run cargo clean first
 #   -SkipChecks   skip gates (local quick runs only; never for a release)
 #   -SkipVerify   skip the verify / no-en comparison artifacts
@@ -46,6 +62,8 @@
 
 [CmdletBinding()]
 param(
+    [ValidateSet('shadebar', 'barwright')]
+    [string]$Product = 'shadebar',
     [switch]$Clean,
     [switch]$SkipChecks,
     [switch]$SkipVerify,
@@ -55,6 +73,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSCommandPath
 Set-Location $Root
+
+# shadebar is the only product that currently owns resources / payload / features.
+$isShadebar = ($Product -eq 'shadebar')
 
 # NFR-01 hard gate
 $HardLimitKb = 4096
@@ -87,24 +108,63 @@ if (Test-Path $guard) {
 }
 
 # ---------------------------------------------------------------------------
-# 1. version (single source of truth)
+# 1. product identity + version (each product owns its own version)
+#
+# The version must come from the product's OWN crate manifest, [package]
+# section. Reading the workspace manifest would return the internal library
+# version once more than one product exists - a wrong number that only shows
+# up in the artifact filename and VERSIONINFO.
 # ---------------------------------------------------------------------------
-Write-Step 'Read version (Cargo.toml)'
-$cargoToml = Join-Path $Root 'Cargo.toml'
-if (-not (Test-Path $cargoToml)) { Fail "not found: $cargoToml" }
+Write-Step "Product: $Product"
 
-$m = Select-String -Path $cargoToml -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1
-if ($null -eq $m) { Fail 'Cargo.toml has no [workspace.package] version' }
-$version = $m.Matches[0].Groups[1].Value
+$crateNames = @{
+    shadebar  = 'shadebar-app'
+    barwright = 'barwright-app'
+}
+$crateName = $crateNames[$Product]
+$pkgToml = Join-Path $Root "crates\$crateName\Cargo.toml"
+if (-not (Test-Path $pkgToml)) { Fail "not found: $pkgToml" }
+
+$version = $null
+$inPackage = $false
+# -Encoding UTF8 is required: the manifests carry Chinese comments and are
+# written as UTF-8 without BOM. Windows PowerShell 5.1 decodes BOM-less files
+# with the local ANSI code page by default, which can swallow the line break
+# and hide the version line entirely (observed: version came back empty).
+foreach ($line in (Get-Content $pkgToml -Encoding UTF8)) {
+    if ($line -match '^\s*\[([^\]]+)\]\s*$') {
+        $inPackage = ($matches[1].Trim() -eq 'package')
+        continue
+    }
+    # "version.workspace = true" does not match: the regex needs a quoted value.
+    if ($inPackage -and $line -match '^\s*version\s*=\s*"([^"]+)"') {
+        $version = $matches[1]
+        break
+    }
+}
+if ([string]::IsNullOrWhiteSpace($version)) {
+    Fail "$pkgToml has no [package] version = ""x.y.z"""
+}
+Write-Host "    crate   = $crateName"
 Write-Host "    version = $version"
 
 # Chinese product name, assembled from code points to keep this file ASCII:
-#   U+968F U+5F71 = the two characters of the Chinese product name
-$productCn = [string][char]0x968F + [char]0x5F71
+#   shadebar  : U+968F U+5F71  (the two characters of the ShadeBar cn name)
+#   barwright : U+680F U+5320  (the two characters of the BarWright cn name)
+$cnNames = @{
+    shadebar  = ([string][char]0x968F + [char]0x5F71)
+    barwright = ([string][char]0x680F + [char]0x5320)
+}
+$enNames = @{
+    shadebar  = 'ShadeBar'
+    barwright = 'BarWright'
+}
+$productCn = $cnNames[$Product]
+$productEn = $enNames[$Product]
 # Artifact name: <cn product name><en product name>_v<version>.exe
 # No underscore between the Chinese and English halves, so it matches the
 # already-published v1.3.0 asset name and the documented download name.
-$productBase = "${productCn}ShadeBar_v$version"
+$productBase = "${productCn}${productEn}_v$version"
 
 $distDir = Join-Path $Root 'dist'
 $distExe = Join-Path $distDir "$productBase.exe"
@@ -168,19 +228,28 @@ $env:INCLUDE = "$(Join-Path $msvcDir 'include');$(Join-Path $sdkInc 'ucrt');$(Jo
 
 $dumpbin = Join-Path $msvcBin 'dumpbin.exe'
 $rcExe = Join-Path $sdkBin 'x64\rc.exe'
-if (-not (Test-Path $rcExe)) { Fail "rc.exe not found: $rcExe (needed to compile app.rc)" }
-$env:SB_RC_EXE = $rcExe
+if (Test-Path $rcExe) {
+    $env:SB_RC_EXE = $rcExe
+} elseif ($isShadebar) {
+    Fail "rc.exe not found: $rcExe (needed to compile resources/app.rc)"
+} else {
+    Write-Host '    [skip] rc.exe not found; barwright has no .rc resources in phase one'
+}
 
 # ---------------------------------------------------------------------------
-# 3. inject DLL (only exists from T05 on)
+# 3. inject DLL (shadebar only: only it has a payload)
 # ---------------------------------------------------------------------------
-$injectCrate = Join-Path $Root 'crates\shadebar-inject\Cargo.toml'
-if (Test-Path $injectCrate) {
-    Write-Step 'Build inject DLL (panic=unwind)'
-    & cargo build --profile release-inject -p shadebar-inject --target $TargetTriple
-    if ($LASTEXITCODE -ne 0) { Fail 'shadebar-inject build failed' }
+if ($isShadebar) {
+    $injectCrate = Join-Path $Root 'crates\shadebar-inject\Cargo.toml'
+    if (Test-Path $injectCrate) {
+        Write-Step 'Build inject DLL (panic=unwind)'
+        & cargo build --profile release-inject -p shadebar-inject --target $TargetTriple
+        if ($LASTEXITCODE -ne 0) { Fail 'shadebar-inject build failed' }
+    } else {
+        Write-Host '    [skip] crates/shadebar-inject not present yet (arrives in T05); nothing embedded'
+    }
 } else {
-    Write-Host '    [skip] crates/shadebar-inject not present yet (arrives in T05); nothing embedded'
+    Write-Host '    [skip] inject payload: barwright has no payload in phase one'
 }
 
 # ---------------------------------------------------------------------------
@@ -192,11 +261,15 @@ if ($Clean) {
     if ($LASTEXITCODE -ne 0) { Fail 'cargo clean failed' }
 }
 
-Write-Step 'cargo build --release (FORMAL, cfg(feature="verify") OFF)'
-& cargo build --release -p shadebar-app --target $TargetTriple
+if ($isShadebar) {
+    Write-Step 'cargo build --release (FORMAL, cfg(feature="verify") OFF)'
+} else {
+    Write-Step 'cargo build --release (FORMAL)'
+}
+& cargo build --release -p $crateName --target $TargetTriple
 if ($LASTEXITCODE -ne 0) { Fail 'build failed (see cargo output above)' }
 
-$built = Join-Path $Root "target\$TargetTriple\release\shadebar-app.exe"
+$built = Join-Path $Root "target\$TargetTriple\release\$crateName.exe"
 if (-not (Test-Path $built)) { Fail "build artifact not found: $built" }
 
 # ---------------------------------------------------------------------------
@@ -212,7 +285,7 @@ $formalSize = (Get-Item $distExe).Length
 # ---------------------------------------------------------------------------
 # 6. gates (shared by all three artifacts)
 # ---------------------------------------------------------------------------
-function Invoke-Gates([string]$Exe, [string]$Label, [bool]$CheckSoft) {
+function Invoke-Gates([string]$Exe, [string]$Label, [bool]$CheckSoft, [bool]$ResourceGates = $true) {
     $failures = New-Object System.Collections.Generic.List[string]
     Write-Host ''
     Write-Host "---- Gates for [$Label] : $Exe ----" -ForegroundColor Cyan
@@ -239,6 +312,17 @@ function Invoke-Gates([string]$Exe, [string]$Label, [bool]$CheckSoft) {
         $failures.Add("[$Label] dynamic CRT dependency: $($hit -join ', ') (expected static CRT)")
     } else {
         Write-Host '    OK: no VCRUNTIME140 / MSVCP140'
+    }
+
+    # 6.3 - 6.5 need app.rc output (VERSIONINFO / manifest / icon). Products
+    # without a build.rs cannot satisfy them, so they are skipped with a note
+    # instead of failing: the gate stays meaningful, it just has nothing to
+    # assert yet. Gates 1/2 above run for every product.
+    if (-not $ResourceGates) {
+        Write-Host ''
+        Write-Step "Gates 3/5 - 5/5 [$Label]: skipped"
+        Write-Host '    [skip] no build.rs resources yet (VERSIONINFO / manifest / icon)'
+        return $failures.ToArray()
     }
 
     # 6.3 version resource
@@ -286,12 +370,15 @@ if ($SkipChecks) {
     Write-Host 'WARNING: -SkipChecks used, all gates skipped. Do not ship this artifact.' -ForegroundColor Yellow
     exit 0
 }
-foreach ($f in (Invoke-Gates $distExe 'formal' $true)) { $allFailures.Add($f) }
+foreach ($f in (Invoke-Gates $distExe 'formal' $true $isShadebar)) { $allFailures.Add($f) }
 
 # ---------------------------------------------------------------------------
-# 7. VERIFY artifact (task #9: second profile, same gates)
+# 7. VERIFY artifact (task #9: second profile, same gates) - shadebar only
 # ---------------------------------------------------------------------------
-if (-not $SkipVerify) {
+if (-not $isShadebar) {
+    Write-Host ''
+    Write-Host '    [skip] verify / no-en artifacts: they use shadebar-app features and i18n tables'
+} elseif (-not $SkipVerify) {
     Write-Step 'cargo build --release --features verify (EVIDENCE build)'
     & cargo build --release -p shadebar-app --features verify --target $TargetTriple
     if ($LASTEXITCODE -ne 0) { Fail 'verify build failed (see cargo output above)' }
@@ -332,11 +419,16 @@ if (-not $SkipVerify) {
 # 9. summary
 # ---------------------------------------------------------------------------
 Write-Step 'Summary'
+Write-Host ("    product  : {0} ({1})" -f "$productCn$productEn", $crateName)
 Write-Host ("    artifact : {0}" -f $distExe)
 Write-Host ("    size     : {0} KB (soft {1} KB / hard {2} KB)" -f ([Math]::Round($formalSize / 1KB, 1)), $SoftLimitKb, $HardLimitKb)
-Write-Host ("    version  : {0}" -f "$version.0")
-if ($SkipVerify) {
-    Write-Host '    variants : skipped (-SkipVerify)'
+if ($isShadebar) {
+    Write-Host ("    version  : {0}" -f "$version.0")
+} else {
+    Write-Host ("    version  : {0}" -f $version)
+}
+if ($SkipVerify -or (-not $isShadebar)) {
+    Write-Host '    variants : skipped'
 } else {
     Write-Host ("    verify   : {0}" -f $verifyExe)
     Write-Host ("    no-en    : {0}" -f $compareExe)
@@ -350,5 +442,9 @@ if ($allFailures.Count -gt 0) {
 }
 
 Write-Host ''
-Write-Host 'BUILD OK (formal + verify + no-en gates all green)' -ForegroundColor Green
+if ($isShadebar) {
+    Write-Host 'BUILD OK (formal + verify + no-en gates all green)' -ForegroundColor Green
+} else {
+    Write-Host 'BUILD OK (formal gates green)' -ForegroundColor Green
+}
 exit 0

@@ -14,15 +14,15 @@
 //! * 体积门禁（<400 KB 软目标）下，少一个监听线程与一组管道绑定是实质收益。
 //!
 //! `ACTIVATE_PIPE_NAME`（`\\.\pipe\ShadeBar.activate`）常量仍保留在
-//! `shadebar-core::lib.rs`，供后续版本若需要跨会话/无窗口激活时复用。
+//! `wb-core::lib.rs`，供后续版本若需要跨会话/无窗口激活时复用。
 
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 
-use shadebar_core::SINGLE_INSTANCE_MUTEX;
-use shadebar_core::win::last_error_code;
+use wb_core::SINGLE_INSTANCE_MUTEX;
+use wb_core::win::last_error_code;
 
 /// 主窗口类名（`window.rs` 与本模块共用，物理上不可能漂移）。
 pub const MAIN_WINDOW_CLASS: &str = "ShadeBar.MainWindow";

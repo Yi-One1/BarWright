@@ -16,9 +16,9 @@
 
 use std::path::{Path, PathBuf};
 
-use shadebar_core::color::Rgba;
-use shadebar_core::engine::{EngineConfig, RegionCfg};
-use shadebar_core::{SbError, SbResult};
+use wb_core::color::Rgba;
+use wb_core::engine::{EngineConfig, RegionCfg};
+use wb_core::{SbError, SbResult};
 
 use crate::ui::i18n;
 
@@ -589,7 +589,7 @@ impl Config {
     #[must_use]
     pub fn data_dir() -> PathBuf {
         if let Some(base) = std::env::var_os("LOCALAPPDATA") {
-            PathBuf::from(base).join(shadebar_core::DATA_DIR_NAME)
+            PathBuf::from(base).join(wb_core::DATA_DIR_NAME)
         } else {
             PathBuf::from(".").join(".shadebar")
         }

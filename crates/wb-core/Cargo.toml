@@ -1,6 +1,6 @@
 [package]
-name = "shadebar-core"
-description = "随影 ShadeBar 共享核心库（无 UI / 无窗口 / 可单测）"
+name = "wb-core"
+description = "栏匠 BarWright 家族共享核心（采样/判定/身份，无 UI）"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

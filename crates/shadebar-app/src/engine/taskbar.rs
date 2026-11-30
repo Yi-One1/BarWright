@@ -20,10 +20,10 @@
 // 在 --features verify 构建与 cargo test 中都被真实调用。故只在非 verify 构建放宽该 lint。
 #![cfg_attr(not(feature = "verify"), allow(dead_code))]
 
-use shadebar_core::engine::{
+use wb_core::engine::{
     MAX_SCREENS, RectPx, TaskbarProbe, TaskbarSource, rect_height, rect_px, rect_width,
 };
-use shadebar_core::{SbError, SbResult};
+use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HMONITOR, MONITORENUMPROC, MONITORINFO,
@@ -258,7 +258,7 @@ pub struct WindowInfo {
     /// DPI。
     pub dpi: u32,
     /// 显示器拓扑。
-    pub monitors: Vec<shadebar_core::engine::ScreenInfo>,
+    pub monitors: Vec<wb_core::engine::ScreenInfo>,
     /// 是否自动隐藏。
     pub auto_hide: bool,
 }
@@ -315,8 +315,8 @@ fn enumerate_child_classes(bar: HWND) -> Vec<(HWND, String)> {
 }
 
 /// 枚举所有显示器（真实 `EnumDisplayMonitors` + `GetMonitorInfoW`）。
-fn enumerate_monitors() -> Vec<shadebar_core::engine::ScreenInfo> {
-    use shadebar_core::engine::ScreenInfo;
+fn enumerate_monitors() -> Vec<wb_core::engine::ScreenInfo> {
+    use wb_core::engine::ScreenInfo;
     thread_local! {
         static MONITORS: std::cell::RefCell<Vec<ScreenInfo>> =
             const { std::cell::RefCell::new(Vec::new()) };
@@ -368,7 +368,7 @@ fn enumerate_monitors() -> Vec<shadebar_core::engine::ScreenInfo> {
 fn detect_auto_hide(
     bar: HWND,
     bar_rect: &RECT,
-    monitors: &[shadebar_core::engine::ScreenInfo],
+    monitors: &[wb_core::engine::ScreenInfo],
 ) -> (bool, &'static str) {
     let mut abd = APPBARDATA {
         cbSize: std::mem::size_of::<APPBARDATA>() as u32,
@@ -383,7 +383,7 @@ fn detect_auto_hide(
 
     // 几何判据：任务栏矩形与所有显示器 bounds 均无有效交集 → 已滑出屏幕。
     let visible = monitors.iter().any(|m| {
-        shadebar_core::engine::rect_intersection(bar_rect, &m.bounds).is_some()
+        wb_core::engine::rect_intersection(bar_rect, &m.bounds).is_some()
     });
     if !visible && !monitors.is_empty() {
         return (true, "geometric offscreen");
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn auto_hide_geometry_detects_offscreen_bar() {
-        let monitors = vec![shadebar_core::engine::ScreenInfo {
+        let monitors = vec![wb_core::engine::ScreenInfo {
             bounds: rect_px(0, 0, 1920, 1080),
             work: rect_px(0, 0, 1920, 1032),
             dpi: 96,
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn auto_hide_visible_bar_is_not_flagged() {
-        let monitors = vec![shadebar_core::engine::ScreenInfo {
+        let monitors = vec![wb_core::engine::ScreenInfo {
             bounds: rect_px(0, 0, 1920, 1080),
             work: rect_px(0, 0, 1920, 1032),
             dpi: 96,

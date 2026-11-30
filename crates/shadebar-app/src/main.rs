@@ -61,7 +61,7 @@ use std::sync::Arc;
 #[cfg(feature = "verify")]
 use std::path::PathBuf;
 
-use shadebar_core::{PRODUCT_NAME, VERSION};
+use wb_core::{PRODUCT_NAME, VERSION};
 
 use crate::config::SettingKey;
 

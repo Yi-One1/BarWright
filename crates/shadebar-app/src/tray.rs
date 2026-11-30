@@ -10,9 +10,9 @@
 //!   对外签名与缓存键暂不动，避免扩大改动面，降级只影响 tip 的「受限」文案。
 //! * 权限模型：全程普通权限，无 `runas`、无提权入口（FR-20 / NFR-11）。
 
-use shadebar_core::color::Rgba;
-use shadebar_core::win::to_wide;
-use shadebar_core::PRODUCT_NAME;
+use wb_core::color::Rgba;
+use wb_core::win::to_wide;
+use wb_core::PRODUCT_NAME;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{BOOL, GetLastError, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
