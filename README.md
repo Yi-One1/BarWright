@@ -104,9 +104,10 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
   重新夺回席位。透明/模糊照常生效，随影只改元素颜色。
 * **CTM 工具的同类开关**：会互相抢同一个 `TextBlock`。两者同时开启时颜色会打架，
   建议只留一个。随影不检测也不改动其它工具的设置。
-* **栏匠 BarWright 的「隐藏标签」**：与随影同时开启会争同一个 XAML 实时事件流——
-  同一 explorer 只能有一个实时消费者，后连接者拿到事件、另一个静默失效。
-  建议同一时间只开一个；切换后重启资源管理器可清掉旧载荷。
+* **栏匠 BarWright 的「隐藏标签」**：**已知限制——两者不要同时开启。** 同一 explorer
+  只能有一个 XAML 实时消费者：后连接者拿到增量事件流，先连接者**静默失效**
+  （不报错、不降级，表现是「其中一边的设置看起来开着却不生效」）。本版**不做共存仲裁**，
+  也不自动检测对方是否在跑；切换使用哪一边之后，重启资源管理器可清掉旧载荷再重新生效。
 
 ## 使用
 
@@ -142,7 +143,9 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | 隐藏任务栏标签 | 注入独立载荷 `GlomTap.dll`，把任务栏按钮内 `TextBlock "LabelControl"` 的 `Visibility` 置为 `Collapsed` | 控制通道是 `%LOCALAPPDATA%\BarWright\labels.state`（`hide` / `show`）；载荷每 500 ms 轮询，隐藏期间每 2 s 重写一次，防止被系统重建冲掉 |
 
 * 数据与日志：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、`labels.state`、日志）。
-* 退出时关闭两个开关：注册表恢复原值并删除记录文件，标签恢复显示。
+* **退出即把系统还给原状**：注册表写回启用前记录的原值并删除 `glom-unmerge.state`，
+  任务栏标签恢复显示。**配置本身不改**——下次启动仍按你上次的选择重新应用，
+  所以「退出栏匠」等于「先不生效」，不等于「把设置忘了」。
 * 注入用互斥体 `Local\BarWright.GlomTap.Loaded.v1` 防重复加载。**同一 explorer 只能有一个
   XAML 实时消费者**，与随影的着色载荷同时开启会互抢事件流，建议只开其中一个。
 * 命令：`--status` 打印身份与数据目录；`--version` 打印 `栏匠 BarWright v0.2.0`。

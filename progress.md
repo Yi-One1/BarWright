@@ -1,8 +1,8 @@
 # 栏匠 BarWright · 项目进展快照
 
 > **最后更新**：2026-12-01（阶段二：G1 `9da6ab4`、G2 `025062a`、G3 `a653684`、G4 `dbfa488`、
-> G5a `5299150`、G5b `9b8f646` + 实机修复 `be20cc8`、文档收尾 `107f843`；
-> 图标设计收尾为当前 HEAD，**仅本地、未推送**；`107f843` 之前已推送 origin/main）
+> G5a `5299150`、G5b `9b8f646` + 实机修复 `be20cc8`、文档收尾 `107f843`、图标设计 `38bdaa3`；
+> 其后为**本次改动**：退出即还原「不合并」+ 文档一致性清理，见 §2.12，**仅本地、未推送**）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
@@ -26,9 +26,9 @@
    G3 `a653684`（托盘与单实例迁入 `wb-shell`）、G2 `025062a`（新建共享壳）、
    G1 `9da6ab4`（config.json 增加显式 `schema` 字段）、调研结案、实验开关、调研文档、
    文档订正、阶段一交付。
-2. `git status` 应干净；本地比 `origin/main` 领先 1 个提交（图标设计，未推送）。
+2. `git status` 应干净；本地比 `origin/main` 领先 2 个提交（图标 `38bdaa3` + 本次退出还原，未推送）。
    `cargo test --release --workspace` 应全绿
-   （**297 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 15 + barwright-app 13 + doc 3，1 ignored）。
+   （**298 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 10 + wb-glom 15 + barwright-app 14 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
@@ -54,7 +54,7 @@
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
 | 最新发布 | `v1.5.6`「随影 ShadeBar v1.5.6」，资产 `ShadeBar_v1.5.6.exe`（ASCII 名，沿用旧惯例），703488 B，SHA256 `C3A35ABE557C65B1C594F0127C75E3FC7613BC2B3A03C4822C035FFF53C7694A` |
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
-| 本机任务栏 | **0 始终合并**（G5b 验收后已还原；验收前曾临时为 2） | 副屏 `MMTaskbarGlomLevel=0` 仍合并（本组未处理副屏）；GlomTap 载荷仍驻留 explorer（`state=show`），重启 explorer 后消失 |
+| 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`、`glom-unmerge.state` 记 `level=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态） | 副屏 `MMTaskbarGlomLevel=0` 仍合并（本组未处理副屏）；`%LOCALAPPDATA%\BarWright\` 堆了 5 份 `GlomTap_v0.2.0_*.dll`，载荷 `labels.state=show` 待命，重启 explorer 后消失 |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
 | 门禁 | 随影五项全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）；栏匠 G5a/G5b 已跑测试 + 依赖树 + 出包 |
 
@@ -219,7 +219,8 @@
 - **不合并**：写 `HKCU\...\Explorer\Advanced\TaskbarGlomLevel=2`，随后向所有顶层窗口广播
   `WM_SETTINGCHANGE`（`"TraySettings"`，`SMTO_ABORTIFHUNG`，2 s）即时生效；只写不广播无效。
   首次启用把系统原值（含"值不存在"）记到 `%LOCALAPPDATA%\BarWright\glom-unmerge.state`，
-  关闭时精确写回并删除记录。退出托盘**不**还原（那是用户选定的系统设置）。
+  关闭时精确写回并删除记录。**退出托盘也还原**（2026-12-01 裁定，见 §2.12）；
+  此前"退出托盘不还原"的写法已作废。
 - **隐藏标签**：独立载荷 `payload/GlomTap.cpp` → `GlomTap.dll`（静态 CRT，约 190 KB，导出
   `DllGetClassObject` / `DllCanUnloadNow`），构建期用 FNV-1a 指纹命名并由 `barwright-app`
   内嵌释放；注入 explorer 后连 XAML 诊断，把 `TextBlock "LabelControl"` 的 `Visibility`
@@ -230,11 +231,13 @@
   宿主注入前探测，已驻留不再注入。互斥体带协议版本；通道语义变了才升级版本。
 - **可用性**：内部版本 ≥ 22631（Win11 23H2）才可用；读不到版本按不可用处理并给出可显示原因。
 - **启动/重启收敛**：启动按配置应用两个开关；`TaskbarCreated` 时重挂托盘、重发不合并并重注入载荷；
-  退出前写 `show` 恢复标签（不卸载载荷，也不重启 explorer）。
+  退出前写 `show` 恢复标签、写回 `TaskbarGlomLevel` 原值（不卸载载荷，也不重启 explorer）。
 - **实机验收（2026-12-01，用户目视确认）**：
   - 干净 explorer：`hide labels ok=8 fail=0` → 按钮文字消失；`restore labels ok=8 fail=0` → 恢复；
   - 不合并：注册表 0 → 2，任务栏即时取消合并；关闭后回到 0；
   - 退出后：注册表 0、`glom-unmerge.state` 删除、`config=[0,0]`、进程退出。
+    **口径注**：本行是当时手动关掉两个开关再退出的观测；「退出即还原」当时**代码并未实现**
+    （退出只写 `show`，不动注册表），该缺口于 2026-12-01 补齐，见 §2.12。
 - **实机踩坑（已修复，勿重蹈）**：explorer 里叠着旧的 XAML 诊断消费者（随影载荷 + 多份调试载荷）时，
   新载荷的连接写属性返回 S_OK 但**不驱动界面**；任务栏重建后旧句柄写同样属性报
   `0x80070490 元素不存在`。重启 explorer 清空后，同一份载荷立即生效。结论：
@@ -268,6 +271,41 @@
   exe 图标与托盘图标（现为程序化三竖条）都还没用新图标。
 - 版本：不升（仅新增未接入的视觉资产，产品未发版）。
 
+### 2.12 退出即还原「不合并」+ 文档一致性清理（2026-12-01，本地提交 `9b26121`）
+
+**起因**：README 早就写着"退出时关闭两个开关：注册表恢复原值并删除记录文件"，
+而代码只在退出前写 `show` 恢复标签，**注册表一次都没写回**。同一件事在两份文档里
+有三种说法（README=还原 / `main.rs` 文件头=不还原 / `progress.md` §2.10 前后矛盾）。
+用户裁定：**按 README 口径统一，退出时还原。**
+
+- **代码**（`crates/barwright-app/src/main.rs`）：退出路径改为统一的
+  `restore_system_on_exit()` —— 先写 `show` 恢复标签，再在**用户确实打开过开关**时
+  调 `unmerge::apply(false)` 写回原值并删除 `glom-unmerge.state`。
+  **配置一个字不改**：下次启动仍按配置重新应用，所以"退出"= 暂时不生效，不是"忘掉设置"。
+  新增纯函数 `should_restore_unmerge()` 承载这条判断，便于测试锁死。
+- **不碰注册表的保证**：没打开过开关时一次也不调用还原（`apply(false)` 在没有记录文件时
+  本身也是空操作，属双保险）。
+- **测试**：新增 `exit_restores_unmerge_only_when_user_turned_it_on`（3 条断言，
+  分别覆盖"开着""只开标签""全关"）。**经变异验证**：把实现改成"一律返回 true"后该测试
+  立刻失败，不是恒真测试。总数 297 → **298 passed / 0 failed / 1 ignored**；
+  `cargo clippy -p barwright-app --all-targets -- -D warnings` 通过。
+- **实机验收（2026-12-01 02:56，用户目视确认「没问题」）**，同一个日志文件里
+  恰好留下新旧两版对照（`%LOCALAPPDATA%\BarWright\barwright-runtime.log`）：
+
+  | 版本 | 日志 | 结果 |
+  |---|---|---|
+  | 旧（02:28:33–02:28:37） | 写入「从不合并」（原值 0）→ `退出: 用户从托盘菜单退出` | **没有还原行**，`glom-unmerge.state` 留在盘上 |
+  | 新（02:56:02–02:56:08） | 写入「从不合并」（原值 0）→ `不合并：已还原系统原值（0 始终合并）` → 退出 | 注册表回 **0**、`glom-unmerge.state` **已删除**、`labels.state=show`、`config` 仍 `[1,1]` |
+
+- **文档对齐**：README「栏匠」段改为"退出即把系统还给原状（配置不改）"；
+  共存限制由"建议"升级为**已知限制**并写清后果（后连接者接管、先连接者静默失效、
+  本版不做仲裁）；`progress.md` §2.10 的"退出托盘不还原"与验收注已订正；
+  补 `docs/release-notes-v1.5.6.md`（此前 1.5.3–1.5.5 都有、唯独最新一版缺）。
+- **未做**：图标接入 exe/托盘（用户裁定"只做图标接入、不发版"，本组未动）；
+  `build.ps1 -Product barwright` 未重跑（未改 build.ps1 / resources / identity）。
+- **版本判定**：本轮不升版本（0.2.0 未发版）。下次发版记 **PATCH**——这是"代码与已发布
+  文档不一致"的缺陷修正，不是新增能力。
+
 ---
 
 ## 3. 关键决策（含理由，勿重新发明）
@@ -297,6 +335,7 @@
 | 开机自启 | HKCU Run，不注册 schtasks | 零 UAC |
 | 设置页重做 | **旧设置窗口不抽进壳**；栏匠与随影的设置页将统一重做风格 | 用户 2026-12-01 决定。现在把旧页面搬进壳等于搬两遍，等重设计时一次到位 |
 | 栏匠图标 | 白圆角底板 + 三卡左上→右下堆叠；整幅彩虹（紫→红）由三卡截取；白色 50px 描边 | 用户逐轮筛选定稿。必须三卡共享同一条渐变才连续；小尺寸需单独加间距与保底白边 |
+| 栏匠退出行为 | **退出托盘 = 把系统还给原状**：写回 `TaskbarGlomLevel` 原值、删 `glom-unmerge.state`、标签恢复显示；**配置一个字不改** | 2026-12-01 用户裁定按 README 口径统一（此前代码不还原、文档说还原，属缺陷）。配置留着，下次启动重新应用——「退出」是暂时不生效，不是"忘掉设置" |
 | 版本 / 验收 | 严格 SemVer；每组实机验收 | 用户长期规则 |
 
 ---
@@ -342,25 +381,42 @@
 
 ### 4.3 其它待办
 
-- **栏匠图标未接入**：`resources/barwright.ico` 尚未编进 exe，也未替换托盘图标
+**栏匠发版前置（用户 2026-12-01 裁定：只做图标接入，暂不发版；下列项目发版前必须补齐）**
+
+- **图标接入**：`resources/barwright.ico`（九尺寸，42.8 KB）尚未编进 exe，也未替换托盘图标
   （`barwright-app/src/icon.rs` 仍程序化画三竖条）。接入需新增 rc 资源、改 `build.rs`，
   并让托盘绘制与新图标一致。
+- **exe 无任何 `.rc` 资源**：既无 VERSIONINFO（文件名 / 关于页 / exe 属性三处无法对齐，
+  正是 FR-16 当初要消除的那类漂移），也无 manifest（PerMonitorV2 / asInvoker 未声明）。
+  后果：`build.ps1` 对 barwright **长期跳过 Gate 3/5–5/5**，五项门禁只剩两项。
+- **无需求与验收基线**：`docs/01-requirements.md` 只覆盖随影；栏匠没有 FR / 验收编号，
+  所以"做完没有"现在只能靠 `progress.md` 叙述，无法像随影那样逐条打勾。
+- **无 CHANGELOG 条目与 release notes**：`CHANGELOG.md` 首行写明只管随影；
+  `docs/release-notes-*.md` 也没有栏匠的 0.2.0。0.2.0 至今只有 `dist/栏匠BarWright_v0.2.0.exe`
+  一个本地产物，**从未发布**（`gh release list` 只有随影 v1.3.0–v1.5.6）。
+
+**其余待办**
+
 - **Q-1**：`resources/app.manifest` 的 XML 注释残留 `runas` 字样，与「全程不提权」
   表述矛盾；已登记为 v1.5 遗留待办，不阻塞发布，待清理。
 - **XAML 消费者共存**：同一 explorer 只能有一个实时诊断连接。栏匠隐藏标签与随影着色同时开启时，
-  后连接者接管增量事件流；任务栏重建后先连接者的句柄会失效。本组只保证单独运行可靠，
-  共存仲裁（错峰重连/共享订阅）未做。
+  后连接者接管增量事件流；任务栏重建后先连接者的句柄会失效。**用户 2026-12-01 裁定：
+  保持现状、只写文档**（README 已升级为"已知限制"），共存仲裁（错峰重连/共享订阅）不做。
 - **副屏**：只处理主任务栏的 `TaskbarGlomLevel`；`MMTaskbarGlomLevel` 未跟随开关。
+- **栏匠无开机自启**：`wb-shell` 里没有 autostart 模块，随影的 `autostart.rs` 也还没搬进壳。
 - **载荷卸载**：GlomTap 无法卸载，关闭开关或退出后仍驻留 explorer（按 `labels.state` 待命），
   重启 explorer 后消失；与随影的"载荷副本不清理"是同一类有意设计。
+  实测本机 `%LOCALAPPDATA%\BarWright\` 已堆了 5 份 `GlomTap_v0.2.0_<指纹>.dll`（每个构建一份）。
 - 悬停高亮块（S-32 / S-34~S-37）：生产载荷尚未实现。
 - 多显示器：1.x 只处理含任务栏的主屏。
-- 崩溃恢复：`RegisterApplicationRestart` 仅在注释里，未接线。
+- 崩溃恢复：`RegisterApplicationRestart` 仅在注释里，未接线（`restart.rs` 不存在）。
 - 日志：单文件追加 + 262144 字节轮转，未实现按天切分。
 - 载荷副本：`%LOCALAPPDATA%\ShadeBar\ShadeBarTap_v*.dll` 无清理（有意设计）。
 - 自启项跟随"最后运行的那个 exe"：从 `target\` 启动过就指回 `target\`。
 - 非 TTB 的第三方诊断消费者若在随影自动重连之后才连接，仍需手动哨兵兜底。
 - 既有 clippy 风格 warning 约 70 条（dead_code 46 + 风格 lint 若干），**本轮零新增**，未清。
+- 栏匠只有一个预览入口（根目录 `2. 随影ShadeBar一键启动预览.bat` 只拉随影），
+  栏匠要手动跑 `target\...\barwright-app.exe`。
 
 ---
 
@@ -402,7 +458,7 @@ cd "E:\Projects\BarWright"
 
 # 宿主 / 测试 / 打包
 cargo build --release --bin shadebar-app --bin barwright-app
-cargo test --release --workspace       # 297 passed, 1 ignored
+cargo test --release --workspace       # 298 passed, 1 ignored
 cargo clippy --workspace --all-targets # 0 error
 powershell -ExecutionPolicy Bypass -File build.ps1                  # 随影
 powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright
