@@ -15,10 +15,14 @@
 //!
 //! # 退出时的系统还原
 //!
+//! 两个开关都在退出时**把系统还给原状**，但**不动配置**——配置记的是用户意愿，
+//! 下次启动仍按它重新应用（与「设置页关掉窗口不丢设置」是同一套语义）：
+//!
 //! * 「隐藏标签」退出前写回 `show`：载荷常驻 explorer，不留一个"标签永远不见"
 //!   的状态给下一次启动之外的时机收拾；
-//! * 「不合并」**不**随退出还原：它是用户选定的系统设置，托盘退出不等于关功能；
-//!   只有用户在菜单里关掉开关才写回原值。
+//! * 「不合并」写回启用前记录的原值并删除 `glom-unmerge.state`：这样**退出栏匠 =
+//!   任务栏回到系统原样**，用户不必记得"我上次是不是还开着它"。用户没打开过这个
+//!   开关时一次也不碰注册表（见 `should_restore_unmerge`）。
 //!
 //! # 退出码
 //!
@@ -227,7 +231,7 @@ impl App {
                 if let Some(hwnd) = self.hwnd {
                     self.tray.remove(hwnd, TRAY_UID);
                 }
-                self.stop_hide_labels();
+                self.restore_system_on_exit();
                 self.note("退出", "用户从托盘菜单退出");
                 HostAction::Exit
             }
@@ -347,6 +351,16 @@ impl App {
         }
     }
 
+    /// 退出前把系统还给原状：标签恢复显示，不合并写回原值。
+    ///
+    /// **不改配置**：下次启动仍按配置重新应用（见文件头「退出时的系统还原」）。
+    fn restore_system_on_exit(&mut self) {
+        self.stop_hide_labels();
+        if should_restore_unmerge(&self.settings) {
+            self.apply_unmerge(false);
+        }
+    }
+
     /// 退出前恢复标签显示。载荷无法卸载，也不值得为它重启 explorer；
     /// 让它留在 explorer 里按状态文件待命即可。
     fn stop_hide_labels(&mut self) {
@@ -440,6 +454,15 @@ impl App {
 /// 灰显项不会产生 `WM_COMMAND`，避免"点了没反应"。
 fn menu_flags(cfg: &settings::Settings, ready: bool) -> ([bool; 2], [bool; 2]) {
     ([cfg.unmerge, cfg.hide_labels], [!ready, !ready])
+}
+
+/// 退出时是否需要写回 `TaskbarGlomLevel` 的原值。
+///
+/// 只有用户**确实打开过**这个开关才需要还原——没打开过就一次也没写过注册表，
+/// 退出时也就不该去碰它。抽成纯函数是为了让这条约束能被测出来：
+/// 无论哪种实现被改成"退出时一律写回"，下面的测试都会失败。
+fn should_restore_unmerge(cfg: &settings::Settings) -> bool {
+    cfg.unmerge
 }
 
 /// `--version` 的一行输出：`<全名> v<版本>`，例如 `栏匠 BarWright v0.2.0`。
@@ -624,5 +647,27 @@ mod tests {
 
         let (_, grayed) = menu_flags(&cfg, false);
         assert_eq!(grayed, [true, true], "不可用时所有功能项都必须灰显");
+    }
+
+    /// 退出还原的判据：只有用户开着「不合并」时才写回注册表原值。
+    ///
+    /// 反向锁死：实现若被改成"退出时一律写回"，后两条断言立刻红。
+    #[test]
+    fn exit_restores_unmerge_only_when_user_turned_it_on() {
+        assert!(should_restore_unmerge(&settings::Settings {
+            unmerge: true,
+            hide_labels: false,
+        }));
+        assert!(
+            !should_restore_unmerge(&settings::Settings {
+                unmerge: false,
+                hide_labels: true,
+            }),
+            "只开着「隐藏标签」时不得碰注册表"
+        );
+        assert!(
+            !should_restore_unmerge(&settings::Settings::default()),
+            "默认（全关）时不得碰注册表"
+        );
     }
 }
