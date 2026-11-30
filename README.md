@@ -2,7 +2,7 @@
 
 > 本仓库同时容纳两个产品，共用 `wb-core` 等内部 crate，各自单独出包、单独发版：
 > **随影 ShadeBar**（已发布 v1.5.6，任务栏文字/图标自适应着色）与
-> **栏匠 BarWright**（v0.2.0，常驻托盘的任务栏工具；两个开关已实机验收：
+> **栏匠 BarWright**（v0.3.0，常驻托盘的任务栏工具；两个开关已实机验收：
 > 不合并任务栏按钮、隐藏任务栏标签）。目录划分、依赖方向与新增功能的落位规则见
 > [`docs/00-repo-layout.md`](docs/00-repo-layout.md)，当前进度与续接说明见
 > [`progress.md`](progress.md)。
@@ -88,7 +88,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 | 项 | 要求 |
 |---|---|
-| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 1.5.6 / 栏匠 0.2.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
+| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 1.5.6 / 栏匠 0.3.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
 | 架构 | x86_64 |
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户（Medium IL），`asInvoker`，**全生命周期 UAC = 0** |
@@ -133,7 +133,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：不弹 UAC、
 不生成额外文件，可在任务管理器「启动」页停用。
 
-## 栏匠 BarWright（v0.2.0）
+## 栏匠 BarWright（v0.3.0）
 
 常驻托盘的任务栏工具，无设置页；右键托盘图标即可开关功能，菜单文案即功能名。
 
@@ -148,7 +148,10 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
   所以「退出栏匠」等于「先不生效」，不等于「把设置忘了」。
 * 注入用互斥体 `Local\BarWright.GlomTap.Loaded.v1` 防重复加载。**同一 explorer 只能有一个
   XAML 实时消费者**，与随影的着色载荷同时开启会互抢事件流，建议只开其中一个。
-* 命令：`--status` 打印身份与数据目录；`--version` 打印 `栏匠 BarWright v0.2.0`。
+* 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
+  `栏匠 BarWright` / `0.3.0.0` / `OriginalFilename=栏匠BarWright_v0.3.0.exe`；
+  托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
+* 命令：`--status` 打印身份与数据目录；`--version` 打印 `栏匠 BarWright v0.3.0`。
 
 ## 构建
 
