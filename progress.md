@@ -1,19 +1,19 @@
 # 随影 ShadeBar · 项目进展快照
 
-> **最后更新**：2026-11-27（v1.5.5 收尾）
+> **最后更新**：2026-11-30（v1.5.6 修缺陷 + 家族仓库骨架落地）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
-> **状态一句话**：冷开机后新开程序指示条灰色的根因已定位并根治——
-> Windows XAML 诊断在单进程内只有一个实时消费者，后连接者（TranslucentTB 的
-> ExplorerTAP）会独占增量事件流。v1.5.5 起载荷在首连后自动重连、并在 TTB
-> 每次启动时重新夺回席位；真冷开机已验收通过（新图标指示条为白色）。
+> **状态一句话**：v1.5.5 的冷开机指示条修复已验收；v1.5.6 起本仓库升级为
+> 「栏匠 BarWright」家族仓库（随影 + 栏匠两个产品共用 `wb-core`），
+> 本轮修的是缺陷（`--version` 版本来源取错、`build.ps1` 覆盖 `dist\` 同版本历史件、
+> 文档过期），随影用户可见行为无变化。
 
 ---
 
 ## 0. 新对话先做这几件事
 
-1. `git log -8 --oneline` —— HEAD 为 v1.5.5 收尾提交，其下是两组修复与证据归档。
-2. `cargo test --release` —— 应全绿（**235 项**：app 136 + core 97 + doc 2，1 ignored）。
+1. `git log -8 --oneline` —— HEAD 为 v1.5.6 修缺陷提交，其下是家族仓库骨架与 v1.5.5 收尾。
+2. `cargo test --release` —— 应全绿（**250 项**：app 136 + wb-core 103 + wb-glom 3 + barwright-app 5 + doc 3，1 ignored）。
 3. 读 `evidence/INVESTIGATION-STATUS.md` —— 根因、实证数据与最终结论，别重走已排除方向。
 4. 预览：双击 `2. 随影ShadeBar一键启动预览.bat`（重编并启动 `target\` 最新版，不覆盖 `dist\`）。
    打包：`powershell -ExecutionPolicy Bypass -File build.ps1`。
@@ -27,12 +27,13 @@
 
 | 项 | 值 |
 |---|---|
-| 版本号 | **1.5.5**（`Cargo.toml` → `[workspace.package] version`，唯一来源） |
-| 发布产物 | `dist/随影ShadeBar_v1.5.5.exe`；GitHub Release `v1.5.5` |
-| 载荷文件名 | `ShadeBarTap_v1.5.5_<内容指纹>.dll`（指纹保证内容变必换新文件） |
+| 版本号 | **1.5.6**（`crates/shadebar-app/Cargo.toml` → `[package] version`，产品版本的唯一来源；根 `Cargo.toml` 的 `[workspace.package] version` 只管内部库 `wb-core`/`wb-glom`，不参与产品版本） |
+| 发布产物 | `dist/随影ShadeBar_v1.5.5.exe`（已发布件存档，MD5 `6DD6DB2237AD7C711B1141FC4A367FDF`，与 GitHub Release `v1.5.5` 一致）；v1.5.6 由 `build.ps1` 出包，产物名 `随影ShadeBar_v1.5.6.exe` |
+| 载荷文件名 | `ShadeBarTap_v1.5.5_<内容指纹>.dll`（指纹保证内容变必换新文件；载荷是独立发版物，版本号不随 exe 走） |
 | 门禁 | 5/5（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标） |
 
 `dist/` 保留历史版本 exe（用户要求，便于回滚）；exe 不进仓库，只走 GitHub Releases。
+**`dist/` 是已发布件存档，不是构建输出目录**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，新构建另存为 `<产物名>.new.exe`。
 版本规则：严格 SemVer 2.0.0，修 bug = PATCH，新功能 = MINOR。
 
 ---

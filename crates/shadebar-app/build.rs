@@ -5,8 +5,10 @@
 //! 传递依赖与一层不必要的编译；本项目只需要"跑一次 rc.exe"这一件事，
 //! 自写 40 行即可，且能精确控制 `/I`（生成的头文件在 `OUT_DIR`）。
 //!
-//! 版本号只有 `Cargo.toml` 一个来源：本脚本用 `CARGO_PKG_VERSION` 生成
-//! `OUT_DIR/sb_version.h`，`app.rc` 通过宏引用它。故
+//! 版本号只有本 crate 的 `Cargo.toml` 一个来源：本脚本用 `CARGO_PKG_VERSION`
+//! （= `crates/shadebar-app/Cargo.toml` 的 `[package] version`，**不读 workspace、
+//! 不读 wb-core 的版本**）生成 `OUT_DIR/sb_version.h`，`app.rc` 通过宏引用它。
+//! 运行时 `--version` / 关于页也读同一个 `CARGO_PKG_VERSION`，故
 //! **文件名 / 关于页 / exe 属性三处版本不可能漂移**（FR-16 / A-16）。
 //!
 //! # 为什么这里允许 `panic!`
@@ -140,7 +142,7 @@ fn render_version_header(version: &str) -> String {
     // code_page(65001) 下由 rc.exe 正确转成 UTF-16 写入资源。
     let mut s = String::new();
     s.push_str("// 由 crates/shadebar-app/build.rs 自动生成，请勿手工编辑。\n");
-    s.push_str("// 版本号来源：Cargo.toml 的 [workspace.package] version\n");
+    s.push_str("// 版本号来源：crates/shadebar-app/Cargo.toml 的 [package] version（本 crate 自身）\n");
     s.push_str("#pragma code_page(65001)\n\n");
     s.push_str("#ifndef SB_VERSION_H\n#define SB_VERSION_H\n\n");
     s.push_str(&format!("#define SB_VERSION_CSV {csv}\n"));

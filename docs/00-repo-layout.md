@@ -15,7 +15,7 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 ├─ crates/
 │  ├─ wb-core/                 # 现状 纯逻辑：采样/判定/颜色 + identity（产品身份）+ feature（功能契约）
 │  │                           往这里只加"两个产品都要"的东西；加 UI、加窗口一律驳回
-│  ├─ shadebar-app/            # 现状 随影 exe 1.5.5：仍自带 recolor/ ui/ tray/ config.rs
+│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 recolor/ ui/ tray/ config.rs
 │  │                           # 阶段二 只剩 main.rs（装配点），其余全部搬走
 │  ├─ barwright-app/           # 现状 栏匠 exe 0.1.0：只有 CLI 骨架
 │  │                           # 阶段二 加托盘与设置窗口，成为栏匠唯一装配点
@@ -26,7 +26,7 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 ├─ resources/                  图标、manifest、中英 TSV 文案 # 阶段二 按产品分目录
 ├─ docs/                       需求、架构、发布说明；本文件是布局领域的唯一定义
 ├─ tools/                      验收与取证脚本，只读产物与注册表，不改业务代码
-├─ dist/                       历史出包 v1.3.0~v1.5.5，进 git 只为对账
+├─ dist/                       历史出包 v1.3.0~v1.5.6，进 git 只为对账
 └─ evidence/                   真机取证输出，不是源码，删掉不影响构建
 ```
 
@@ -83,7 +83,16 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 4. **注册一行。** 在目标产品 `src/main.rs` 的功能清单里加一个数组元素（不是 `if`）。这是全仓库唯一允许出现该功能名的业务代码位置。
 5. **可选：独立载荷。** 需要注入 DLL 或独立子进程时，建 `payload/<feature>/`，并在 `build.ps1` 的打包清单加一行（`-Product` 决定谁把哪个载荷塞进包）；不需要就跳过，不许预先建空目录。
 
-验收（硬）：改前先打包记下 `Get-FileHash`，改完再打一次，**两次 hash 必须相同**。不同就说明代码漏进了随影，回查第 3 步是否多加了依赖、第 4 步是否把功能名写进了壳。`cargo tree -p shadebar-app` 里出现 `wb-<name>` 一律视为未拆干净。
+验收（硬）：**不能拿"改前改后两次打包的 hash 相同"当判据**——PE 的 `TimeDateStamp`（偏移 128 及其副本 646052）每次链接都会变，同一份源码同机连编两次就有 2 字节差异，hash 必然不同。这条判据永远不可能成立，只会用噪声淹没真正的漏依赖。**字节级相同不是可用的验收标准**，因为 PE 时间戳每次构建都变。
+
+改用下面四条可机械执行的判据：
+
+1. **依赖树干净**：`cargo tree -p shadebar-app` 里不出现任何只属于别的产品的 crate（`wb-glom` 等）；`cargo tree -p barwright-app` 里不出现 `shadebar-app`。
+2. **体积不回归**：随影 exe 的**体积**相对改造前增幅 ≤ 2%。体积是唯一与代码布局无关的量——改名会改符号名，经 LTO 后整个二进制重新布局，字节不同是必然的，但**体积不变**。（实测：改造前后同为 701952 B，差异 0。）
+3. **三处版本一致**：随影 exe 的 `--version`、关于页、exe 属性（VERSIONINFO）三处版本号仍然一致，且都来自产品 crate 自己的 `[package] version`。
+4. **测试未退化**：`cargo test --release` 全绿，既有测试一项未删未改。
+
+"改造前的 exe"怎么取（可复现）：`git worktree add <临时目录> <改前提交>` → 把 `payload/build/ShadeBarTap.dll` 复制进 worktree（它是 gitignore 的本地产物，worktree 不会自动带过去，缺了 `build.rs` 会直接 panic）→ `cargo build --release -p shadebar-app`。对比时**只看体积**，不要比 hash；用完 `git worktree remove --force` 清理。
 
 ---
 
@@ -148,3 +157,13 @@ app 代码合计约 2 万行，阶段二目标是 `shadebar-app` 只剩 `main.rs
 | 两个 exe 都能出包：`.\build.ps1 -Product shadebar` 与 `.\build.ps1 -Product barwright` | 每次交付前；改 `build.ps1`、`resources/`、`identity`（产品名、数据目录、管道名、图标）后必跑两条 | 有一个产品发不出去，或两个产品串了身份。串身份的症状：两个 exe 抢同一个互斥体（第二个直接退出）、写同一份 `config.json`、日志混在一个文件 | 不许给 `-Product` 写死默认值让 barwright 走 shadebar 的路径；不许手工改 exe 文件名代替打包（`identity` 常量不跟着变）；不许只跑一个产品就宣布通过 |
 
 身份门禁的独立验收比出包更硬：同时启动 `shadebar-app.exe` 与 `barwright-app.exe`，两者都必须常驻，日志分别落在各自数据目录；任一退出即说明 `identity` 没接上。若阶段一的 `-Product` 开关尚未合并，可临时用 `cargo build -p shadebar-app -p barwright-app` 顶上，但不得以此代替出包门禁跨过任何一个版本。
+
+---
+
+## 6. 命名沿革
+
+- **`crates/shadebar-core` → `crates/wb-core`**（包名 `shadebar-core` → `wb-core`，Rust 路径 `shadebar_core::` → `wb_core::`），发生在提交 `16dc4fb`（`refactor(repo): 拆出 wb-core 并落地双产品骨架`，2026-11-30）。
+- **为什么改**：仓库从"随影单产品"变成"栏匠 BarWright 家族仓库"，共享核心要同时服务两个产品，名字里不能再带产品名。`wb-core` 是"家族共享核心"的通用名，与具体产品无关。
+- **改名的红线**：只改 crate 名与 Rust 路径，**一个用户可见的字符串都没动**——单实例互斥体 `Local\ShadeBar.SingleInstance`、数据目录 `ShadeBar`、日志前缀 `shadebar-`、判定管道 `\\.\pipe\ShadeBar.<pid>`、激活管道 `\\.\pipe\ShadeBar.activate`、应用标识 `Yi-One1.ShadeBar` 全部逐字不变。原因是注入载荷 DLL（C++，独立编译、独立发版）逐字依赖它们，改一个就整条链路静默失效。
+- **怎么读历史文档**：`docs/02-architecture.md`、`docs/spike-report.md`、`docs/qa-report.md`、`docs/release-notes-*.md`、`evidence/` 里的 `shadebar-core` / `shadebar_core` 是**当时决策的历史记录，一律不改写**——改了就失真。读它们时把 `shadebar-core` 理解成"今天的 `wb-core`"即可；**现状以本文为准**。
+- **版本号的归属**：随影的产品版本由 `crates/shadebar-app/Cargo.toml` 的 `[package] version` 持有；根 `Cargo.toml` 的 `[workspace.package] version` 只管内部库（`wb-core`、`wb-glom`）。两者可以不同，**不要**用库版本冒充产品版本。

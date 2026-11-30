@@ -273,14 +273,40 @@ $built = Join-Path $Root "target\$TargetTriple\release\$crateName.exe"
 if (-not (Test-Path $built)) { Fail "build artifact not found: $built" }
 
 # ---------------------------------------------------------------------------
-# 5. copy to dist\ (keep prior versions; only overwrite the same version)
+# 5. copy to dist\
+#
+# dist\ is an ARCHIVE of published artifacts, not a scratch output folder.
+# One version number must have exactly ONE binary that can ever have been
+# published: if dist\<artifact> already exists it IS the published file
+# (same name = same release), so overwriting it with a fresh build would
+# silently replace the historical artifact. That happened once already
+# (the v1.5.5 file in dist\ was replaced by a rebuild), which is why the
+# rule below is now enforced instead of being a convention:
+#
+#   target missing -> copy there (first build of this version)
+#   target exists  -> keep the original, save the new build as <artifact>.new.exe
+#
+# dist\verify\ and dist\compare\ are NOT archives: they are regenerated
+# comparison artifacts of every run (and are gitignored), so they are
+# overwritten on purpose.
 # ---------------------------------------------------------------------------
 Write-Step 'Copy to dist\'
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | Out-Null }
-# Keep prior versions: only the SAME version is overwritten (rollback / diff).
-Copy-Item $built $distExe -Force
-Write-Host "    $distExe"
-$formalSize = (Get-Item $distExe).Length
+$keptExisting = $false
+if (Test-Path $distExe) {
+    $newExe = Join-Path $distDir "$productBase.new.exe"
+    Copy-Item $built $newExe -Force
+    Write-Host "    [keep] same-version artifact already exists, keeping the original: $distExe"
+    Write-Host "    [new ] this build was saved as: $newExe"
+    Write-Host '    [note] dist\ is the published-artifact archive; pick the right one before release.'
+    $keptExisting = $true
+    $gatedExe = $newExe
+} else {
+    Copy-Item $built $distExe -Force
+    Write-Host "    $distExe"
+    $gatedExe = $distExe
+}
+$formalSize = (Get-Item $gatedExe).Length
 
 # ---------------------------------------------------------------------------
 # 6. gates (shared by all three artifacts)
@@ -370,7 +396,7 @@ if ($SkipChecks) {
     Write-Host 'WARNING: -SkipChecks used, all gates skipped. Do not ship this artifact.' -ForegroundColor Yellow
     exit 0
 }
-foreach ($f in (Invoke-Gates $distExe 'formal' $true $isShadebar)) { $allFailures.Add($f) }
+foreach ($f in (Invoke-Gates $gatedExe 'formal' $true $isShadebar)) { $allFailures.Add($f) }
 
 # ---------------------------------------------------------------------------
 # 7. VERIFY artifact (task #9: second profile, same gates) - shadebar only
@@ -420,7 +446,12 @@ if (-not $isShadebar) {
 # ---------------------------------------------------------------------------
 Write-Step 'Summary'
 Write-Host ("    product  : {0} ({1})" -f "$productCn$productEn", $crateName)
-Write-Host ("    artifact : {0}" -f $distExe)
+Write-Host ("    artifact : {0}" -f $gatedExe)
+if ($keptExisting) {
+    Write-Host ("    archived : {0} (original kept, not overwritten)" -f $distExe)
+} else {
+    Write-Host ("    archived : {0} (first write of this version)" -f $distExe)
+}
 Write-Host ("    size     : {0} KB (soft {1} KB / hard {2} KB)" -f ([Math]::Round($formalSize / 1KB, 1)), $SoftLimitKb, $HardLimitKb)
 if ($isShadebar) {
     Write-Host ("    version  : {0}" -f "$version.0")

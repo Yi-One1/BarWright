@@ -13,11 +13,11 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 配合 TranslucentTB 使用：任务栏透明/模糊后，时钟、日期、托盘图标在浅色壁纸上
 容易糊成一片，在深色壁纸上又会发灰；随影按**当前这块背景**自动决定深浅。
 
-> **当前版本：v1.5.5**。修复**冷开机后新开程序指示条灰色**：Windows XAML 诊断在
-> 单进程内只有一个实时消费者，TranslucentTB 的 `ExplorerTAP` 后连接会独占增量
-> `Add/Remove` 事件流。现在载荷会在首连后自动重连，并在 TranslucentTB 每次启动时
-> 重新夺回席位；已通过真冷开机验收。其余能力与 v1.5.4 相同，更早版本见
-> [`CHANGELOG.md`](CHANGELOG.md)。
+> **最新已发布版本：v1.5.5**（当前代码为 **v1.5.6**，尚未发布）。v1.5.5 修复
+> **冷开机后新开程序指示条灰色**：Windows XAML 诊断在单进程内只有一个实时消费者，
+> TranslucentTB 的 `ExplorerTAP` 后连接会独占增量 `Add/Remove` 事件流。现在载荷会在
+> 首连后自动重连，并在 TranslucentTB 每次启动时重新夺回席位；已通过真冷开机验收。
+> 其余能力与 v1.5.4 相同，更早版本见 [`CHANGELOG.md`](CHANGELOG.md)。
 >
 > **下载**：[v1.5.5 Release](https://github.com/Yi-One1/ShadeBar/releases/tag/v1.5.5)
 > 提供单文件 exe，免安装；`dist/` 不随仓库分发二进制。
@@ -172,14 +172,17 @@ target/x86_64-pc-windows-msvc/release/shadebar-app.exe
 ## 目录
 
 ```text
-crates/shadebar-core/     共享核心库（无 UI / 无窗口 / 可单测）：引擎、几何、直方图、判定
-crates/shadebar-app/      主程序：Win32/COM 适配、设置页、托盘、单实例、注入与 IPC
+crates/wb-core/           家族共享核心库（无 UI / 无窗口 / 可单测）：引擎、几何、直方图、判定 + 身份 + 功能契约
+crates/wb-glom/           「任务栏不合并 + 隐藏标签」功能（栏匠专用，阶段一仅契约空壳）
+crates/shadebar-app/      随影主程序：Win32/COM 适配、设置页、托盘、单实例、注入与 IPC
+crates/barwright-app/     栏匠主程序：阶段一只有 CLI 骨架（--version / --status / --help）
 payload/                  C++ 注入载荷（TAP + XAML 诊断 + 画刷改写），编进 exe
 resources/                图标、清单、Win32 资源脚本、内嵌双语文案（lang/*.tsv）
 tools/                    回归检查（check_payload_sync.py / check_reconnect_logic.py）、探针与验证脚本
+docs/00-repo-layout.md    家族仓库的目录与依赖规则（唯一定义）
 docs/03-recolor-mechanism.md  改色机制、元素定位表与全部踩坑记录
 evidence/recolor-spike/   真机证据（改色/还原截图 + 载荷日志）
-dist/                     发布产物（不进仓库，只走 GitHub Releases）
+dist/                     发布产物（不进仓库，只走 GitHub Releases；同名即已发布件，构建不覆盖）
 ```
 
 ## 许可

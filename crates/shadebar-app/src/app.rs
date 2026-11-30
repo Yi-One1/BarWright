@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use wb_core::color::Rgba;
 use wb_core::engine::EngineConfig;
 use wb_core::win::to_wide;
-use wb_core::{PRODUCT_NAME, SbResult, VERSION};
+use wb_core::{PRODUCT_NAME, SbResult};
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -255,7 +255,7 @@ impl App {
                     let _ = self.export_diagnostics();
                 }
                 ViewAction::CopyVersion => {
-                    let text = format!("{PRODUCT_NAME} v{VERSION}");
+                    let text = format!("{PRODUCT_NAME} v{}", crate::PRODUCT_VERSION);
                     if !set_clipboard_text(&text) {
                         note("clipboard write failed (version shown in About page)");
                     }
@@ -389,10 +389,11 @@ impl App {
         let diag = st.diag.clone();
         drop(st);
         let env = format!(
-            "product={PRODUCT_NAME}\nversion=v{VERSION}\nlang={:?}\n\
+            "product={PRODUCT_NAME}\nversion=v{}\nlang={:?}\n\
              english_embedded={}\nfeatures=verify=off\n\
              diag_samples={}\ndiag_y_milli={}\ndiag_cost_us={}\ndiag_valid_px={}\n\
              note=environment info is deliberately non-identifying (NFR-10/A-22)\n",
+            crate::PRODUCT_VERSION,
             self.language(),
             crate::ui::i18n::has_english(),
             diag.samples,

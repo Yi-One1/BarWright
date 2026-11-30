@@ -1,5 +1,8 @@
 # 随影 ShadeBar — 系统架构设计与任务分解
 
+> **本文中的 crate 名为历史命名**（写作时共享核心叫 `shadebar-core`，现已更名为 `wb-core`）；
+> 本文正文一律保留原样、不改写，**现状以 [`docs/00-repo-layout.md`](00-repo-layout.md) 为准**。
+
 | 项 | 内容 |
 |---|---|
 | 文档编号 | SHD-ARC-001 |

@@ -61,9 +61,22 @@ use std::sync::Arc;
 #[cfg(feature = "verify")]
 use std::path::PathBuf;
 
-use wb_core::{PRODUCT_NAME, VERSION};
+use wb_core::PRODUCT_NAME;
 
 use crate::config::SettingKey;
+
+/// 随影产品版本。**唯一来源是本 crate 的 `Cargo.toml` 的 `[package] version`**
+/// （当前为显式 `1.5.6`，不继承 workspace）。
+///
+/// 刻意**不用** `wb_core::VERSION`：那是家族共享库（wb-core）的版本，
+/// 与产品版本是两个东西，共用同一个值只是"现在恰好相等"。
+/// FR-16 / A-16 要求「产物文件名 / 关于页 / exe 属性（VERSIONINFO）」三处版本号一致，
+/// 而 exe 属性由 `build.rs` 用**本 crate 的** `CARGO_PKG_VERSION` 生成，
+/// 因此这三处的唯一共同来源只能是本 crate 的 `CARGO_PKG_VERSION`。
+///
+/// 库版本若与产品版本不同，那是正常的（例如 wb-core 1.5.5 / 随影 1.5.6），
+/// 不得因此让产品版本跟着库走。
+const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 正常退出。
 const EXIT_OK: u8 = 0;
@@ -187,7 +200,7 @@ fn run_verify(args: &mut impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 /// 打印 `产品名 v版本`，用于 A-16「三处版本号一致」的自动化核对。
 fn print_version() -> ExitCode {
     let mut out = std::io::stdout();
-    let _ = writeln!(out, "{PRODUCT_NAME} v{VERSION}");
+    let _ = writeln!(out, "{PRODUCT_NAME} v{PRODUCT_VERSION}");
     let _ = out.flush();
     ExitCode::from(EXIT_OK)
 }
@@ -195,7 +208,7 @@ fn print_version() -> ExitCode {
 /// 打印命令行用法。
 fn print_usage() -> ExitCode {
     let mut out = std::io::stdout();
-    let _ = writeln!(out, "{PRODUCT_NAME} v{VERSION}");
+    let _ = writeln!(out, "{PRODUCT_NAME} v{PRODUCT_VERSION}");
     let _ = writeln!(out, "Usage:");
     let _ = writeln!(out, "  --version, -V              print version and exit");
     let _ = writeln!(out, "  --ui                       open settings window (stage check)");

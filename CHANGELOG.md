@@ -1,8 +1,36 @@
 # Changelog
 
 All notable changes to 随影 ShadeBar are documented here. The version is a single
-source of truth in `Cargo.toml` (`[workspace.package] version`), also used for the
-artifact filename, the About page and the exe VERSIONINFO (FR-16 / A-16).
+source of truth in `crates/shadebar-app/Cargo.toml` (`[package] version`), also used
+for the artifact filename, the About page and the exe VERSIONINFO (FR-16 / A-16).
+The workspace-level version only covers the internal libraries (`wb-core`, `wb-glom`).
+
+## [1.5.6] - 2026-11-30
+
+### Fixed
+
+- **`--version` 打印的版本号来源取错**：随影原来打印的是家族共享库（`wb-core`）的
+  版本，而 exe 属性（VERSIONINFO）用的是随影自己的版本。两者此刻恰好都等于 1.5.5，
+  但家族库一旦升版，产物文件名 / 关于页 / exe 属性三处版本号就会当场不一致
+  （FR-16 / A-16 破）。现在 `--version`、托盘「关于」、诊断包环境信息统一读
+  `crates/shadebar-app/Cargo.toml` 的 `[package] version`。
+- **`build.ps1` 会用同名新构建覆盖 `dist\` 里的同版本历史产物**：`dist\` 是
+  「已发布件存档」，同一个版本号只应有一份可能被发布过的二进制。现在目标文件已存在时
+  **不再覆盖**，本次新构建改存为 `<产物名>.new.exe` 并在输出里明示。
+
+### Changed
+
+- 仓库重构为「栏匠 BarWright」家族仓库：共享核心 crate 由 `shadebar-core` 更名为
+  `wb-core`（身份字符串与随影用户可见行为一字未改），新增 `wb-glom` 与
+  `barwright-app` 两个新成员。详见 `docs/00-repo-layout.md`。
+- 随影 exe 体积与改造前一致（701952 B，差异 0），二进制字节不同是 LTO 代码布局
+  重排所致（改名改了符号名），**不是** 体积回归。
+
+### Validation
+
+- 单元测试 250 项通过（app 136 / wb-core 103 / wb-glom 3 / barwright-app 5 / doc 3，
+  1 ignored），较 1.5.5 的 235 项只增不改。
+- `build.ps1` 两个产品各跑一遍，随影五项门禁全绿。
 
 ## [1.5.5] - 2026-11-27
 
