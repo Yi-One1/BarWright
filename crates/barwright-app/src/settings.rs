@@ -17,7 +17,7 @@ use wb_recolor::settings::ColorSettings;
 use wb_shell::config_store;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = 2 + ColorSettings::COUNT;
+pub const ITEM_COUNT: usize = 2 + ColorSettings::TOTAL_COUNT;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -117,11 +117,18 @@ mod tests {
         let values = Settings::default().to_values();
         assert_eq!(values.len(), ITEM_COUNT, "落盘数组长度必须等于项数");
         assert_eq!(&values[..2], &[0, 0], "两个任务栏开关默认关");
-        // 着色项：总开关关，其余默认开。
+        // 着色项：总开关关，其余布尔项默认开；数值与颜色取声明的默认值。
         assert_eq!(values[ITEM_COLOR_BASE], 0, "着色总开关默认关");
+        let bools_end = ITEM_COLOR_BASE + ColorSettings::COUNT;
         assert!(
-            values[ITEM_COLOR_BASE + 1..].iter().all(|v| *v == 1),
-            "着色子项默认全部打开"
+            values[ITEM_COLOR_BASE + 1..bools_end].iter().all(|v| *v == 1),
+            "着色布尔子项默认全部打开"
+        );
+        let expected = ColorSettings::default().to_values();
+        assert_eq!(
+            &values[bools_end..],
+            &expected[ColorSettings::COUNT..],
+            "数值与颜色项的默认值必须原样落盘"
         );
     }
 

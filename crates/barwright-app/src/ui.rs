@@ -28,12 +28,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use wb_core::feature::{Availability, Feature};
 use wb_core::identity::ProductIdentity;
 use wb_glom::{labels, unmerge, GlomFeature};
-use wb_recolor::settings::ColorSwitch;
+use wb_recolor::settings::{
+    choice_options, field_title, ColorSwitch, COLOR_FIELDS, NUMBER_FIELDS,
+};
 use wb_recolor::{Hooks, RecolorService};
 use wb_shell::{config_store, logging};
 use wb_ui::{
-    assemble, Capabilities, Group, ItemId, Model, ProductInfo, SectionContent, SectionId, Toggle,
-    UiCommand, UiHost,
+    assemble, Capabilities, ChoiceOption, Field, Group, ItemId, Model, ProductInfo, SectionContent,
+    SectionId, Toggle, UiCommand, UiHost,
 };
 
 use crate::settings;
@@ -174,6 +176,75 @@ impl Runtime {
         Ok(())
     }
 
+    /// 设置一个数值项。范围由功能 crate 收口（越界会夹住，不报错）。
+    ///
+    /// # Errors
+    ///
+    /// 未知键。
+    pub fn set_number(&mut self, id: &ItemId, value: i64) -> Result<(), String> {
+        let key = id.as_str();
+        match self.settings.color.set_number(key, value) {
+            Some(true) => {
+                // 越界值会被夹住，日志要记夹之后的值，否则对不上界面。
+                let actual = self.settings.color.number(key).unwrap_or(value);
+                let label = field_title(key).unwrap_or(key);
+                self.note("配置", &format!("{label} → {actual}，已保存"));
+                self.config_version = self.config_version.saturating_add(1);
+                self.save_quietly();
+                self.apply_color();
+                Ok(())
+            }
+            Some(false) => Ok(()),
+            None => Err(format!("未知控件：{id}")),
+        }
+    }
+
+    /// 设置一个颜色项。
+    ///
+    /// # Errors
+    ///
+    /// 未知键。
+    pub fn set_color(&mut self, id: &ItemId, argb: u32) -> Result<(), String> {
+        let key = id.as_str();
+        match self.settings.color.set_color(key, argb) {
+            Some(true) => {
+                self.note("配置", &format!("{}，已保存", field_title(key).unwrap_or(key)));
+                self.config_version = self.config_version.saturating_add(1);
+                self.save_quietly();
+                self.apply_color();
+                Ok(())
+            }
+            Some(false) => Ok(()),
+            None => Err(format!("未知控件：{id}")),
+        }
+    }
+
+    /// 设置一个下拉项。
+    ///
+    /// # Errors
+    ///
+    /// 未知键，或值不在选项里。
+    pub fn set_choice(&mut self, id: &ItemId, choice: &str) -> Result<(), String> {
+        let key = id.as_str();
+        let options = choice_options(key).ok_or_else(|| format!("未知控件：{id}"))?;
+        if !options.iter().any(|(v, _)| *v == choice) {
+            return Err(format!("{} 没有「{choice}」这个选项", field_title(key).unwrap_or(key)));
+        }
+        let changed = self.settings.color.set_choice(key, choice).unwrap_or(false);
+        if changed {
+            let label = field_title(key).unwrap_or(key);
+            let shown = options
+                .iter()
+                .find(|(v, _)| *v == choice)
+                .map_or(choice, |(_, label)| label);
+            self.note("配置", &format!("{label} → {shown}，已保存"));
+            self.config_version = self.config_version.saturating_add(1);
+            self.save_quietly();
+            self.apply_color();
+        }
+        Ok(())
+    }
+
     /// 把新值写进配置并落盘；值没变就什么都不做。
     ///
     /// **只碰配置，不碰系统**——系统那一步在调用方，测试因此可以只测这一段。
@@ -301,6 +372,17 @@ impl Runtime {
         }
     }
 
+    /// 只落盘、不写"→ 开/关"那行日志。数值与颜色项用它（值不是布尔，写不出"开/关"）。
+    fn save_quietly(&mut self) {
+        if let Err(e) = settings::save(
+            &config_store::config_path(),
+            self.config_version,
+            self.settings,
+        ) {
+            self.note("配置", &format!("保存失败：{e}"));
+        }
+    }
+
     fn persist(&mut self, what: &str, on: bool) {
         self.config_version = self.config_version.saturating_add(1);
         let state = if on { "开" } else { "关" };
@@ -417,8 +499,13 @@ impl UiHost for WindowHost {
     }
 
     fn command(&self, cmd: UiCommand) -> Result<(), String> {
-        let UiCommand::SetToggle { id, on } = cmd;
-        self.lock().set_toggle(&id, on)
+        let mut runtime = self.lock();
+        match cmd {
+            UiCommand::SetToggle { id, on } => runtime.set_toggle(&id, on),
+            UiCommand::SetNumber { id, value } => runtime.set_number(&id, value),
+            UiCommand::SetColor { id, argb } => runtime.set_color(&id, argb),
+            UiCommand::SetChoice { id, choice } => runtime.set_choice(&id, &choice),
+        }
     }
 
     fn data_dir(&self) -> Option<PathBuf> {
@@ -442,7 +529,8 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
             "color-basic",
             "基本",
             color_toggles(rt, &[ColorSwitch::Enabled, ColorSwitch::Follow]),
-        ),
+        )
+        .with_fields(number_fields(rt, &["color.interval", "color.threshold", "color.ewma"])),
         Group::new(
             "color-elements",
             "跟随配色的元素",
@@ -456,7 +544,12 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
                 ],
             ),
         )
-        .with_note("关掉的元素保持系统原色，不受自动配色影响。"),
+        .with_note("关掉的元素保持系统原色，不受自动配色影响。")
+        .with_fields({
+            let mut fields = number_fields(rt, &["color.alpha"]);
+            fields.extend(color_fields(rt));
+            fields
+        }),
         Group::new(
             "color-regions",
             "参与判定的区域",
@@ -469,7 +562,15 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
                 ],
             ),
         )
-        .with_note("整块关掉时，该区的元素也会一并停用。"),
+        .with_note("整块关掉时，该区的元素也会一并停用。")
+        .with_fields({
+            let mut fields = choice_fields(rt);
+            fields.extend(number_fields(
+                rt,
+                &["color.region-start", "color.region-width", "color.region-offset"],
+            ));
+            fields
+        }),
     ];
 
     assemble(
@@ -518,6 +619,52 @@ fn glom_toggles(rt: &Runtime, availability: Availability) -> Vec<Toggle> {
         .collect()
 }
 
+/// 按关键字取数值项，做成滑块。顺序即传入顺序。
+fn number_fields(rt: &Runtime, keys: &[&str]) -> Vec<Field> {
+    keys.iter()
+        .filter_map(|key| {
+            let spec = NUMBER_FIELDS.iter().find(|f| f.0 == *key)?;
+            let value = rt.settings.color.number(key).unwrap_or(spec.2);
+            Some(Field::number(
+                ItemId::new(*key),
+                spec.1,
+                value,
+                spec.3,
+                spec.4,
+                spec.5,
+                spec.6,
+            ))
+        })
+        .collect()
+}
+
+/// 八个分项色，做成取色器。
+fn color_fields(rt: &Runtime) -> Vec<Field> {
+    COLOR_FIELDS
+        .iter()
+        .map(|(key, label)| {
+            let argb = rt.settings.color.color(key).unwrap_or(0xFFFF_FFFF);
+            Field::color(ItemId::new(*key), *label, argb)
+        })
+        .collect()
+}
+
+/// 两个下拉：判定粒度与强制配色方向。
+fn choice_fields(rt: &Runtime) -> Vec<Field> {
+    ["color.mode", "color.force"]
+        .iter()
+        .filter_map(|key| {
+            let title = wb_recolor::settings::field_title(key)?;
+            let options: Vec<ChoiceOption> = choice_options(key)?
+                .iter()
+                .map(|(value, label)| ChoiceOption::new(*value, *label))
+                .collect();
+            let current = wb_recolor::settings::choice_value(&rt.settings.color, key)?;
+            Some(Field::choice(ItemId::new(*key), title, current, options))
+        })
+        .collect()
+}
+
 fn color_toggles(rt: &Runtime, switches: &[ColorSwitch]) -> Vec<Toggle> {
     switches
         .iter()
@@ -554,7 +701,8 @@ fn data_dir_of(id: &ProductIdentity) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use wb_core::identity::BARWRIGHT;
-    use wb_recolor::settings::ColorSettings;
+    use wb_recolor::settings::{ColorSettings, COLOR_COUNT, NUMBER_COUNT};
+    use wb_ui::Control;
 
     fn runtime(unmerge: bool, hide_labels: bool) -> Runtime {
         Runtime::new(
@@ -596,6 +744,34 @@ mod tests {
             seen,
             2 + ColorSettings::COUNT,
             "开关数量必须等于 Key 的全集（2 个任务栏项 + 着色项）"
+        );
+    }
+
+    /// 模型里的每个字段都必须被功能 crate 认出来——滑块拖了没反应是最难查的一类 bug。
+    #[test]
+    fn every_model_field_is_known_to_the_feature() {
+        let rt = runtime(false, false);
+        let model = build_model_with(&rt, Availability::Ready);
+        let mut seen = 0;
+        for field in model
+            .sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .flat_map(|g| g.fields.iter())
+        {
+            let key = field.id.as_str();
+            let known = match &field.control {
+                Control::Number { .. } => rt.settings.color.number(key).is_some(),
+                Control::Color { .. } => rt.settings.color.color(key).is_some(),
+                Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
+            };
+            assert!(known, "字段 {key} 在功能 crate 里不存在");
+            seen += 1;
+        }
+        assert_eq!(
+            seen,
+            NUMBER_COUNT + COLOR_COUNT + 2,
+            "字段数量必须等于数值 + 颜色 + 两个下拉"
         );
     }
 

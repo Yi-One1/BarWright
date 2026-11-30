@@ -1,0 +1,255 @@
+//! 开关之外的控件：数值（滑块）、颜色、下拉。
+//!
+//! # 为什么不把开关也塞进同一个类型
+//!
+//! 开关是布尔、可以"设为"、可以在灰显时只显示原因；数值/颜色/下拉各有取值范围与
+//! 选项集。硬合成一个 `Item { kind }` 会让每个读取点都写一遍 `match`，而开关是
+//! 绝对多数——那笔税要由所有调用方常年支付。
+//!
+//! 所以分成两个平行概念：**开关**（[`crate::model::Toggle`]）与**字段**（[`Field`]），
+//! 同一张卡片里先排开关再排字段。代价是每条命令各有一个变体（见
+//! [`crate::model::UiCommand`]），收益是两侧都不用为对方的形状写分支。
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::ItemId;
+
+/// 一个非布尔控件。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Control {
+    /// 整数滑块。`unit` 是显示用的后缀（`"ms"`、`"%"`、空串）。
+    Number {
+        /// 当前值。
+        value: i64,
+        /// 下限（含）。
+        min: i64,
+        /// 上限（含）。
+        max: i64,
+        /// 步长。
+        step: i64,
+        /// 后缀，空串表示不带单位。
+        unit: String,
+    },
+    /// 颜色。`0xAARRGGBB`——与 `wb-core` 的落盘口径一致，前端只负责拆成 `#rrggbb`。
+    Color {
+        /// 当前颜色。
+        argb: u32,
+    },
+    /// 下拉。
+    Choice {
+        /// 当前选中的 `value`。
+        value: String,
+        /// 可选值，按显示顺序。
+        options: Vec<ChoiceOption>,
+    },
+}
+
+impl Control {
+    /// 人读的种类名。命令类型不匹配时用它报错，避免只说"参数不对"。
+    #[must_use]
+    pub const fn kind_name(&self) -> &'static str {
+        match self {
+            Self::Number { .. } => "数值",
+            Self::Color { .. } => "颜色",
+            Self::Choice { .. } => "下拉",
+        }
+    }
+}
+
+/// 下拉里的一项。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChoiceOption {
+    /// 稳定值（落盘用，不随文案变化）。
+    pub value: String,
+    /// 显示文案。
+    pub label: String,
+}
+
+impl ChoiceOption {
+    /// 造一项。
+    #[must_use]
+    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            value: value.into(),
+            label: label.into(),
+        }
+    }
+}
+
+/// 一个非布尔设置项。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Field {
+    /// 稳定 ID，与开关共用同一个命名空间（[`ItemId`]）。
+    pub id: ItemId,
+    /// 标题。
+    pub label: String,
+    /// 副标题。
+    pub hint: Option<String>,
+    /// 现在能不能改。
+    pub available: bool,
+    /// 不可用的原因；`available == false` 时必有值。
+    pub unavailable_reason: Option<String>,
+    /// 控件本体。
+    pub control: Control,
+}
+
+impl Field {
+    fn base(id: ItemId, label: impl Into<String>, control: Control) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            hint: None,
+            available: true,
+            unavailable_reason: None,
+            control,
+        }
+    }
+
+    /// 整数滑块。
+    #[must_use]
+    pub fn number(
+        id: ItemId,
+        label: impl Into<String>,
+        value: i64,
+        min: i64,
+        max: i64,
+        step: i64,
+        unit: impl Into<String>,
+    ) -> Self {
+        Self::base(
+            id,
+            label,
+            Control::Number {
+                // 构造时就把越界值收进范围：界面不该显示一个拖不到的值。
+                value: value.clamp(min, max),
+                min,
+                max,
+                step: step.max(1),
+                unit: unit.into(),
+            },
+        )
+    }
+
+    /// 颜色。
+    #[must_use]
+    pub fn color(id: ItemId, label: impl Into<String>, argb: u32) -> Self {
+        Self::base(id, label, Control::Color { argb })
+    }
+
+    /// 下拉。
+    #[must_use]
+    pub fn choice(
+        id: ItemId,
+        label: impl Into<String>,
+        value: impl Into<String>,
+        options: Vec<ChoiceOption>,
+    ) -> Self {
+        Self::base(id, label, Control::Choice {
+            value: value.into(),
+            options,
+        })
+    }
+
+    /// 补一行副标题。
+    #[must_use]
+    pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// 标记不可用并写明原因。
+    #[must_use]
+    pub fn unavailable(mut self, reason: impl Into<String>) -> Self {
+        self.available = false;
+        self.unavailable_reason = Some(reason.into());
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(name: &str) -> ItemId {
+        ItemId::new(name)
+    }
+
+    /// 越界值在构造时就被收进范围——界面不该显示一个拖不到的值。
+    #[test]
+    fn number_clamps_on_construction() {
+        let f = Field::number(id("n"), "间隔", 9000, 200, 5000, 100, "ms");
+        let Control::Number { value, min, max, .. } = f.control else {
+            panic!("必须是数值控件");
+        };
+        assert_eq!(value, 5000, "超上限要收到上限");
+        assert_eq!((min, max), (200, 5000));
+
+        let f = Field::number(id("n"), "间隔", 1, 200, 5000, 100, "ms");
+        let Control::Number { value, .. } = f.control else {
+            panic!("必须是数值控件");
+        };
+        assert_eq!(value, 200, "低于下限要抬到下限");
+    }
+
+    /// 步长为 0 会做出一个拖不动的滑块，构造时兜到 1。
+    #[test]
+    fn number_step_is_never_zero() {
+        let f = Field::number(id("n"), "间隔", 500, 200, 5000, 0, "ms");
+        let Control::Number { step, .. } = f.control else {
+            panic!("必须是数值控件");
+        };
+        assert_eq!(step, 1);
+    }
+
+    /// 三种控件的 JSON 形状就是前端读的形状。
+    #[test]
+    fn control_json_shape_is_stable() {
+        let n = serde_json::to_value(Field::number(id("i"), "间隔", 500, 200, 5000, 50, "ms"))
+            .expect("可序列化");
+        assert_eq!(n["control"]["kind"], "number");
+        assert_eq!(n["control"]["value"], 500);
+        assert_eq!(n["control"]["min"], 200);
+        assert_eq!(n["control"]["max"], 5000);
+        assert_eq!(n["control"]["step"], 50);
+        assert_eq!(n["control"]["unit"], "ms");
+
+        let c = serde_json::to_value(Field::color(id("c"), "时间颜色", 0xFF12_3456))
+            .expect("可序列化");
+        assert_eq!(c["control"]["kind"], "color");
+        assert_eq!(c["control"]["argb"], 0xFF12_3456u32);
+
+        let s = serde_json::to_value(Field::choice(
+            id("s"),
+            "判定粒度",
+            "per-region",
+            vec![
+                ChoiceOption::new("per-region", "分区独立"),
+                ChoiceOption::new("global", "全任务栏统一"),
+            ],
+        ))
+        .expect("可序列化");
+        assert_eq!(s["control"]["kind"], "choice");
+        assert_eq!(s["control"]["value"], "per-region");
+        assert_eq!(s["control"]["options"][1]["value"], "global");
+        assert_eq!(s["control"]["options"][1]["label"], "全任务栏统一");
+    }
+
+    /// 种类名要能说人话，命令类型不匹配时报错用得上。
+    #[test]
+    fn kind_names_are_readable() {
+        assert_eq!(
+            Field::number(id("n"), "x", 0, 0, 1, 1, "").control.kind_name(),
+            "数值"
+        );
+        assert_eq!(Field::color(id("c"), "x", 0).control.kind_name(), "颜色");
+        assert_eq!(
+            Field::choice(id("s"), "x", "a", vec![ChoiceOption::new("a", "A")])
+                .control
+                .kind_name(),
+            "下拉"
+        );
+    }
+}

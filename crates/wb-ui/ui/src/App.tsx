@@ -6,7 +6,7 @@ import { fetchModel, sendCommand } from "./api";
 import { AboutView } from "./AboutView";
 import { SectionView } from "./SectionView";
 import { SECTION_ICON } from "./icons";
-import type { Model, SectionId, ToggleId } from "./types";
+import type { Model, SectionId, ToggleId, UiCommand } from "./types";
 import "./styles.css";
 
 /** 任何异常都变成一句能读的中文——界面上不出现 `[object Object]`。 */
@@ -75,11 +75,12 @@ export default function App(): ReactElement {
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
 
-  async function onToggle(id: ToggleId, on: boolean): Promise<void> {
+  /** 所有命令走同一条路：发出去、拿回新模型、把错误显示出来。 */
+  async function runCommand(command: UiCommand, busyId: ToggleId | null): Promise<void> {
     busyRef.current = true;
-    setBusy(id);
+    setBusy(busyId);
     try {
-      setModel(await sendCommand({ kind: "setToggle", id, on }));
+      setModel(await sendCommand(command));
       setError(null);
     } catch (e) {
       setError(describeError(e));
@@ -87,6 +88,10 @@ export default function App(): ReactElement {
       busyRef.current = false;
       setBusy(null);
     }
+  }
+
+  async function onToggle(id: ToggleId, on: boolean): Promise<void> {
+    await runCommand({ kind: "setToggle", id, on }, id);
   }
 
   if (model === null) {
@@ -144,7 +149,12 @@ export default function App(): ReactElement {
               <p className="page-sub">{section.subtitle}</p>
             </header>
 
-            <SectionView section={section} busy={busy} onToggle={(id, on) => void onToggle(id, on)} />
+            <SectionView
+              section={section}
+              busy={busy}
+              onToggle={(id, on) => void onToggle(id, on)}
+              onCommand={(command) => void runCommand(command, null)}
+            />
 
             {section.id === "about" && (
               <AboutView product={model.product} onError={setError} />

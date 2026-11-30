@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::field::Field;
+
 /// 产品信息。窗口标题与关于节读它。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +177,8 @@ pub struct Group {
     pub note: Option<String>,
     /// 组内的开关，按数组顺序显示。
     pub toggles: Vec<Toggle>,
+    /// 组内的其它控件（滑块 / 颜色 / 下拉），排在开关之后。
+    pub fields: Vec<Field>,
 }
 
 impl Group {
@@ -186,7 +190,15 @@ impl Group {
             title: title.into(),
             note: None,
             toggles,
+            fields: Vec::new(),
         }
+    }
+
+    /// 追加非布尔控件。它们排在开关之后，顺序即传入顺序。
+    #[must_use]
+    pub fn with_fields(mut self, fields: Vec<Field>) -> Self {
+        self.fields = fields;
+        self
     }
 
     /// 补一行说明。
@@ -254,6 +266,16 @@ impl Model {
             .find(|t| &t.id == id)
     }
 
+    /// 按 ID 找字段（跨全部节）。
+    #[must_use]
+    pub fn field(&self, id: &ItemId) -> Option<&Field> {
+        self.sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .flat_map(|g| g.fields.iter())
+            .find(|f| &f.id == id)
+    }
+
     /// 有没有这一节。
     #[must_use]
     pub fn has_section(&self, id: SectionId) -> bool {
@@ -293,9 +315,19 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
                     true
                 }
             });
+            // 字段与开关共用一个命名空间：ID 撞了就说明装配点搞错了，
+            // 留先出现的那个，另一个悄悄丢掉——界面上不能出现两个同 ID 的控件。
+            group.fields.retain(|f| {
+                if seen.contains(&f.id) {
+                    false
+                } else {
+                    seen.push(f.id.clone());
+                    true
+                }
+            });
         }
-        // 去重后可能整组空了，空组不显示（用户看到一张没有开关的卡片只会困惑）。
-        groups.retain(|g| !g.toggles.is_empty());
+        // 去重后可能整组空了，空组不显示（用户看到一张没有控件的卡片只会困惑）。
+        groups.retain(|g| !g.toggles.is_empty() || !g.fields.is_empty());
 
         sections.push(Section {
             id,
@@ -317,6 +349,27 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum UiCommand {
+    /// 把一个数值控件设成指定值。同样是"设为"，不是"加/减"。
+    SetNumber {
+        /// 目标字段。
+        id: ItemId,
+        /// 目标值。
+        value: i64,
+    },
+    /// 把一个颜色控件设成指定颜色（`0xAARRGGBB`）。
+    SetColor {
+        /// 目标字段。
+        id: ItemId,
+        /// 目标颜色。
+        argb: u32,
+    },
+    /// 把一个下拉设成指定选项。
+    SetChoice {
+        /// 目标字段。
+        id: ItemId,
+        /// 目标选项的 `value`。
+        choice: String,
+    },
     /// 把一个开关设成指定值。**是"设为"，不是"取反"**——重复发送同一条命令结果相同。
     SetToggle {
         /// 目标开关。

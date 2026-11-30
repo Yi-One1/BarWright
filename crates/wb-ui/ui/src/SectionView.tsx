@@ -1,10 +1,12 @@
 import type { ReactElement } from "react";
-import type { Section, ToggleId } from "./types";
+import { FieldRow } from "./FieldRow";
+import type { Section, ToggleId, UiCommand } from "./types";
 
 interface Props {
   section: Section;
   busy: ToggleId | null;
   onToggle: (id: ToggleId, on: boolean) => void;
+  onCommand: (command: UiCommand) => void;
 }
 
 /**
@@ -13,7 +15,7 @@ interface Props {
  * 界面不出主意：有没有组、组叫什么、开关灰不灰，全来自 Rust 侧的 `Model`。
  * 前端一个判断系统状态的 if 都不写——那是后端的活。
  */
-export function SectionView({ section, busy, onToggle }: Props): ReactElement | null {
+export function SectionView({ section, busy, onToggle, onCommand }: Props): ReactElement | null {
   if (section.groups.length === 0) {
     return null;
   }
@@ -42,6 +44,9 @@ export function SectionView({ section, busy, onToggle }: Props): ReactElement | 
                 onChange={(next) => onToggle(toggle.id, next)}
               />
             </div>
+          ))}
+          {group.fields.map((field) => (
+            <FieldRow key={field.id} field={field} onCommand={onCommand} />
           ))}
         </section>
       ))}

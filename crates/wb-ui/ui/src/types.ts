@@ -25,11 +25,32 @@ export interface Toggle {
   unavailableReason: string | null;
 }
 
+export type Control =
+  | { kind: "number"; value: number; min: number; max: number; step: number; unit: string }
+  | { kind: "color"; argb: number }
+  | { kind: "choice"; value: string; options: ChoiceOption[] };
+
+export interface ChoiceOption {
+  value: string;
+  label: string;
+}
+
+export interface Field {
+  id: string;
+  label: string;
+  hint: string | null;
+  available: boolean;
+  unavailableReason: string | null;
+  control: Control;
+}
+
 export interface Group {
   id: string;
   title: string;
   note: string | null;
   toggles: Toggle[];
+  /** 滑块 / 颜色 / 下拉，排在开关之后。 */
+  fields: Field[];
 }
 
 export interface Section {
@@ -54,4 +75,8 @@ export interface Model {
 }
 
 /** 窗口能发的命令。语义是"设为"，不是"取反"。 */
-export type UiCommand = { kind: "setToggle"; id: ToggleId; on: boolean };
+export type UiCommand =
+  | { kind: "setToggle"; id: ToggleId; on: boolean }
+  | { kind: "setNumber"; id: ToggleId; value: number }
+  | { kind: "setColor"; id: ToggleId; argb: number }
+  | { kind: "setChoice"; id: ToggleId; choice: string };

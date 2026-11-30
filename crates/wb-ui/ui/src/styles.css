@@ -484,3 +484,83 @@ body {
 .main::-webkit-scrollbar-thumb:hover {
   background: #c4bdb0;
 }
+
+/* ---------------------------------------------------------------- 字段控件 */
+
+/* 右侧控件区固定列宽，标签再长也不会把滑块挤成一条线。 */
+.row-ctl {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 168px;
+}
+
+.number-ctl {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 168px;
+}
+
+.number-val {
+  flex: none;
+  min-width: 52px;
+  text-align: right;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 原生滑块：轨道与滑块都用系统色，只换强调色。 */
+.number-ctl input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: default;
+}
+
+.number-ctl input[type="range"]:disabled {
+  opacity: 0.45;
+}
+
+.color-ctl {
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--card);
+  cursor: default;
+}
+
+.color-ctl:disabled {
+  opacity: 0.45;
+}
+
+/* 颜色框内部那圈描边：WebView2 自己会画，这里只去掉它的默认内边距。 */
+.color-ctl::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.color-ctl::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+
+.choice-ctl {
+  height: 28px;
+  min-width: 140px;
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: default;
+}
+
+.choice-ctl:disabled {
+  opacity: 0.45;
+}

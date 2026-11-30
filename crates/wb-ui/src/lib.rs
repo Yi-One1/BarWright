@@ -33,10 +33,12 @@
 
 #![warn(missing_docs)]
 
+pub mod field;
 pub mod host;
 pub mod model;
 pub mod window;
 
+pub use field::{ChoiceOption, Control, Field};
 pub use host::{dispatch, set_toggle_value, UiHost, WindowSpec};
 pub use model::{
     assemble, Capabilities, Group, Model, ProductInfo, Section, SectionContent, SectionId, Toggle,

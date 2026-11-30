@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use crate::field::{Control, Field};
 use crate::model::{ItemId, Model, UiCommand};
 
 /// 窗口的尺寸与标题。产品自己决定，本 crate 不猜。
@@ -68,7 +69,7 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
     match &cmd {
         UiCommand::SetToggle { id, on } => {
             let Some(toggle) = current.toggle(id) else {
-                return Err(format!("窗口发来了未知开关：{id:?}"));
+                return Err(format!("窗口发来了未知开关：{id}"));
             };
             if !toggle.available {
                 let reason = toggle
@@ -79,9 +80,57 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
             }
             let _ = on;
         }
+        UiCommand::SetNumber { id, value } => {
+            let field = usable_field(&current, id)?;
+            match &field.control {
+                Control::Number { min, max, .. } => {
+                    if value < min || value > max {
+                        return Err(format!("{} 的取值要在 {min}~{max} 之间", field.label));
+                    }
+                }
+                other => return Err(expect_kind(field, other, "数值")),
+            }
+        }
+        UiCommand::SetColor { id, .. } => {
+            let field = usable_field(&current, id)?;
+            if !matches!(field.control, Control::Color { .. }) {
+                return Err(expect_kind(field, &field.control, "颜色"));
+            }
+        }
+        UiCommand::SetChoice { id, choice } => {
+            let field = usable_field(&current, id)?;
+            match &field.control {
+                Control::Choice { options, .. } => {
+                    if !options.iter().any(|o| &o.value == choice) {
+                        return Err(format!("{} 没有「{choice}」这个选项", field.label));
+                    }
+                }
+                other => return Err(expect_kind(field, other, "下拉")),
+            }
+        }
     }
     host.command(cmd)?;
     Ok(host.model())
+}
+
+/// 找一个存在且可用的字段。两条拒绝理由分开说，用户才知道是"没这个开关"还是"它是灰的"。
+fn usable_field<'a>(model: &'a Model, id: &ItemId) -> Result<&'a Field, String> {
+    let Some(field) = model.field(id) else {
+        return Err(format!("窗口发来了未知控件：{id}"));
+    };
+    if !field.available {
+        let reason = field
+            .unavailable_reason
+            .as_deref()
+            .unwrap_or("这个功能当前不可用");
+        return Err(format!("{}：{reason}", field.label));
+    }
+    Ok(field)
+}
+
+/// 命令类型与控件类型对不上时的错误。比如前端把滑块发成了 `SetChoice`。
+fn expect_kind(field: &Field, actual: &Control, wanted: &str) -> String {
+    format!("{} 是{}控件，收到的是{wanted}命令", field.label, actual.kind_name())
 }
 
 /// 把一个开关的新值写进模型里的对应位置。装配点更新自身状态时用它，
@@ -103,6 +152,7 @@ pub fn set_toggle_value(model: &mut Model, id: &ItemId, on: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::field::{ChoiceOption, Field};
     use crate::model::{assemble, Capabilities, Group, ItemId, ProductInfo, SectionContent, SectionId, Toggle};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -137,7 +187,20 @@ mod tests {
                     },
                     Toggle::new(fake_id("hide-labels"), "隐藏任务栏标签", false),
                 ],
-            )];
+            )
+            .with_fields(vec![
+                Field::number(fake_id("interval"), "采样间隔", 500, 200, 5000, 100, "ms"),
+                Field::color(fake_id("clock-color"), "时间颜色", 0xFFF2_F2F2),
+                Field::choice(
+                    fake_id("mode"),
+                    "判定粒度",
+                    "per-region",
+                    vec![
+                        ChoiceOption::new("per-region", "分区独立"),
+                        ChoiceOption::new("global", "全任务栏统一"),
+                    ],
+                ),
+            ])];
             let model = assemble(
                 ProductInfo {
                     name: String::from("栏匠 BarWright"),
@@ -168,11 +231,19 @@ mod tests {
         }
 
         fn command(&self, cmd: UiCommand) -> Result<(), String> {
-            let UiCommand::SetToggle { id, on } = cmd;
             let mut model = self.model.lock().expect("模型锁被毒化");
             let _ = self.hide_labels_available;
-            if !set_toggle_value(&mut model, &id, on) {
-                return Err(String::from("模型里没有这个开关"));
+            match cmd {
+                UiCommand::SetToggle { id, on } => {
+                    if !set_toggle_value(&mut model, &id, on) {
+                        return Err(String::from("模型里没有这个开关"));
+                    }
+                }
+                // 假装配点不实现数值/颜色/下垃的落盘——它们由各产品自己实现，
+                // 这里只验证"命令走到了装配点"。
+                UiCommand::SetNumber { .. }
+                | UiCommand::SetColor { .. }
+                | UiCommand::SetChoice { .. } => {}
             }
             self.applied.fetch_add(1, Ordering::SeqCst);
             Ok(())
@@ -252,6 +323,97 @@ mod tests {
         .expect_err("未知开关必须被拒绝");
         assert!(err.contains("未知开关"), "错误要说清楚：{err}");
         assert_eq!(host.applied(), 0);
+    }
+
+    /// 数值命令要按字段自己的范围校验：越界一律拒绝，不许"尽力而为"。
+    #[test]
+    fn number_command_is_range_checked() {
+        let host = FakeHost::new(true);
+        assert!(dispatch(
+            &host,
+            UiCommand::SetNumber {
+                id: fake_id("interval"),
+                value: 1000
+            }
+        )
+        .is_ok());
+
+        for bad in [199, 5001] {
+            let err = dispatch(
+                &host,
+                UiCommand::SetNumber {
+                    id: fake_id("interval"),
+                    value: bad,
+                },
+            )
+            .expect_err("越界必须被拒绝");
+            assert!(err.contains("200~5000"), "错误要带范围：{err}");
+        }
+    }
+
+    /// 命令类型必须与控件类型对得上——前端把滑块发成下拉，后端要挡住并说清原因。
+    #[test]
+    fn command_kind_must_match_control() {
+        let host = FakeHost::new(true);
+        let err = dispatch(
+            &host,
+            UiCommand::SetChoice {
+                id: fake_id("interval"),
+                choice: "global".to_string(),
+            },
+        )
+        .expect_err("给数值控件发下拉命令必须被拒绝");
+        assert!(err.contains("数值控件"), "错误要说清控件种类：{err}");
+
+        let err = dispatch(
+            &host,
+            UiCommand::SetColor {
+                id: fake_id("mode"),
+                argb: 0xFF00_0000,
+            },
+        )
+        .expect_err("给下拉控件发颜色命令必须被拒绝");
+        assert!(err.contains("下拉控件"), "错误要说清控件种类：{err}");
+    }
+
+    /// 下拉只能选选项里有的值。
+    #[test]
+    fn unknown_choice_is_rejected() {
+        let host = FakeHost::new(true);
+        assert!(dispatch(
+            &host,
+            UiCommand::SetChoice {
+                id: fake_id("mode"),
+                choice: "global".to_string(),
+            }
+        )
+        .is_ok());
+
+        let err = dispatch(
+            &host,
+            UiCommand::SetChoice {
+                id: fake_id("mode"),
+                choice: "whatever".to_string(),
+            },
+        )
+        .expect_err("不在选项里的值必须被拒绝");
+        assert!(err.contains("没有「whatever」"), "错误要指出值：{err}");
+    }
+
+    /// 未知字段与未知开关一样，直接拒绝。
+    #[test]
+    fn unknown_field_is_rejected() {
+        let host = FakeHost::new(true);
+        let err = dispatch(
+            &host,
+            UiCommand::SetNumber {
+                id: fake_id("nope"),
+                value: 1,
+            },
+        )
+        .expect_err("未知字段必须被拒绝");
+        assert!(err.contains("未知控件"), "错误要说清楚：{err}");
+        assert_eq!(host.applied(), 0, "被拒绝的命令不得传给装配点");
     }
 
     /// `set_toggle_value` 找不到目标时返回 false，不许静默成功。
