@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段一骨架落地并发布 v1.5.6；GitHub 仓库改名与推送完成）
+> **最后更新**：2026-12-01（阶段一骨架落地并发布 v1.5.6；文档与元数据订正完成；下一步为栏匠可行性调研）
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
@@ -15,7 +15,7 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为阶段一交付；其下是骨架、缺陷修复与 v1.5.5 收尾。
+1. `git log -12 --oneline` —— HEAD 为文档订正提交 `20a319c`；其下是阶段一交付、骨架、缺陷修复与 v1.5.5 收尾。
 2. `git status` 应干净、与 `origin/main` 零差距。`cargo test --release --workspace` 应全绿
    （**258 项**：shadebar-app 139 + wb-core 106 + wb-glom 5 + barwright-app 5 + doc 3，1 ignored）。
    `cargo clippy --workspace --all-targets` 应 0 error。
@@ -42,7 +42,7 @@
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
 | 最新发布 | `v1.5.6`「随影 ShadeBar v1.5.6」，资产 `ShadeBar_v1.5.6.exe`（ASCII 名，沿用旧惯例），703488 B，SHA256 `C3A35ABE557C65B1C594F0127C75E3FC7613BC2B3A03C4822C035FFF53C7694A` |
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
-| 载荷文件名 | `ShadeBarTap_v1.5.5_<内容指纹>.dll`（载荷独立发版，不随 exe 版本走） |
+| 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
 | 门禁 | 随影五项全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）；栏匠阶段一跑 Gate1+2 |
 
 `dist/` 是**已发布件存档，不是构建输出**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，
@@ -112,6 +112,19 @@
 - **v1.5.1**：冷启动预热 + 重放方案，已被 v1.5.2 证伪并移除。
 - 其它已闭环：shutdown=1 卡死、测试污染、HitTest 探针（否决）、证据归档。
 
+### 2.5 文档与元数据订正（2026-12-01，本地提交 `20a319c`）
+
+- **README 六处过期**：最新版本改为已发布的 v1.5.6、下载链接改 `BarWright` 仓库、
+  体积改 703488 B、`--version` 与载荷文件名示例改 v1.5.6、版本来源改为产品 crate
+  （workspace 版本只管内部库）。
+- **根 `Cargo.toml`**：注释里的产品版本 1.5.5 → 1.5.6；`repository` 改
+  `https://github.com/Yi-One1/BarWright`。
+- **`crates/shadebar-app/build.rs`**：`SB_ORIGINAL_FILENAME` 去掉多余下划线；
+  重建后实测 `OriginalFilename = 随影ShadeBar_v1.5.6.exe`，与 dist 产物名一致。
+- 验证：`cargo test --release --workspace` 258 passed / 0 failed / 1 ignored。
+- 版本判定：不升版本（仅文档与元数据，未发版；下次发版按 PATCH 处理）。
+- **未推送**：按用户规则，本地提交，全部任务完成后再统一推送。
+
 ---
 
 ## 3. 关键决策（含理由，勿重新发明）
@@ -175,7 +188,8 @@
 
 ### 4.3 其它待办
 
-- **README 里还留着旧仓库地址** `github.com/Yi-One1/ShadeBar`，需要改成 `BarWright`（README 是随影门面，先让用户过目新版文案）。
+- **Q-1**：`resources/app.manifest` 的 XML 注释残留 `runas` 字样，与「全程不提权」
+  表述矛盾；已登记为 v1.5 遗留待办，不阻塞发布，待清理。
 - 悬停高亮块（S-32 / S-34~S-37）：生产载荷尚未实现。
 - 多显示器：1.x 只处理含任务栏的主屏。
 - 崩溃恢复：`RegisterApplicationRestart` 仅在注释里，未接线。
