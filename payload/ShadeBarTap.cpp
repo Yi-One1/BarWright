@@ -212,10 +212,15 @@ static void OpenDumpFile() {
     if (_wfopen_s(&g_dumpFile, p, L"w, ccs=UTF-8") != 0) g_dumpFile = nullptr;
 }
 
-// 运行时实验：hide-labels.req / show-labels.req 控制隐藏任务栏标签（60 秒自动还原）。
-// 只写 LabelControl 的 Visibility，不碰注册表、不改分组。
+// 隐藏任务栏标签（栏匠的「隐藏标签」开关）。
+//
+// 为什么住在着色载荷里而不是单独一个 DLL：同一 explorer 只允许**一个**实时视觉树
+// 消费者，后连接者接管增量 Add 事件流（见下方"新连接/自动夺回"）。两个 DLL 各订阅
+// 一次的结果是：先连的那个只剩连接瞬间的快照，之后新建的按钮一个都收不到——实测
+// 表现为 `hide labels known=0`，开关打开毫无反应。所以两个功能共用一条连接。
+//
+// 状态来自宿主 IPC 的 reserved[3]，不再走哨兵文件。
 static volatile LONG g_hideLabels = 0;
-static volatile LONG64 g_hideUntil = 0;
 static std::vector<InstanceHandle> g_labelHandles;             // 受 g_treeCs 保护
 static std::map<InstanceHandle, unsigned char> g_hiddenLabels; // UI 线程独占
 // 冷开机取证：Add 事件全局计数（不受日志预算限制）。200 条日志不代表只有 200 个
@@ -900,37 +905,54 @@ static const unsigned kMaskIndicator = 1u << 3;
 /* 上次生效的掩码：只在掩码位关闭时把元素写回原色，避免每拍重复写。 */
 static unsigned g_activeMask = 0;
 
+/// 把「隐藏标签」的当前意愿应用到所有已知标签控件。
+///
+/// 每拍都重写：任务栏的布局/视觉状态 pass 会把 Visibility 刷回去，只写一次会
+/// 出现"日志成功、屏幕没变"。日志按"数量/失败数/意愿"变化节流，避免每 250 ms 刷屏。
+static void ApplyLabels() {
+    if (!g_advised) return;
+
+    std::vector<InstanceHandle> labels;
+    EnterCriticalSection(&g_treeCs);
+    labels = g_labelHandles;
+    LeaveCriticalSection(&g_treeCs);
+
+    const bool wantHide = g_hideLabels != 0;
+    int okN = 0, failN = 0;
+    if (wantHide) {
+        for (InstanceHandle lh : labels) {
+            const bool ok = SetEnumProp(lh, L"Visibility", L"Collapsed");
+            g_hiddenLabels[lh] = ok ? 1 : 0;
+            if (ok) ++okN; else ++failN;
+        }
+    } else if (!g_hiddenLabels.empty()) {
+        for (auto& kv : g_hiddenLabels) {
+            if (!kv.second) continue;
+            if (SetEnumProp(kv.first, L"Visibility", L"Visible")) ++okN; else ++failN;
+        }
+        g_hiddenLabels.clear();
+    } else {
+        return;
+    }
+
+    static size_t lastKnown = (size_t)-1;
+    static int lastFail = -1;
+    static int lastWant = -1;
+    if (labels.size() != lastKnown || failN != lastFail || (int)wantHide != lastWant) {
+        lastKnown = labels.size();
+        lastFail = failN;
+        lastWant = (int)wantHide;
+        LogW(L"[Glom] labels want=%d ok=%d fail=%d known=%zu",
+             (int)wantHide, okN, failN, labels.size());
+    }
+}
+
 static void ApplyColors() {
     if (!g_ipc) return;
     const ShadeBarIpc cmd = *g_ipc;
     const unsigned mask = cmd.reserved[0];
 
     auto v = Snapshot();
-
-    // 运行时实验：隐藏 / 还原任务栏标签（只写 LabelControl.Visibility）。
-    if (g_hideLabels) {
-        EnterCriticalSection(&g_treeCs);
-        std::vector<InstanceHandle> labels = g_labelHandles;
-        LeaveCriticalSection(&g_treeCs);
-        int okN = 0, failN = 0;
-        for (InstanceHandle lh : labels) {
-            if (g_hiddenLabels.find(lh) != g_hiddenLabels.end()) continue;
-            const bool ok = SetEnumProp(lh, L"Visibility", L"Collapsed");
-            g_hiddenLabels[lh] = ok ? 1 : 0;
-            if (ok) ++okN; else ++failN;
-        }
-        if (okN || failN) {
-            LogW(L"[Glom] hide labels ok=%d fail=%d known=%zu", okN, failN, g_hiddenLabels.size());
-        }
-    } else if (!g_hiddenLabels.empty()) {
-        int okN = 0, failN = 0;
-        for (auto& kv : g_hiddenLabels) {
-            if (!kv.second) continue;
-            if (SetEnumProp(kv.first, L"Visibility", L"Visible")) ++okN; else ++failN;
-        }
-        LogW(L"[Glom] restore labels ok=%d fail=%d", okN, failN);
-        g_hiddenLabels.clear();
-    }
 
     if (g_chevronHandle && !InterlockedExchange(&g_chevronDumped, 1)) {
         unsigned idx = 0;
@@ -1409,6 +1431,9 @@ static void UiPollProc() {
 
 static void UiApplyProc() {
     ApplyColors();
+    // 标签与颜色共用同一次 UI 线程调度：任务栏重建后系统会把 Visibility 写回去，
+    // 靠这一拍压回来（上一版每 2 秒单独重写，现在挂在 apply 上，频率只多不少）。
+    ApplyLabels();
     if (g_uiDoneEvent) SetEvent(g_uiDoneEvent);
 }
 
@@ -1428,13 +1453,22 @@ static void UiUnadviseProc() {
 
 static void UiRestoreProc() {
     RestoreAll();
+    // 颜色还原时标签也要还原：宿主退出/心跳超时不能把"按钮没字"留在任务栏上。
+    // 调用方已把 g_hideLabels 清 0，这里据意愿写回 Visible。
+    ApplyLabels();
+    if (g_uiDoneEvent) SetEvent(g_uiDoneEvent);
+}
+
+/// 只应用标签、不碰颜色。着色开关关着但「隐藏标签」开着时走这一条。
+static void UiLabelsProc() {
+    ApplyLabels();
     if (g_uiDoneEvent) SetEvent(g_uiDoneEvent);
 }
 
 /// UI 线程上要执行的动作。原来只有 apply/restore 两态，退位退订是第三态；
 /// 用 bool 已经表达不清，改枚举。poll 只读状态、发现变化才让主循环应用。
-/// probe 是冷开机取证的只读探针，默认不触发。
-enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4 };
+/// probe 是冷开机取证的只读探针，默认不触发。labels 只写 Visibility。
+enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5 };
 
 class DispatchedHandler final : public ABI::Windows::UI::Core::IDispatchedHandler {
 public:
@@ -1463,6 +1497,7 @@ public:
         case UiUnadvise: UiUnadviseProc(); break;
         case UiPoll:     UiPollProc();     break;
         case UiProbe:    UiProbeProc();    break;
+        case UiLabels:   UiLabelsProc();   break;
         case UiApply:
         default:         UiApplyProc();    break;
         }
@@ -1710,6 +1745,14 @@ static DWORD WINAPI Worker(LPVOID) {
                 // 表现为"重启随影后颜色再也不变"（v1.1 实测踩坑）。
                 // 也不能 Unadvise：那会丢掉订阅，恢复时拿不到树。
                 LogW(L"[Loop] 宿主退出，还原后转入待命");
+                // 标签先于颜色还原：宿主退出后任务栏不能停在"按钮没有字"的状态。
+                // 只读 g_hideLabels（原子量），不碰 UI 线程独占的 g_hiddenLabels。
+                if (g_hideLabels) {
+                    InterlockedExchange(&g_hideLabels, 0);
+                    if (ready && SUCCEEDED(PostToUi(UiLabels)) && g_uiDoneEvent) {
+                        WaitForSingleObject(g_uiDoneEvent, 3000);
+                    }
+                }
                 if (ready && g_touched) {
                     if (SUCCEEDED(PostToUi(UiRestore)) && g_uiDoneEvent) {
                         WaitForSingleObject(g_uiDoneEvent, 3000);
@@ -1761,36 +1804,8 @@ static DWORD WINAPI Worker(LPVOID) {
             }
         }
 
-        // 运行时实验：hide-labels.req / show-labels.req（60 秒自动还原）。
-        {
-            static ULONGLONG lastGlomPoll = 0;
-            const ULONGLONG gNow = GetTickCount64();
-            if (g_localDir[0] && gNow - lastGlomPoll >= 1000) {
-                lastGlomPoll = gNow;
-                wchar_t req[MAX_PATH];
-                swprintf_s(req, L"%s\\hide-labels.req", g_localDir);
-                if (GetFileAttributesW(req) != INVALID_FILE_ATTRIBUTES) {
-                    DeleteFileW(req);
-                    InterlockedExchange(&g_hideLabels, 1);
-                    InterlockedExchange64(&g_hideUntil, (LONG64)(gNow + 60000));
-                    InterlockedExchange(&g_urgent, 1);
-                    LogW(L"[Glom] hide-labels.req：隐藏标签，60 秒后自动还原");
-                }
-                swprintf_s(req, L"%s\\show-labels.req", g_localDir);
-                if (GetFileAttributesW(req) != INVALID_FILE_ATTRIBUTES) {
-                    DeleteFileW(req);
-                    InterlockedExchange(&g_hideLabels, 0);
-                    InterlockedExchange(&g_urgent, 1);
-                    LogW(L"[Glom] show-labels.req：立即还原标签");
-                }
-                const LONG64 until = InterlockedCompareExchange64(&g_hideUntil, 0, 0);
-                if (g_hideLabels && until > 0 && (LONG64)gNow > until) {
-                    InterlockedExchange(&g_hideLabels, 0);
-                    InterlockedExchange(&g_urgent, 1);
-                    LogW(L"[Glom] 60 秒到，自动还原标签");
-                }
-            }
-        }
+        // 隐藏标签的意愿走 IPC（reserved[3]），不再有哨兵文件与 60 秒自动还原：
+        // 它现在是栏匠的一个正式开关，生命周期由宿主决定。
 
         // 自动夺回：以下信号都会安排一次重连（取最早时间，自动串行）：
         //   1) 首连后 10 s 兜底一次；
@@ -1840,6 +1855,16 @@ static DWORD WINAPI Worker(LPVOID) {
 
         const LONG seq = g_ipc->seq;
         const bool enabled = g_ipc->enabled != 0;
+
+        // 隐藏标签的意愿：与 enabled 无关，着色关着也能用。变化时立刻回 UI 线程应用。
+        const LONG hideWanted = (LONG)g_ipc->reserved[3];
+        if (hideWanted != g_hideLabels) {
+            InterlockedExchange(&g_hideLabels, hideWanted);
+            LogW(L"[Glom] 隐藏标签意愿 → %d", (int)hideWanted);
+            if (SUCCEEDED(PostToUi(UiLabels)) && g_uiDoneEvent) {
+                WaitForSingleObject(g_uiDoneEvent, 3000);
+            }
+        }
 
         // HitTest 只读探针：宿主在 reserved[2] 写非 0 触发一次，读取即清零，
         // 防止宿主漏清时每拍重复探测。默认恒 0，正常着色路径完全不受影响。
@@ -1896,6 +1921,13 @@ static DWORD WINAPI Worker(LPVOID) {
             // DllMain 不再执行 —— 等于永久失效（v1.1 实测踩坑）。
             // 因此这里转为"常驻待命"：还原 → 清零缓存 → 继续等心跳恢复。
             LogW(L"[Loop] 宿主心跳超时（%d 轮），还原并转入待命", staleLoops);
+            // 宿主被强杀时同样要把标签写回显示，否则"按钮没有字"会留在任务栏上。
+            if (g_hideLabels) {
+                InterlockedExchange(&g_hideLabels, 0);
+                if (ready && SUCCEEDED(PostToUi(UiLabels)) && g_uiDoneEvent) {
+                    WaitForSingleObject(g_uiDoneEvent, 3000);
+                }
+            }
             if (ready && g_touched) {
                 if (SUCCEEDED(PostToUi(UiRestore)) && g_uiDoneEvent) {
                     WaitForSingleObject(g_uiDoneEvent, 3000);

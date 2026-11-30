@@ -5,7 +5,7 @@
 #
 # This repo hosts two products sharing one workspace (see docs/00-repo-layout.md):
 #   shadebar   -> crates/shadebar-app   (Shipped: resources + inject payload + verify/no-en profiles)
-#   barwright  -> crates/barwright-app  (tray app: resources + GlomTap.dll embedded by build.rs)
+#   barwright  -> crates/barwright-app  (tray app: resources + ShadeBarTap.dll embedded by build.rs)
 #
 # Steps (fixed order):
 #   0. verify no .ps1 in this repo is "non-ASCII without BOM"
@@ -249,7 +249,7 @@ if ($isShadebar) {
         Write-Host '    [skip] crates/shadebar-inject not present yet (arrives in T05); nothing embedded'
     }
 } else {
-    Write-Host '    [skip] barwright: GlomTap.dll is built by payload/build.sh and embedded by build.rs'
+    Write-Host '    [skip] barwright: ShadeBarTap.dll is built by payload/build.sh and embedded by build.rs'
 }
 
 # ---------------------------------------------------------------------------

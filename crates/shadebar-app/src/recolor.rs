@@ -71,6 +71,8 @@ pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
         items: items_from_config(c),
         region: region_from_config(c),
         mask,
+        // 随影没有「隐藏标签」开关：这一位恒 false，载荷据此保持标签可见。
+        hide_labels: false,
     }
 }
 

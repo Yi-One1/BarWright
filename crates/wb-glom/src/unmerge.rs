@@ -275,6 +275,46 @@ fn apply_with<B: LevelBackend>(backend: &B, path: &Path, on: bool) -> Result<Str
     }
 }
 
+/// 按「合并 / 不合并」两个明确状态收敛系统设置。
+///
+/// 与 [`apply`] 的区别：那一个是"打开就动、关闭就还原"的**单向开关**，
+/// 关闭等于放弃控制权；这一组是**两个状态都要写**——打开写「始终合并」、
+/// 关闭写「从不合并」，因为界面上它俩是一对反义开关，用户点哪边系统就该是
+/// 哪边，而不是点关闭就交给系统自己决定。
+///
+/// 两种状态都不改用户的原值记录：退出时仍由 [`apply`] 的 `false` 分支写回原值。
+///
+/// # Errors
+///
+/// 注册表读写失败或状态文件无法落盘时返回错误描述。
+pub fn apply_merge(merge: bool) -> Result<String, String> {
+    apply_merge_with(&RegistryLevels, &state_path(), merge)
+}
+
+fn apply_merge_with<B: LevelBackend>(backend: &B, path: &Path, merge: bool) -> Result<String, String> {
+    let target = if merge {
+        LEVEL_ALWAYS_COMBINE
+    } else {
+        LEVEL_NEVER_COMBINE
+    };
+    let current = backend.read()?;
+    // 先记原值，再写目标值：中途失败时至少留下"我来过"的痕迹，
+    // 下次退出还原不会把用户的 1 当成默认值扔掉。
+    if read_recorded(path).is_none() && current != Some(target) {
+        write_recorded(path, Recorded::from_level(current))?;
+    }
+    if current == Some(target) {
+        return Ok(format!("合并：系统已是「{}」，未改动", describe(Some(target))));
+    }
+    backend.write(Some(target))?;
+    backend.broadcast();
+    Ok(format!(
+        "合并：已写入「{}」（原值：{}）",
+        describe(Some(target)),
+        describe(current)
+    ))
+}
+
 fn describe(level: Option<u32>) -> String {
     match level {
         None => "值不存在".to_string(),
@@ -431,5 +471,60 @@ mod tests {
         assert!(msg.contains("未改动"), "{msg}");
         assert!(backend.writes.borrow().is_empty());
         assert_eq!(backend.broadcasts.get(), 0);
+    }
+
+    /// 「合并」打开 = 写 0（始终合并），而不是还原系统原值。
+    ///
+    /// 这条锁的是语义：界面上它是一对反义开关，打开必须让系统真的合并，
+    /// 不能变成"关掉控制权、交给系统自己决定"。
+    #[test]
+    fn merge_on_writes_always_combine_and_records_original() {
+        let backend = FakeLevels::new(Some(LEVEL_COMBINE_WHEN_FULL));
+        let path = unique("merge-on");
+
+        let msg = apply_merge_with(&backend, &path, true).expect("合并必须成功");
+        assert!(msg.contains("始终合并"), "{msg}");
+        assert_eq!(*backend.writes.borrow(), vec![Some(LEVEL_ALWAYS_COMBINE)]);
+        assert_eq!(backend.broadcasts.get(), 1, "写值后必须广播");
+        assert_eq!(
+            read_recorded(&path),
+            Some(Recorded::Level(LEVEL_COMBINE_WHEN_FULL)),
+            "必须记下用户原值，退出才能还原"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// 「合并」关闭 = 写 2（从不合并），且不覆盖已记录的原值。
+    #[test]
+    fn merge_off_writes_never_combine_without_overwriting_record() {
+        let backend = FakeLevels::new(Some(LEVEL_ALWAYS_COMBINE));
+        let path = unique("merge-off");
+        write_recorded(&path, Recorded::Level(LEVEL_COMBINE_WHEN_FULL)).expect("写记录");
+
+        let msg = apply_merge_with(&backend, &path, false).expect("不合并必须成功");
+        assert!(msg.contains("从不合并"), "{msg}");
+        assert_eq!(*backend.writes.borrow(), vec![Some(LEVEL_NEVER_COMBINE)]);
+        assert_eq!(
+            read_recorded(&path),
+            Some(Recorded::Level(LEVEL_COMBINE_WHEN_FULL)),
+            "来回拨开关不得把原值换成上一次的中间值"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// 已经是目标值时：不写注册表、也不留记录。
+    ///
+    /// 留记录反而有害——退出时"还原"会把一个我们从没改过的值写一遍，
+    /// 用户看到的是一次毫无理由的注册表写入。
+    #[test]
+    fn merge_noop_writes_nothing_and_records_nothing() {
+        let backend = FakeLevels::new(Some(LEVEL_ALWAYS_COMBINE));
+        let path = unique("merge-noop");
+
+        let msg = apply_merge_with(&backend, &path, true).expect("幂等必须成功");
+        assert!(msg.contains("未改动"), "{msg}");
+        assert!(backend.writes.borrow().is_empty(), "已是目标值时不写注册表");
+        assert_eq!(read_recorded(&path), None, "没动过就不该留记录");
+        let _ = std::fs::remove_file(&path);
     }
 }

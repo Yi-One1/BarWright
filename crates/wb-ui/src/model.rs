@@ -86,8 +86,8 @@ impl SectionId {
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
-            Self::Taskbar => "任务栏",
-            Self::Color => "颜色",
+            Self::Taskbar => "任务栏图标",
+            Self::Color => "颜色自适应",
             Self::App => "程序",
             Self::About => "关于",
         }
@@ -97,8 +97,8 @@ impl SectionId {
     #[must_use]
     pub const fn subtitle(self) -> &'static str {
         match self {
-            Self::Taskbar => "任务栏按钮怎么合并、标签要不要显示。改完立刻在任务栏上生效。",
-            Self::Color => "文字与图标的颜色，以及自动判定与采样。",
+            Self::Taskbar => "图标合并与标签显示。改完立刻在任务栏上生效。",
+            Self::Color => "按壁纸明暗自动决定文字与图标的深浅，可微调判定区域。",
             Self::App => "启动方式、关窗行为与语言。",
             Self::About => "版本、数据目录与许可。",
         }

@@ -126,18 +126,16 @@ fn compile_resources(resources_dir: &Path, out_dir: &Path, version: &str) {
     println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
 }
 
-/// 给内嵌的两份载荷（隐藏标签 / 着色）各算一个内容指纹。
+/// 给内嵌的着色载荷算一个内容指纹。
 ///
 /// 载荷 DLL 由 `payload/build.sh` 产出（C++，静态 CRT）。文件名带内容指纹：
 /// explorer 里若已加载同名模块，`LoadLibraryW` 不会再执行 `DllMain`，指纹可保证
 /// **内容变了就换一个文件名**，升级时不必重启 explorer。
 fn embed_payload_tag(workspace_root: &Path) {
-    // 两份载荷各算一个指纹：G2 起栏匠也用着色载荷（`ShadeBarTap.dll`），
-    // 与随影共用同一个 DLL 文件但释放到**各自的**数据目录。
-    for (env_key, file) in [
-        ("BW_GLOM_TAG", "GlomTap.dll"),
-        ("BW_TAP_TAG", "ShadeBarTap.dll"),
-    ] {
+    // 只算着色载荷一个指纹：G2 起「隐藏标签」也由这个载荷实现（同一 explorer
+    // 只允许一个实时视觉树消费者，两个 DLL 会互相把对方挤成"只有快照"）。
+    // 与随影共用同一个 DLL 文件，但释放到**各自的**数据目录。
+    for (env_key, file) in [("BW_TAP_TAG", "ShadeBarTap.dll")] {
         let payload = workspace_root.join("payload").join("build").join(file);
         println!("cargo:rerun-if-changed={}", payload.display());
 

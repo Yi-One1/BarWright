@@ -1,32 +1,34 @@
 //! 「任务栏按钮不合并 + 隐藏标签」功能（栏匠 BarWright）。
 //!
-//! # 两条实现路径，**不同级**
+//! # 两条实现路径
 //!
-//! * **不合并**：写系统原生设置（`HKCU\...\Explorer\Advanced\TaskbarGlomLevel`
-//!   = 2「从不合并」）并向所有顶层窗口广播 `WM_SETTINGCHANGE`（`"TraySettings"`），
-//!   即时生效。完全走官方接口，失败域只有一行注册表值。
+//! * **合并 / 不合并**：写系统原生设置（`HKCU\...\Explorer\Advanced\TaskbarGlomLevel`）
+//!   并向所有顶层窗口广播 `WM_SETTINGCHANGE`（`"TraySettings"`），即时生效。
+//!   完全走官方接口，失败域只有一行注册表值。
 //! * **隐藏标签**：Windows 11 原生只提供「不合并 + 显示标签」与「合并 + 隐藏标签」
 //!   两种组合，目标组合是非原生的。实测可通过 XAML 诊断接口把任务栏按钮里
 //!   `LabelControl` 的 `Visibility` 写成 `Collapsed`，属于写视觉属性，与着色同级，
 //!   不需要二进制补丁或函数 hook。
 //!
-//! 因此在架构约束上：
+//! # 为什么本 crate 里没有「隐藏标签」的载荷代码
 //!
-//! * **独立载荷**：隐藏标签用单独的内嵌 DLL（`GlomTap`），不与着色载荷共用；
-//! * **独立失败域**：本功能失败时着色照常工作，反之亦然；
-//! * **默认关闭**：装好不等于启用，用户显式打开才生效，且能一键关回原状。
+//! 同一 explorer 只允许**一个**实时视觉树消费者：后连接者独占增量 Add 事件流，
+//! 先连接的那个只剩连接瞬间的快照。所以隐藏标签不能有自己的 DLL——它曾经有
+//! （`GlomTap`），结果是与着色同时开启时 `known=0`、开关毫无反应。
+//!
+//! 现在隐藏标签由着色载荷 `ShadeBarTap.dll` 一并实现（见 `payload/ShadeBarTap.cpp`），
+//! 意愿经共享内存下发（`wb_recolor` 的 `RuntimeCfg::hide_labels`）。本 crate 只剩
+//! 注册表那一半。
 //!
 //! # 本模块的职责
 //!
 //! * [`unmerge`]：读写系统「合并任务栏按钮」等级，记录并还原用户原值；
-//! * [`labels`]：维护「隐藏标签」状态文件、探测载荷是否驻留、把载荷注入 explorer；
 //! * [`GlomFeature`]：对外只暴露 [`wb_core::feature::Feature`] 契约与可用性判定。
 //!
 //! 平台细节全部留在本 crate：`wb-core` 不认识注册表与 XAML，壳不认识本功能。
 
 #![warn(missing_docs)]
 
-pub mod labels;
 pub mod unmerge;
 
 use wb_core::feature::{Availability, Feature, SettingSpec};
@@ -58,7 +60,7 @@ impl Feature for GlomFeature {
     }
 
     fn display_name(&self) -> &'static str {
-        "不合并与隐藏标签"
+        "任务栏图标"
     }
 
     /// 按当前系统内部版本判定。
@@ -164,7 +166,7 @@ mod tests {
 
     #[test]
     fn display_name_is_the_user_facing_chinese_name() {
-        assert_eq!(GlomFeature.display_name(), "不合并与隐藏标签");
+        assert_eq!(GlomFeature.display_name(), "任务栏图标");
     }
 
     /// 23H2（22631）起才有原生「从不合并」；低一版必须拒绝并说明原因。
@@ -210,7 +212,7 @@ mod tests {
     fn feature_contract_is_unchanged() {
         let f = GlomFeature;
         assert_eq!(f.id(), "glom");
-        assert_eq!(f.display_name(), "不合并与隐藏标签");
+        assert_eq!(f.display_name(), "任务栏图标");
         assert!(f.settings().is_empty());
     }
 }

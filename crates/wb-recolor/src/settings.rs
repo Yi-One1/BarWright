@@ -440,6 +440,8 @@ impl ColorSettings {
             items,
             region,
             mask,
+            // 隐藏标签不属于着色设置：由产品在装配点覆盖（栏匠读自己的开关）。
+            hide_labels: false,
         }
     }
 }

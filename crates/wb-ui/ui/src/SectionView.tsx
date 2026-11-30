@@ -22,11 +22,16 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
   return (
     <>
       {section.groups.map((group) => (
-        <section className="card" key={group.id}>
-          <header className="card-head">
-            <div className="card-title">{group.title}</div>
-            {group.note !== null && <div className="card-note">{group.note}</div>}
-          </header>
+        <section className="group" key={group.id}>
+          {/* 小标题在卡片**外面**：卡片是"一组设置"，标题是它的名字。
+              标题为空时整块头部不渲染（单卡片的节不需要重复一遍节名）。 */}
+          {(group.title !== "" || group.note !== null) && (
+            <header className="group-head">
+              {group.title !== "" && <h2 className="group-title">{group.title}</h2>}
+              {group.note !== null && <p className="group-note">{group.note}</p>}
+            </header>
+          )}
+          <div className="card">
           {group.toggles.map((toggle) => (
             <div className="row" key={toggle.id}>
               <div className="row-main">
@@ -48,6 +53,7 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
           {group.fields.map((field) => (
             <FieldRow key={field.id} field={field} onCommand={onCommand} />
           ))}
+          </div>
         </section>
       ))}
     </>

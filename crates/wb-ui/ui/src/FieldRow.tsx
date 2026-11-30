@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { Field, UiCommand } from "./types";
 
 interface Props {
@@ -77,23 +77,61 @@ function NumberControl({ field, onCommand }: Props): ReactElement {
   );
 }
 
-/** `0xAARRGGBB` ↔ `#rrggbb`。alpha 一律按不透明处理，透明度是单独一项。 */
+/**
+ * `0xAARRGGBB` ↔ `#rrggbb`。alpha 一律按不透明处理，透明度是单独一项。
+ *
+ * 取色器在拖动时会连续触发 `input`（Windows 上实测一次拖动几百次）。原样转发
+ * 等于把几百条命令、几百次落盘打给后端——日志里能看到同一秒几十行"已保存"。
+ * 所以：本地即时显示，停手 350 ms 才下发一次，失焦时立即补一次。
+ */
 function ColorControl({ field, onCommand }: Props): ReactElement {
   if (field.control.kind !== "color") {
     return <span />;
   }
-  const hex = `#${(field.control.argb & 0x00ff_ffff).toString(16).padStart(6, "0")}`;
+  const argb = field.control.argb;
+  const propHex = `#${(argb & 0x00ff_ffff).toString(16).padStart(6, "0")}`;
+  const [local, setLocal] = useState(propHex);
+  const pending = useRef<number | null>(null);
+
+  // 外部值变了（另一处改的、托盘改的），跟过去。
+  useEffect(() => setLocal(propHex), [propHex]);
+
+  const toArgb = (hex: string): number =>
+    (0xff00_0000 | Number.parseInt(hex.slice(1), 16)) >>> 0;
+
+  const flush = (hex: string): void => {
+    if (pending.current !== null) {
+      window.clearTimeout(pending.current);
+      pending.current = null;
+    }
+    const next = toArgb(hex);
+    if (next !== argb) {
+      onCommand({ kind: "setColor", id: field.id, argb: next });
+    }
+  };
+
   return (
     <input
       type="color"
       className="color-ctl"
-      value={hex}
+      value={local}
       disabled={!field.available}
       aria-label={field.label}
       onChange={(e) => {
-        const rgb = Number.parseInt(e.target.value.slice(1), 16);
-        onCommand({ kind: "setColor", id: field.id, argb: (0xff00_0000 | rgb) >>> 0 });
+        const hex = e.target.value;
+        setLocal(hex);
+        if (pending.current !== null) {
+          window.clearTimeout(pending.current);
+        }
+        pending.current = window.setTimeout(() => {
+          pending.current = null;
+          const next = toArgb(hex);
+          if (next !== argb) {
+            onCommand({ kind: "setColor", id: field.id, argb: next });
+          }
+        }, 350);
       }}
+      onBlur={(e) => flush(e.target.value)}
     />
   );
 }

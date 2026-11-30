@@ -458,6 +458,17 @@ impl Ipc {
         }
     }
 
+    /// 下发「隐藏任务栏标签」意愿（`reserved[3]`）。
+    ///
+    /// 与 [`Self::apply`] 分开是因为两者语义无关：`apply` 会同时把 `enabled` 置 1，
+    /// 而这里只改一个意愿位——着色关着时也要能把标签藏起来。
+    pub fn set_hide_labels(&mut self, hide: bool) {
+        // SAFETY: 视图有效；写入为单字宽字段，载荷侧以 volatile 读。
+        unsafe {
+            (*self.view).reserved[3] = u32::from(hide);
+        }
+    }
+
     /// 要求载荷还原并退出。
     ///
     /// 不变量（见 `payload/ShadeBarIpc.h`）：写 `shutdown=1` 前必须先写 `enabled=0`。
@@ -906,6 +917,15 @@ pub struct RuntimeCfg {
     pub region: RegionCfg,
     /// 元素开关掩码（S-30 ~ S-33）。
     pub mask: u32,
+    /// 隐藏任务栏标签（栏匠的开关，随影恒 `false`）。
+    ///
+    /// 为什么放在这份配置里：隐藏标签与着色**必须共用同一个载荷**。同一 explorer
+    /// 只允许一个实时视觉树消费者，后连接者独占增量事件流；两个 DLL 各订阅一次，
+    /// 先连的那个会退化成"只有连接瞬间的快照"，新建按钮一个都收不到（实测
+    /// `known=0`、开关毫无反应）。所以它只能作为同一个载荷的另一项意愿下发。
+    ///
+    /// 与 [`Self::enabled`] 相互独立：着色关着也能单独隐藏标签。
+    pub hide_labels: bool,
 }
 
 impl Default for RuntimeCfg {
@@ -919,6 +939,7 @@ impl Default for RuntimeCfg {
             items: ItemColors::default(),
             region: RegionCfg::default(),
             mask: elem_mask::ALL,
+            hide_labels: false,
         }
     }
 }
@@ -1062,14 +1083,20 @@ fn run_loop(
         // 0) 先打心跳：注入会阻塞到远程 LoadLibrary 返回，期间不能让载荷误判宿主已死
         ipc.beat();
 
-        // 总开关关闭：下发还原，但保留线程（重新开启时无需重新注入，零卡顿）
+        // 0.5) 隐藏标签的意愿：与着色无关，每拍都写（载荷按变化应用，重复写无副作用）。
+        ipc.set_hide_labels(cfg.hide_labels);
+
+        // 总开关关闭：下发还原，但保留线程（重新开启时无需重新注入，零卡顿）。
+        // **「隐藏标签」还开着时不退出循环**——它同样需要载荷待在 explorer 里。
         if !cfg.enabled {
             if last_plan != ColorPlan::NONE {
                 ipc.restore();
                 last_plan = ColorPlan::NONE;
             }
-            std::thread::sleep(Duration::from_millis(300));
-            continue;
+            if !cfg.hide_labels {
+                std::thread::sleep(Duration::from_millis(300));
+                continue;
+            }
         }
 
         // 1) 保活注入：explorer 重启后 pid 会变，必须重新注入。
@@ -1115,6 +1142,14 @@ fn run_loop(
         if cfg.enabled && injected_pid != 0 && take_probe_trigger(log) {
             ipc.request_probe();
             log("hittest probe: sentinel detected, request_probe sent");
+        }
+
+        // 1.8) 只做「隐藏标签」的循环：注入已在上一步保证，采样与下发都不做。
+        //      不能落到下面——那条路会 `ipc.apply()` 把 enabled 置 1，等于用户
+        //      明明关了着色却被标签开关重新打开。有测试锁这一段的行为。
+        if !cfg.enabled {
+            std::thread::sleep(Duration::from_millis(500));
+            continue;
         }
 
         // 2) 采样 + 判定（S-11 关闭时不再采样，沿用上次判定色）

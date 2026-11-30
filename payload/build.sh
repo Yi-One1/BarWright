@@ -2,8 +2,7 @@
 # 注入载荷构建（Git Bash，直接调 cl.exe，绕开 vcvars/reg.exe）
 #
 # 产物：
-#   payload/build/ShadeBarTap.dll  随影着色载荷
-#   payload/build/GlomTap.dll      栏匠「隐藏标签」载荷（与着色完全独立）
+#   payload/build/ShadeBarTap.dll  着色 + 隐藏标签载荷（两个产品共用源码）
 # 约束：静态 CRT、无 VCRUNTIME 依赖、x64、体积尽量小
 #
 # 工具链自动探测：优先用 VSWHERE / MSVC_ROOT / SDK_ROOT 环境变量覆盖，
@@ -87,5 +86,9 @@ build_dll() {
 }
 
 build_dll ../ShadeBarTap.cpp ../ShadeBarTap.def ShadeBarTap.dll
-build_dll ../GlomTap.cpp ../GlomTap.def GlomTap.dll
+
+# GlomTap 不再构建：同一 explorer 只允许一个实时视觉树消费者，两个 DLL 同时注入
+# 会让先连接者退化成"只有连接瞬间的快照"（实测隐藏标签 known=0、开关无反应）。
+# 「隐藏标签」已并入 ShadeBarTap.cpp，源码留在这里只作历史参考。
+# build_dll ../GlomTap.cpp ../GlomTap.def GlomTap.dll
 echo "OK"

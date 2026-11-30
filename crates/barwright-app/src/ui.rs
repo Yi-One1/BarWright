@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use wb_core::feature::{Availability, Feature};
 use wb_core::identity::ProductIdentity;
-use wb_glom::{labels, unmerge, GlomFeature};
+use wb_glom::{unmerge, GlomFeature};
 use wb_recolor::settings::{
     choice_options, field_title, ColorSwitch, COLOR_FIELDS, NUMBER_FIELDS,
 };
@@ -40,12 +40,6 @@ use wb_ui::{
 
 use crate::settings;
 use crate::VERSION;
-
-/// 内嵌的「隐藏标签」载荷。构建前必须先产出 `payload/build/GlomTap.dll`。
-static GLOM_DLL: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../payload/build/GlomTap.dll"
-));
 
 /// 内嵌的着色载荷。与随影是**同一个 DLL**，但释放到栏匠自己的数据目录，
 /// 文件名带栏匠的版本与内容指纹——两个产品各有一份拷贝，互不覆盖。
@@ -60,8 +54,12 @@ static TAP_DLL: &[u8] = include_bytes!(concat!(
 /// [`Key::from_id`] 与 [`build_model_with`]，漏一处测试就会红。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    /// 任务栏按钮不合并。
-    Unmerge,
+    /// 合并任务栏图标。
+    ///
+    /// 落盘位仍是 `unmerge`（`1` = 不合并），所以这里存的是它的**反**：
+    /// 老配置（`1` = 用户曾打开「不合并」）升级后语义不变，不需要迁移。
+    /// 界面上"打开即合并"对应的正是把 `unmerge` 写成 `false`。
+    Merge,
     /// 隐藏任务栏标签。
     HideLabels,
     /// 着色功能的一个布尔开关。
@@ -73,7 +71,7 @@ impl Key {
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
-            Self::Unmerge => "unmerge",
+            Self::Merge => "merge",
             Self::HideLabels => "hide-labels",
             Self::Color(switch) => switch.key(),
         }
@@ -83,7 +81,7 @@ impl Key {
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
-            "unmerge" => Some(Self::Unmerge),
+            "merge" => Some(Self::Merge),
             "hide-labels" => Some(Self::HideLabels),
             other => ColorSwitch::from_key(other).map(Self::Color),
         }
@@ -150,7 +148,7 @@ impl Runtime {
     /// glom 功能不可用时返回带原因的错误。
     pub fn set_key(&mut self, key: Key, on: bool, availability: Availability) -> Result<(), String> {
         match key {
-            Key::Unmerge | Key::HideLabels => {
+            Key::Merge | Key::HideLabels => {
                 if !availability.is_ready() {
                     return Err(format!(
                         "{} 当前不可用：{}",
@@ -159,8 +157,8 @@ impl Runtime {
                     ));
                 }
                 self.store(key, on);
-                if key == Key::Unmerge {
-                    self.apply_unmerge(on);
+                if key == Key::Merge {
+                    self.apply_merge(on);
                 } else {
                     self.apply_hide_labels(on);
                 }
@@ -254,7 +252,7 @@ impl Runtime {
         };
         self.settings = next;
         let label = match key {
-            Key::Unmerge => "不合并",
+            Key::Merge => "合并",
             Key::HideLabels => "隐藏标签",
             Key::Color(switch) => switch.label(),
         };
@@ -262,11 +260,12 @@ impl Runtime {
     }
 
     /// 启动时把系统状态收敛到配置：功能可用才动系统。
+    ///
+    /// 标签与颜色都由 [`Self::apply_color`] 收敛——两者共用同一个载荷，
+    /// 启停条件也是同一条（着色开或标签开）。
     pub fn sync_from_settings(&mut self) {
         if self.ready() {
-            let (unmerge_on, hide_on) = (self.settings.unmerge, self.settings.hide_labels);
-            self.apply_unmerge(unmerge_on);
-            self.apply_hide_labels(hide_on);
+            self.apply_merge(!self.settings.unmerge);
         }
         self.apply_color();
     }
@@ -276,27 +275,19 @@ impl Runtime {
     /// 着色服务自己会重连载荷，这里只要把配置再推一遍。
     pub fn reapply_enabled(&mut self) {
         if self.ready() {
-            if self.settings.unmerge {
-                self.apply_unmerge(true);
-            }
-            if self.settings.hide_labels {
-                self.apply_hide_labels(true);
-            }
+            self.apply_merge(!self.settings.unmerge);
         }
         self.apply_color();
     }
 
-    /// 退出前把系统还给原状：标签恢复显示，不合并写回原值，着色还原。
+    /// 退出前把系统还给原状：标签恢复显示、颜色还原、合并等级写回原值。
     ///
+    /// 前两件是同一件事——停掉着色服务，载荷会先把 Visibility 写回 Visible、
+    /// 再把画刷还原，然后待命（见 `payload/ShadeBarTap.cpp` 的 UiRestore）。
     /// **不改配置**：下次启动仍按配置重新应用。
     pub fn restore_system_on_exit(&mut self) {
-        if let Err(e) = labels::set_hidden(false) {
-            self.note("标签", &format!("退出前恢复显示失败：{e}"));
-        }
-        if crate::should_restore_unmerge(&self.settings) {
-            self.apply_unmerge(false);
-        }
         self.stop_color("退出");
+        self.restore_taskbar_level();
     }
 
     /// 按当前配置启动 / 更新 / 停止着色服务。
@@ -304,9 +295,13 @@ impl Runtime {
     /// 三种情况一条路径：总开关关着就停；已在跑就**热更新**（不重启线程，
     /// 重启会让任务栏闪一下原色）；没在跑就启动。
     fn apply_color(&mut self) {
-        let cfg = self.settings.color.to_runtime_cfg();
-        if !cfg.enabled {
-            self.stop_color("总开关关闭");
+        let mut cfg = self.settings.color.to_runtime_cfg();
+        // 隐藏标签与着色共用同一个载荷，所以"要不要服务"是两者的或：
+        // 着色关着、只开标签时也要跑，否则没人去写 Visibility。
+        cfg.hide_labels = self.settings.hide_labels;
+        let needed = cfg.enabled || cfg.hide_labels;
+        if !needed {
+            self.stop_color("两个开关都关闭");
             return;
         }
         if let Some(service) = &self.service {
@@ -337,39 +332,41 @@ impl Runtime {
     fn stop_color(&mut self, why: &str) {
         if let Some(mut service) = self.service.take() {
             service.stop();
-            self.note("着色", &format!("着色服务已停止（{why}），颜色已还原"));
+            self.note("着色", &format!("窗口载荷已停止（{why}），颜色与标签已还原"));
         }
     }
 
-    fn apply_unmerge(&self, on: bool) {
-        match unmerge::apply(on) {
-            Ok(line) => self.note("不合并", &line),
-            Err(e) => self.note("不合并", &format!("应用失败：{e}")),
+    /// 把「合并 / 不合并」写进系统：打开写「始终合并」，关闭写「从不合并」。
+    fn apply_merge(&self, merge: bool) {
+        match unmerge::apply_merge(merge) {
+            Ok(line) => self.note("任务栏", &line),
+            Err(e) => self.note("任务栏", &format!("应用失败：{e}")),
         }
     }
 
-    fn apply_hide_labels(&self, on: bool) {
-        if let Err(e) = labels::set_hidden(on) {
-            self.note("标签", &format!("写状态文件失败：{e}"));
-            return;
+    /// 退出时把合并等级写回用户原值（没记录过就什么都不做）。
+    fn restore_taskbar_level(&self) {
+        match unmerge::apply(false) {
+            Ok(line) => self.note("任务栏", &line),
+            Err(e) => self.note("任务栏", &format!("还原失败：{e}")),
         }
-        if !on {
-            self.note("标签", "已下发「显示标签」");
-            return;
-        }
-        let Some(path) = ensure_glom_dll(self.id) else {
-            self.note("标签", "载荷释放失败，本次无法隐藏标签");
-            return;
-        };
-        match labels::ensure_injected(&path) {
-            Ok(labels::Injected::AlreadyLoaded) => {
-                self.note("标签", "载荷已在 explorer 中，状态已下发");
-            }
-            Ok(labels::Injected::Injected(pid)) => {
-                self.note("标签", &format!("载荷已注入 explorer（pid={pid}），状态已下发"));
-            }
-            Err(e) => self.note("标签", &format!("载荷注入失败：{e}")),
-        }
+    }
+
+    /// 「隐藏标签」不再需要自己的载荷：它和着色共用一条视觉树连接。
+    ///
+    /// 之前是两个 DLL 各订阅一次，后连接者独占增量事件流，先连的那个只剩
+    /// 连接瞬间的快照——实测 `known=0`，开关打开完全没有反应。
+    /// 现在只需让着色服务按当前配置收敛一次，它会把意愿写进 IPC。
+    fn apply_hide_labels(&mut self, on: bool) {
+        self.note(
+            "标签",
+            if on {
+                "已下发「隐藏标签」"
+            } else {
+                "已下发「显示标签」"
+            },
+        );
+        self.apply_color();
     }
 
     /// 只落盘、不写"→ 开/关"那行日志。数值与颜色项用它（值不是布尔，写不出"开/关"）。
@@ -424,7 +421,7 @@ fn apply_to_settings(
 ) -> Option<settings::Settings> {
     let mut next = current;
     match key {
-        Key::Unmerge => next.unmerge = on,
+        Key::Merge => next.unmerge = !on,
         Key::HideLabels => next.hide_labels = on,
         Key::Color(switch) => {
             if !next.color.set(switch, on) {
@@ -443,12 +440,6 @@ fn apply_to_settings(
 #[must_use]
 pub fn log_file_name(id: &ProductIdentity) -> String {
     format!("{}runtime.log", id.log_prefix)
-}
-
-/// 释放「隐藏标签」载荷。
-fn ensure_glom_dll(_id: &ProductIdentity) -> Option<PathBuf> {
-    let name = format!("GlomTap_v{}_{}.dll", VERSION, env!("BW_GLOM_TAG"));
-    wb_shell::payload::ensure_embedded(&name, GLOM_DLL)
 }
 
 /// 释放着色载荷。
@@ -520,8 +511,9 @@ pub fn build_model(rt: &Runtime) -> Model {
 
 /// 按指定的可用性建模型。测试用它覆盖"功能不可用"这一支。
 pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
+    // 只有一个组：标题留空，界面就不画小标题，两张开关直接落在一张卡上。
     let taskbar = vec![
-        Group::new("behaviour", "行为", glom_toggles(rt, availability))
+        Group::new("taskbar-toggles", "", glom_toggles(rt, availability))
             .with_note("改完立刻生效，不需要重启资源管理器。"),
     ];
     let color = vec![
@@ -592,16 +584,18 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
 }
 
 fn glom_toggles(rt: &Runtime, availability: Availability) -> Vec<Toggle> {
+    // 界面上的「合并」= 落盘位的 `!unmerge`；两个开关都从 `Key` 取 ID，
+    // 保证"模型里有什么"与"能改什么"是同一份清单。
     let specs = [
         (
-            Key::Unmerge,
-            "不合并任务栏按钮",
-            rt.settings.unmerge,
-            "任务栏上的窗口按钮逐个排开，不再折叠成一组。",
+            Key::Merge,
+            "合并任务栏图标",
+            !rt.settings.unmerge,
+            "打开后同一程序的窗口折叠成一个图标；关闭则逐个排开。",
         ),
         (
             Key::HideLabels,
-            "隐藏任务栏标签",
+            "隐藏标签",
             rt.settings.hide_labels,
             "只留图标，去掉按钮上的文字。",
         ),
@@ -791,10 +785,12 @@ mod tests {
     }
 
     /// 窗口上看到的开关状态必须就是配置里的值，不能各存一份。
+    ///
+    /// 「合并」显示的是落盘位的**反**：`unmerge = true`（不合并）时它必须是关的。
     #[test]
     fn toggle_state_mirrors_settings() {
         let model = build_model_with(&runtime(true, false), Availability::Ready);
-        assert_eq!(on(&model, "unmerge"), Some(true));
+        assert_eq!(on(&model, "merge"), Some(false), "不合并时「合并」必须关");
         assert_eq!(on(&model, "hide-labels"), Some(false));
         assert_eq!(
             on(&model, "color.enabled"),
@@ -803,7 +799,7 @@ mod tests {
         );
 
         let flipped = build_model_with(&runtime(false, true), Availability::Ready);
-        assert_eq!(on(&flipped, "unmerge"), Some(false));
+        assert_eq!(on(&flipped, "merge"), Some(true), "合并时「合并」必须开");
         assert_eq!(on(&flipped, "hide-labels"), Some(true));
     }
 
@@ -814,7 +810,7 @@ mod tests {
             &runtime(true, true),
             Availability::Unsupported("需要 Windows 11 23H2 及以上"),
         );
-        for key in ["unmerge", "hide-labels"] {
+        for key in ["merge", "hide-labels"] {
             let toggle = model.toggle(&ItemId::new(key)).expect("开关必须存在");
             assert!(!toggle.available, "{key} 应当灰显");
             assert_eq!(
@@ -829,24 +825,34 @@ mod tests {
     }
 
     /// 每个开关只改自己的字段。复制粘贴改错字段名时这条会立刻红。
+    ///
+    /// 「合并」是**反着存的**：打开写 `unmerge = false`。这条测试就是那个约定的
+    /// 唯一说明处——老配置（`1` = 曾打开「不合并」）因此不需要迁移。
     #[test]
     fn each_toggle_maps_to_its_own_field() {
-        let base = settings::Settings::default();
+        let unmerged = settings::Settings {
+            unmerge: true,
+            ..settings::Settings::default()
+        };
+        let after = apply_to_settings(unmerged, Key::Merge, true).expect("值变了要返回新配置");
+        assert!(!after.unmerge, "「合并」打开 = 落盘位 unmerge=false");
+        assert!(!after.hide_labels, "「合并」不许碰 hide_labels");
 
-        let after = apply_to_settings(base, Key::Unmerge, true).expect("值变了要返回新配置");
-        assert!(after.unmerge, "「不合并」必须写 unmerge");
-        assert!(!after.hide_labels, "「不合并」不许碰 hide_labels");
+        let merged = settings::Settings::default();
+        let after = apply_to_settings(merged, Key::Merge, false).expect("值变了要返回新配置");
+        assert!(after.unmerge, "「合并」关闭 = 落盘位 unmerge=true");
 
-        let after = apply_to_settings(base, Key::HideLabels, true).expect("值变了要返回新配置");
+        let after =
+            apply_to_settings(unmerged, Key::HideLabels, true).expect("值变了要返回新配置");
         assert!(after.hide_labels, "「隐藏标签」必须写 hide_labels");
-        assert!(!after.unmerge, "「隐藏标签」不许碰 unmerge");
+        assert!(after.unmerge, "「隐藏标签」不许碰 unmerge");
 
-        let after = apply_to_settings(base, Key::Color(ColorSwitch::Follow), false)
+        let after = apply_to_settings(merged, Key::Color(ColorSwitch::Follow), false)
             .expect("值变了要返回新配置");
         assert!(!after.color.get(ColorSwitch::Follow));
         assert_eq!(
             after.color.get(ColorSwitch::Enabled),
-            base.color.get(ColorSwitch::Enabled),
+            merged.color.get(ColorSwitch::Enabled),
             "改一项颜色开关不许动别的颜色开关"
         );
         assert!(!after.unmerge, "改颜色开关不许碰任务栏开关");
@@ -860,14 +866,15 @@ mod tests {
             hide_labels: false,
             ..settings::Settings::default()
         };
-        assert_eq!(apply_to_settings(current, Key::Unmerge, true), None);
+        // current.unmerge = true（不合并），「合并」也设成 true → 值不变。
+        assert_eq!(apply_to_settings(current, Key::Merge, false), None);
         assert_eq!(apply_to_settings(current, Key::HideLabels, false), None);
         assert_eq!(
             apply_to_settings(current, Key::Color(ColorSwitch::Follow), true),
             None,
             "着色项默认就是开，再设成开不算变化"
         );
-        assert!(apply_to_settings(current, Key::Unmerge, false).is_some());
+        assert!(apply_to_settings(current, Key::Merge, true).is_some());
     }
 
     /// 未知 ID 必须被拒绝，而且是"拒绝"，不是"猜一个"。
@@ -887,7 +894,7 @@ mod tests {
         let mut rt = runtime(false, false);
         let err = rt
             .set_key(
-                Key::Unmerge,
+                Key::Merge,
                 true,
                 Availability::Unsupported("需要 Windows 11 23H2 及以上"),
             )

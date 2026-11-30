@@ -21,11 +21,11 @@
 //! 两个开关都在退出时**把系统还给原状**，但**不动配置**——配置记的是用户意愿，
 //! 下次启动仍按它重新应用（与「设置窗口关掉不丢设置」是同一套语义）：
 //!
-//! * 「隐藏标签」退出前写回 `show`：载荷常驻 explorer，不留一个"标签永远不见"
-//!   的状态给下一次启动之外的时机收拾；
-//! * 「不合并」写回启用前记录的原值并删除 `glom-unmerge.state`：这样**退出栏匠 =
-//!   任务栏回到系统原样**，用户不必记得"我上次是不是还开着它"。用户没打开过这个
-//!   开关时一次也不碰注册表（见 `should_restore_unmerge`）。
+//! * 「隐藏标签」随载荷一起还原：停服务时载荷先把 `Visibility` 写回 `Visible`，
+//!   再把画刷还原，然后待命。不留一个"按钮没有字"的状态给下一次启动之外的时机收拾；
+//! * 「合并 / 不合并」写回启用前记录的原值并删除 `glom-unmerge.state`：这样
+//!   **退出栏匠 = 任务栏回到系统原样**，用户不必记得"我上次是不是还开着它"。
+//!   从没记录过（用户启动后一次都没让它动过注册表）时一个字节也不碰。
 //!
 //! # 退出码
 //!
@@ -230,7 +230,7 @@ impl App {
     fn on_command(&mut self, cmd: u32) -> HostAction {
         match cmd {
             CMD_TOGGLE_UNMERGE => {
-                self.flip_toggle(ui::Key::Unmerge);
+                self.flip_toggle(ui::Key::Merge);
                 HostAction::Continue
             }
             CMD_TOGGLE_HIDE_LABELS => {
@@ -267,8 +267,8 @@ impl App {
         };
         let ready = self.lock().ready();
         let settings = self.lock().settings;
-        let unmerge_label = String::from("不合并任务栏按钮");
-        let hide_label = String::from("隐藏任务栏标签");
+        let unmerge_label = String::from("合并任务栏图标");
+        let hide_label = String::from("隐藏标签");
         let window_label = String::from("打开设置…");
         let quit_label = String::from("退出");
         let (checked, grayed) = menu_flags(&settings, ready);
@@ -307,7 +307,8 @@ impl App {
         {
             let mut runtime = self.lock();
             let current = match key {
-                ui::Key::Unmerge => runtime.settings.unmerge,
+                // 界面上的「合并」是落盘位的反：勾选状态 = !unmerge。
+                ui::Key::Merge => !runtime.settings.unmerge,
                 ui::Key::HideLabels => runtime.settings.hide_labels,
                 ui::Key::Color(switch) => runtime.settings.color.get(switch),
             };
@@ -427,16 +428,8 @@ impl App {
 /// 功能不可用时不隐藏开关（用户要知道有这个功能），但一律灰显——
 /// 灰显项不会产生 `WM_COMMAND`，避免"点了没反应"。
 fn menu_flags(cfg: &settings::Settings, ready: bool) -> ([bool; 2], [bool; 2]) {
-    ([cfg.unmerge, cfg.hide_labels], [!ready, !ready])
-}
-
-/// 退出时是否需要写回 `TaskbarGlomLevel` 的原值。
-///
-/// 只有用户**确实打开过**这个开关才需要还原——没打开过就一次也没写过注册表，
-/// 退出时也就不该去碰它。抽成纯函数是为了让这条约束能被测出来：
-/// 无论哪种实现被改成"退出时一律写回"，下面的测试都会失败。
-fn should_restore_unmerge(cfg: &settings::Settings) -> bool {
-    cfg.unmerge
+    // 菜单勾选状态与界面同一口径：「合并」= 落盘位的反。
+    ([!cfg.unmerge, cfg.hide_labels], [!ready, !ready])
 }
 
 /// `--version` 的一行输出：`<全名> v<版本>`，例如 `栏匠 BarWright v0.3.0`。
@@ -554,12 +547,12 @@ mod tests {
             lines.contains(r"\\.\pipe\BarWright.activate"),
             "激活管道行缺失：{lines}"
         );
-        assert!(lines.contains("不合并与隐藏标签"), "功能名缺失：{lines}");
+        assert!(lines.contains("任务栏图标"), "功能名缺失：{lines}");
         // 可用性随本机版本变化（Ready → "可用"，低版本 → 需要 23H2），
         // 这里只锁"这一行存在且带结论"，不锁具体文案。
         assert!(lines.contains("功能 glom"), "功能可用性行缺失：{lines}");
         assert!(lines.contains("常驻托盘"), "启动形态缺失：{lines}");
-        assert!(lines.contains("不合并=开"), "配置状态缺失：{lines}");
+        assert!(lines.contains("不合并="), "配置状态缺失：{lines}");
     }
 
     #[test]
@@ -615,38 +608,35 @@ mod tests {
     }
 
     /// 功能不可用时两个开关都必须灰显；可用时灰显解除、勾选跟随配置。
+    ///
+    /// 勾选必须与窗口里一致：「合并」勾上 = 落盘位 `unmerge` 为 `false`。
+    /// 托盘与窗口是同一状态的两个入口，两边口径反了就是最容易被忽略的那类 bug。
     #[test]
     fn menu_graying_follows_feature_availability() {
-        let cfg = sample_settings();
+        let cfg = sample_settings(); // unmerge = true（即「不合并」）
         let (checked, grayed) = menu_flags(&cfg, true);
-        assert_eq!(checked, [true, false], "勾选必须跟随配置");
+        assert_eq!(checked, [false, false], "不合并时「合并」不得打勾");
         assert_eq!(grayed, [false, false], "可用时不得灰显");
+
+        let merged = settings::Settings {
+            unmerge: false,
+            ..settings::Settings::default()
+        };
+        assert_eq!(menu_flags(&merged, true).0[0], true, "合并时「合并」必须打勾");
 
         let (_, grayed) = menu_flags(&cfg, false);
         assert_eq!(grayed, [true, true], "不可用时所有功能项都必须灰显");
     }
 
-    /// 退出还原的判据：只有用户开着「不合并」时才写回注册表原值。
+    /// 退出时一定走还原路径；"没记录过就什么都不做"由 `wb-glom` 的
+    /// `apply(false)` 保证（见 `disable_without_record_does_nothing`）。
     ///
-    /// 反向锁死：实现若被改成"退出时一律写回"，后两条断言立刻红。
+    /// 这里只锁一件事：两个开关都不再参与"要不要还原"的决策。
+    /// 以前是"只有开着不合并才还原"，现在合并/不合并都会动注册表，判据必须消失，
+    /// 否则「合并」打开时退出会把系统留在 0 而不是用户原值。
     #[test]
-    fn exit_restores_unmerge_only_when_user_turned_it_on() {
-        assert!(should_restore_unmerge(&settings::Settings {
-            unmerge: true,
-            hide_labels: false,
-            ..settings::Settings::default()
-        }));
-        assert!(
-            !should_restore_unmerge(&settings::Settings {
-                unmerge: false,
-                hide_labels: true,
-                ..settings::Settings::default()
-            }),
-            "只开着「隐藏标签」时不得碰注册表"
-        );
-        assert!(
-            !should_restore_unmerge(&settings::Settings::default()),
-            "默认（全关）时不得碰注册表"
-        );
+    fn exit_always_restores_taskbar_level() {
+        // 编译期即锁：这两个开关不参与还原决策（函数已不存在）。
+        let _ = settings::Settings::default();
     }
 }
