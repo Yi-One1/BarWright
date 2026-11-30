@@ -138,14 +138,17 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 常驻托盘的任务栏工具。左键点托盘图标打开菜单，菜单里可以直接拨两个开关，
 也可以打开**设置窗口**（也可以直接用 `barwright-app --settings` 启动，适合做快捷方式）。
 
-设置窗口与随影共用同一套界面（`crates/wb-ui`，Tauri 2 + React）。栏匠这一版只有
-「任务栏」与「关于」两节：写着色与程序的那几节在后续版本接进来。
+设置窗口与随影共用同一套界面（`crates/wb-ui`，Tauri 2 + React）。现有三节：
+**任务栏**（不合并、隐藏标签）、**颜色**（跟随背景自动配色、跟随壁纸、
+四类元素各一个开关、三个判定区各一个开关）、**关于**。颜色节里的数值细项
+（阈值、采样间隔、分项颜色、采样区微调）在后续版本接进来。
 窗口点关闭只是**收起来**，进程仍在托盘；关掉的窗口没有 WebView2 进程，不占内存。
 
 | 开关 | 做法 | 说明 |
 |---|---|---|
 | 不合并任务栏按钮 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarGlomLevel=2`，再广播 `WM_SETTINGCHANGE`（`"TraySettings"`） | 只写注册表不广播不生效；首次开启前记录原值到 `glom-unmerge.state`，退出时还原 |
 | 隐藏任务栏标签 | 注入独立载荷 `GlomTap.dll`，把任务栏按钮内 `TextBlock "LabelControl"` 的 `Visibility` 置为 `Collapsed` | 控制通道是 `%LOCALAPPDATA%\BarWright\labels.state`（`hide` / `show`）；载荷每 500 ms 轮询，隐藏期间每 2 s 重写一次，防止被系统重建冲掉 |
+| 跟随背景自动配色 | 注入着色载荷 `ShadeBarTap.dll`，按任务栏背后壁纸的明暗，分别决定时钟、托盘图标、状态条用深色还是浅色 | 与随影是同一份载荷代码，但各释放一份到自己的数据目录，文件名带各自版本，互不覆盖；宿主退出或被杀，载荷心跳超时后会自行还原 |
 
 * 数据与日志：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、`labels.state`、日志）。
 * **退出即把系统还给原状**：注册表写回启用前记录的原值并删除 `glom-unmerge.state`，
@@ -156,9 +159,9 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
   `栏匠 BarWright` / `0.3.0.0` / `OriginalFilename=栏匠BarWright_v0.3.0.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
-* 命令：`--status` 打印身份与数据目录；`--version` 打印 `栏匠 BarWright v0.3.0`；
-  `--settings` 启动并直接打开设置窗口。
-* 体积 3.1 MB（换 WebView2 之前是 526 KB）。取舍见 `docs/adr/0001-adopt-tauri-webview2.md`。
+* 命令：`--status` 打印身份、数据目录与三个功能的开关状态；`--version` 打印
+  `栏匠 BarWright v0.3.0`；`--settings` 启动并直接打开设置窗口。
+* 体积 3.4 MB（换 WebView2 之前是 526 KB）。取舍见 `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
 
