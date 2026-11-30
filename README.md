@@ -135,7 +135,12 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 ## 栏匠 BarWright（v0.3.0）
 
-常驻托盘的任务栏工具，无设置页；右键托盘图标即可开关功能，菜单文案即功能名。
+常驻托盘的任务栏工具。左键点托盘图标打开菜单，菜单里可以直接拨两个开关，
+也可以打开**设置窗口**（也可以直接用 `barwright-app --settings` 启动，适合做快捷方式）。
+
+设置窗口与随影共用同一套界面（`crates/wb-ui`，Tauri 2 + React）。栏匠这一版只有
+「任务栏」与「关于」两节：写着色与程序的那几节在后续版本接进来。
+窗口点关闭只是**收起来**，进程仍在托盘；关掉的窗口没有 WebView2 进程，不占内存。
 
 | 开关 | 做法 | 说明 |
 |---|---|---|
@@ -151,12 +156,17 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
   `栏匠 BarWright` / `0.3.0.0` / `OriginalFilename=栏匠BarWright_v0.3.0.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
-* 命令：`--status` 打印身份与数据目录；`--version` 打印 `栏匠 BarWright v0.3.0`。
+* 命令：`--status` 打印身份与数据目录；`--version` 打印 `栏匠 BarWright v0.3.0`；
+  `--settings` 启动并直接打开设置窗口。
+* 体积 3.1 MB（换 WebView2 之前是 526 KB）。取舍见 `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
 
 需要 Rust 1.99+（`rust-toolchain.toml` 锁定）、Visual Studio 2022 Build Tools 的
 「Desktop development with C++」工作负载、Windows 11 SDK。
+
+**前端不用装 Node 也能编**：`crates/wb-ui/ui/dist` 已入库。只有要改界面时才需要
+`cd crates/wb-ui/ui && npm ci && npm run build`，改完把 `dist` 一起提交。
 
 ```bash
 # 1) 先编 C++ 载荷：一次产出 ShadeBarTap.dll 与 GlomTap.dll
