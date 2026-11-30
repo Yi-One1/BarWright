@@ -204,7 +204,7 @@ crates/wb-glom/           「不合并任务栏按钮 + 隐藏任务栏标签」
 crates/shadebar-app/      随影主程序：Win32/COM 适配、设置页、托盘、单实例、注入与 IPC
 crates/barwright-app/     栏匠主程序：常驻托盘、两个功能开关、无设置页
 payload/                  C++ 注入载荷（ShadeBarTap / GlomTap），由 build.sh 一次构建
-resources/                图标、清单、Win32 资源脚本、内嵌双语文案（lang/*.tsv）
+resources/                图标（栏匠 `barwright.ico` 及 `gen_barwright_ico.py` 生成脚本）、清单、Win32 资源脚本、内嵌双语文案（lang/*.tsv）
 tools/                    回归检查（check_payload_sync.py / check_reconnect_logic.py）、探针与验证脚本
 docs/00-repo-layout.md    家族仓库的目录与依赖规则（唯一定义）
 docs/03-recolor-mechanism.md  改色机制、元素定位表与全部踩坑记录

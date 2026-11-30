@@ -19,7 +19,7 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 │  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放已落地；设置窗口等重设计，不搬旧页面
 │  └─ wb-recolor/              # 现状 随影专用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
 ├─ payload/                    注入 DLL 源码：ShadeBarTap（随影）+ GlomTap（栏匠）；build.sh 一次构建两个
-├─ resources/                  图标、manifest、中英 TSV 文案（按产品组织）
+├─ resources/                  图标（栏匠 barwright.ico 及其生成脚本）、manifest、中英 TSV 文案（按产品组织）
 ├─ docs/                       需求、架构、发布说明；本文件是布局领域的唯一定义
 ├─ dist/ 与 evidence/          历史出包与真机取证输出，不是源码，删掉不影响构建
 └─ tools/                      验收与取证脚本，只读产物与注册表；compare-exe-builds.py 是 exe 比对专用工具
