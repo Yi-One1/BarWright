@@ -345,13 +345,26 @@ pub struct SectionContent {
     pub id: SectionId,
     /// 这一节里的组。
     pub groups: Vec<Group>,
+    /// 这一节的设置是否全部等于默认值。前端据此把「恢复默认设置」置灰。
+    pub at_defaults: bool,
 }
 
 impl SectionContent {
-    /// 造一份节内容。
+    /// 造一份节内容。默认按"已等于默认值"处理，装配点改过设置再显式覆盖。
     #[must_use]
     pub fn new(id: SectionId, groups: Vec<Group>) -> Self {
-        Self { id, groups }
+        Self {
+            id,
+            groups,
+            at_defaults: true,
+        }
+    }
+
+    /// 标记这一节是否已经等于默认值。
+    #[must_use]
+    pub fn at_defaults(mut self, at_defaults: bool) -> Self {
+        self.at_defaults = at_defaults;
+        self
     }
 }
 
@@ -369,6 +382,8 @@ pub struct Section {
     pub groups: Vec<Group>,
     /// 这一节没有任何组时给前端的一句提示，否则 `None`。
     pub empty_note: Option<String>,
+    /// 这一节的设置是否全部等于默认值。前端据此把「恢复默认设置」置灰。
+    pub at_defaults: bool,
 }
 
 /// 窗口看到的全部数据。
@@ -477,11 +492,9 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
             continue;
         }
         // 同一节传了多份内容时只认第一份；后面的忽略，避免"哪个生效"说不清。
-        let mut groups = content
-            .iter()
-            .find(|c| c.id == id)
-            .map(|c| c.groups.clone())
-            .unwrap_or_default();
+        let matched = content.iter().find(|c| c.id == id);
+        let mut groups = matched.map(|c| c.groups.clone()).unwrap_or_default();
+        let at_defaults = matched.is_none_or(|c| c.at_defaults);
 
         for group in &mut groups {
             // 开关与字段共用一个命名空间：ID 撞了就说明装配点搞错了，
@@ -508,6 +521,7 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
                 None
             },
             groups,
+            at_defaults,
         });
     }
 
@@ -642,6 +656,33 @@ mod tests {
 
     fn color_groups() -> Vec<Group> {
         vec![Group::new("mode", "取色方式", vec![])]
+    }
+
+    /// 每节的 `atDefaults` 原样带到成品里；没有内容的节按"已是默认"处理。
+    #[test]
+    fn assemble_carries_section_default_state() {
+        let model = assemble(
+            product(),
+            Capabilities {
+                taskbar: true,
+                ..Capabilities::none()
+            },
+            vec![
+                SectionContent::new(SectionId::Taskbar, taskbar_groups()).at_defaults(false),
+            ],
+        );
+        let taskbar = model
+            .sections
+            .iter()
+            .find(|s| s.id == SectionId::Taskbar)
+            .expect("任务栏节必须存在");
+        assert!(!taskbar.at_defaults);
+        let about = model
+            .sections
+            .iter()
+            .find(|s| s.id == SectionId::About)
+            .expect("关于节必须存在");
+        assert!(about.at_defaults, "没有内容的节按已是默认处理");
     }
 
     /// 栏匠只带「任务栏」，随影只带「颜色」，两者都只有「关于」是共有的。

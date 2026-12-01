@@ -659,7 +659,7 @@ mod tests {
             lines.contains(r"数据目录    : D:\Data\BarWright\"),
             "数据目录行必须使用传入的真实路径：{lines}"
         );
-        assert!(lines.contains("不合并=关"), "默认必须全部关闭：{lines}");
+        assert!(lines.contains("不合并=开"), "栏匠默认不合并：{lines}");
     }
 
     /// 验收核心：两个产品的 `--status` 输出必须没有任何一条资源名相同。

@@ -389,10 +389,8 @@ export default function App(): ReactElement {
       : pageSections;
   // 选中的节可能因为切页或搜索而不存在了，兜底回当前页第一节。
   const section = sections.find((s) => s.id === active) ?? sections[0];
-  const canReset =
-    page === "settings" &&
-    section !== undefined &&
-    (section.id === "app" || section.id === "appearance");
+  // 主页面与设置页的每个功能节都能恢复本节默认值；「关于」没有可恢复项。
+  const canReset = section !== undefined && section.id !== "about";
 
   return (
     <div className="app" data-accent={effectiveAccent} data-theme={effectiveTheme}>
@@ -478,6 +476,7 @@ export default function App(): ReactElement {
                   <button
                     type="button"
                     className="btn"
+                    disabled={section.atDefaults || busy !== null}
                     onClick={() => requestReset(section)}
                   >
                     恢复默认设置

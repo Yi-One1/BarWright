@@ -946,6 +946,17 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         accent: settings::Accent::from_index(rt.settings.accent),
     })];
 
+    // 各节是否已等于默认值：只比较"恢复默认"会动的项（数据目录不参与）。
+    let defaults = settings::Settings::default();
+    let at_taskbar = rt.settings.unmerge == defaults.unmerge
+        && rt.settings.hide_labels == defaults.hide_labels;
+    let at_color = rt.settings.color == defaults.color;
+    let at_app = rt.settings.autostart == defaults.autostart
+        && rt.settings.start_minimized == defaults.start_minimized
+        && rt.settings.close_action == defaults.close_action
+        && rt.settings.tray_click == defaults.tray_click;
+    let at_appearance = rt.settings.accent == defaults.accent && rt.settings.theme == defaults.theme;
+
     assemble(
         product_info(rt),
         Capabilities {
@@ -956,10 +967,10 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
             ..Capabilities::none()
         },
         vec![
-            SectionContent::new(SectionId::Taskbar, taskbar),
-            SectionContent::new(SectionId::Color, color),
-            SectionContent::new(SectionId::App, app),
-            SectionContent::new(SectionId::Appearance, appearance),
+            SectionContent::new(SectionId::Taskbar, taskbar).at_defaults(at_taskbar),
+            SectionContent::new(SectionId::Color, color).at_defaults(at_color),
+            SectionContent::new(SectionId::App, app).at_defaults(at_app),
+            SectionContent::new(SectionId::Appearance, appearance).at_defaults(at_appearance),
         ],
     )
     .with_accent(settings::accent_key(rt.settings.accent))
@@ -1548,7 +1559,7 @@ mod tests {
         );
         assert!(rt.settings.autostart, "通用恢复默认开启开机自启动");
         assert!(rt.settings.start_minimized, "通用恢复默认开启启动时最小化");
-        assert_eq!(rt.settings.tray_click, 0, "通用恢复默认单击打开主界面");
+        assert_eq!(rt.settings.tray_click, 1, "通用恢复默认双击打开主界面");
         assert!(!rt.settings.unmerge, "恢复通用不许碰任务栏");
         assert!(!rt.settings.hide_labels, "恢复通用不许碰任务栏");
     }
@@ -1600,13 +1611,34 @@ mod tests {
         assert_eq!(on(&model, "hide-labels"), Some(false));
         assert_eq!(
             on(&model, "color.enabled"),
-            Some(false),
-            "着色总开关默认关"
+            Some(true),
+            "栏匠着色总开关默认开"
         );
 
         let flipped = build_model_with(&runtime(false, true), Availability::Ready);
         assert_eq!(on(&flipped, "merge"), Some(true), "合并时「合并」必须开");
         assert_eq!(on(&flipped, "hide-labels"), Some(true));
+    }
+
+    /// 各节要如实报告"是否已等于默认值"，前端据此把恢复按钮置灰。
+    #[test]
+    fn sections_report_whether_they_are_at_defaults() {
+        let model = build_model_with(&runtime(true, true), Availability::Ready);
+        for section in &model.sections {
+            assert!(section.at_defaults, "{} 初始应等于默认值", section.title);
+        }
+
+        // 只改任务栏一项：只有任务栏节变成"非默认"，其它节不受影响。
+        let model = build_model_with(&runtime(true, false), Availability::Ready);
+        let taskbar = model
+            .sections
+            .iter()
+            .find(|s| s.id == SectionId::Taskbar)
+            .expect("任务栏节必须存在");
+        assert!(!taskbar.at_defaults);
+        for section in model.sections.iter().filter(|s| s.id != SectionId::Taskbar) {
+            assert!(section.at_defaults, "{} 不该被连坐", section.title);
+        }
     }
 
     /// glom 不可用时只灰显两个任务栏开关；着色与它无关，不该被连坐。
@@ -1636,15 +1668,20 @@ mod tests {
     /// 唯一说明处——老配置（`1` = 曾打开「不合并」）因此不需要迁移。
     #[test]
     fn each_toggle_maps_to_its_own_field() {
+        // 任务的起点显式写死：不受产品默认值（默认不合并、隐藏标签）影响。
+        let merged = settings::Settings {
+            unmerge: false,
+            hide_labels: false,
+            ..settings::Settings::default()
+        };
         let unmerged = settings::Settings {
             unmerge: true,
-            ..settings::Settings::default()
+            ..merged
         };
         let after = apply_to_settings(unmerged, Key::Merge, true).expect("值变了要返回新配置");
         assert!(!after.unmerge, "「合并」打开 = 落盘位 unmerge=false");
         assert!(!after.hide_labels, "「合并」不许碰 hide_labels");
 
-        let merged = settings::Settings::default();
         let after = apply_to_settings(merged, Key::Merge, false).expect("值变了要返回新配置");
         assert!(after.unmerge, "「合并」关闭 = 落盘位 unmerge=true");
 

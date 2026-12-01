@@ -91,6 +91,8 @@ export interface Section {
   groups: Group[];
   /** 本节没有可调项目时的提示，否则 `null`。 */
   emptyNote: string | null;
+  /** 本节设置是否全部等于默认值；为 true 时「恢复默认设置」置灰。 */
+  atDefaults: boolean;
 }
 
 export interface ProductInfo {

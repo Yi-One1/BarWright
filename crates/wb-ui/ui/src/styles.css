@@ -811,6 +811,18 @@ body {
   background: var(--btn-active);
 }
 
+/* 禁用态必须一眼看出来：默认值下的「恢复默认设置」是灰的，且不可点。
+   没有这段时 disabled 只是阻止点击，颜色与普通按钮完全一样。 */
+.btn:disabled,
+.btn:disabled:hover,
+.btn:disabled:active {
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--ink-3);
+  opacity: 0.5;
+  cursor: default;
+}
+
 .btn-accent {
   border-color: transparent;
   background: var(--accent);

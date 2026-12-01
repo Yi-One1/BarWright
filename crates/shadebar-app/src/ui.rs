@@ -710,6 +710,17 @@ pub fn build_model(rt: &Runtime) -> Model {
         accent: app_settings::Accent::from_index(rt.settings.get(SettingKey::S61)),
     })];
 
+    // 各节是否已等于默认值：键集合与 reset_section 精确一致。
+    let at_color = COLOR_SECTION_KEYS
+        .iter()
+        .all(|key| rt.settings.get(*key) == key.meta().default_value);
+    let at_app = APP_SECTION_KEYS
+        .iter()
+        .all(|key| rt.settings.get(*key) == key.meta().default_value);
+    let at_appearance = [SettingKey::S61, SettingKey::S62]
+        .iter()
+        .all(|key| rt.settings.get(*key) == key.meta().default_value);
+
     assemble(
         ProductInfo {
             name: rt.id.full_name().to_string(),
@@ -723,9 +734,10 @@ pub fn build_model(rt: &Runtime) -> Model {
             ..Capabilities::none()
         },
         vec![
-            SectionContent::new(SectionId::Color, vec![basic, palette, regions]),
-            SectionContent::new(SectionId::App, app),
-            SectionContent::new(SectionId::Appearance, appearance),
+            SectionContent::new(SectionId::Color, vec![basic, palette, regions])
+                .at_defaults(at_color),
+            SectionContent::new(SectionId::App, app).at_defaults(at_app),
+            SectionContent::new(SectionId::Appearance, appearance).at_defaults(at_appearance),
         ],
     )
     .with_accent(app_settings::accent_key(rt.settings.get(SettingKey::S61)))
@@ -856,6 +868,30 @@ mod tests {
 
     fn on(model: &Model, key: &str) -> Option<bool> {
         model.toggle(&ItemId::new(key)).map(|t| t.on)
+    }
+
+    /// 各节要如实报告"是否已等于默认值"，前端据此把恢复按钮置灰。
+    #[test]
+    fn sections_report_whether_they_are_at_defaults() {
+        let model = build_model(&runtime());
+        for section in &model.sections {
+            assert!(section.at_defaults, "{} 初始应等于默认值", section.title);
+        }
+
+        let mut changed = runtime();
+        changed
+            .settings
+            .set(SettingKey::S12, 2000); // 采样间隔
+        let model = build_model(&changed);
+        let color = model
+            .sections
+            .iter()
+            .find(|s| s.id == SectionId::Color)
+            .expect("颜色节必须存在");
+        assert!(!color.at_defaults);
+        for section in model.sections.iter().filter(|s| s.id != SectionId::Color) {
+            assert!(section.at_defaults, "{} 不该被连坐", section.title);
+        }
     }
 
     /// 窗口里出现的开关必须都能反查回动作。

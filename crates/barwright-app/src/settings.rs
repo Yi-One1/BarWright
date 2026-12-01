@@ -16,7 +16,7 @@
 use std::path::Path;
 
 use wb_core::SbResult;
-use wb_recolor::settings::ColorSettings;
+use wb_recolor::settings::{ColorSettings, ColorSwitch};
 use wb_shell::config_store;
 pub use wb_ui::app_settings::{
     accent_index, accent_key, theme_index, theme_key, tray_click_index, Accent, CloseAction,
@@ -92,16 +92,24 @@ pub struct Settings {
 }
 
 impl Default for Settings {
+    /// 栏匠的产品默认值（2026-12-02 用户指定，**只属于栏匠**，随影不受影响）。
+    ///
+    /// 以用户当时正在使用的配置为基线：任务栏不合并 + 隐藏标签、着色总开关开、
+    /// 采样间隔 1000ms、图标区宽度 80%、托盘左键双击。
     fn default() -> Self {
+        let mut color = ColorSettings::default();
+        color.set(ColorSwitch::Enabled, true);
+        let _ = color.set_number("color.interval", 1000);
+        let _ = color.set_number("color.region-width", 80);
         Self {
-            unmerge: false,
-            hide_labels: false,
-            color: ColorSettings::default(),
+            unmerge: true,
+            hide_labels: true,
+            color,
             accent: DEFAULT_ACCENT,
             autostart: app_settings::DEFAULT_AUTOSTART,
             close_action: CloseAction::default(),
             theme: DEFAULT_THEME,
-            tray_click: DEFAULT_TRAY_CLICK,
+            tray_click: TrayClick::Double.index(),
             start_minimized: app_settings::DEFAULT_START_MINIMIZED,
         }
     }
@@ -120,15 +128,20 @@ impl Settings {
         // 所以旧的两项配置文件读进来仍是"两项按原值、着色按默认"。
         let tail = values.get(ITEM_COLOR_BASE..).unwrap_or(&[]);
         let defaults = Self::default();
+        // 缺项按**栏匠自己的**默认值补齐，而不是共享的随影默认值。
+        let mut color_values = defaults.color.to_values();
+        for (index, value) in tail.iter().take(color_values.len()).enumerate() {
+            color_values[index] = *value;
+        }
         Self {
-            unmerge: is_on(values.get(ITEM_UNMERGE)),
-            hide_labels: is_on(values.get(ITEM_HIDE_LABELS)),
-            color: ColorSettings::from_values(tail),
+            unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
+            hide_labels: value_or(values.get(ITEM_HIDE_LABELS), defaults.hide_labels),
+            color: ColorSettings::from_values(&color_values),
             // 越界值夹回选项表范围：手工改坏的配置不该让界面显示一个不存在的颜色。
             accent: values
                 .get(ITEM_ACCENT)
                 .copied()
-                .unwrap_or(DEFAULT_ACCENT)
+                .unwrap_or(defaults.accent)
                 .clamp(0, Accent::Pink.index()),
             autostart: value_or(values.get(ITEM_AUTOSTART), defaults.autostart),
             close_action: CloseAction::from_index(
@@ -138,12 +151,12 @@ impl Settings {
             theme: values
                 .get(ITEM_THEME)
                 .copied()
-                .unwrap_or(DEFAULT_THEME)
+                .unwrap_or(defaults.theme)
                 .clamp(0, ThemeChoice::Custom.index()),
             tray_click: values
                 .get(ITEM_TRAY_CLICK)
                 .copied()
-                .unwrap_or(DEFAULT_TRAY_CLICK)
+                .unwrap_or(defaults.tray_click)
                 .clamp(0, TrayClick::Double.index()),
             start_minimized: value_or(values.get(ITEM_START_MINIMIZED), defaults.start_minimized),
         }
@@ -187,10 +200,6 @@ pub fn save(path: &Path, version: u64, settings: Settings) -> SbResult<()> {
     config_store::save_atomic(path, &config_store::encode(version, &settings.to_values()))
 }
 
-fn is_on(value: Option<&i64>) -> bool {
-    value.is_some_and(|v| *v != 0)
-}
-
 /// 缺项时取默认；显式写过就按写下的值。
 fn value_or(value: Option<&i64>, default: bool) -> bool {
     value.map_or(default, |v| *v != 0)
@@ -221,15 +230,15 @@ mod tests {
         assert_eq!(Settings::default(), Settings::from_values(&[]));
         let values = Settings::default().to_values();
         assert_eq!(values.len(), ITEM_COUNT, "落盘数组长度必须等于项数");
-        assert_eq!(&values[..2], &[0, 0], "两个任务栏开关默认关");
-        // 着色项：总开关关，其余布尔项默认开；数值与颜色取声明的默认值。
-        assert_eq!(values[ITEM_COLOR_BASE], 0, "着色总开关默认关");
+        assert_eq!(&values[..2], &[1, 1], "栏匠默认不合并按钮、隐藏标签");
+        // 栏匠默认：着色总开关开，其余布尔项也开。
+        assert_eq!(values[ITEM_COLOR_BASE], 1, "着色总开关默认开");
         let bools_end = ITEM_COLOR_BASE + ColorSettings::COUNT;
         assert!(
             values[ITEM_COLOR_BASE + 1..bools_end].iter().all(|v| *v == 1),
             "着色布尔子项默认全部打开"
         );
-        let expected = ColorSettings::default().to_values();
+        let expected = Settings::default().color.to_values();
         assert_eq!(
             &values[bools_end..ITEM_ACCENT],
             &expected[ColorSettings::COUNT..],
@@ -242,10 +251,7 @@ mod tests {
             "关窗行为默认隐藏到托盘"
         );
         assert_eq!(values[ITEM_THEME], DEFAULT_THEME, "主题默认跟随系统");
-        assert_eq!(
-            values[ITEM_TRAY_CLICK], DEFAULT_TRAY_CLICK,
-            "托盘左键默认单击打开主界面"
-        );
+        assert_eq!(values[ITEM_TRAY_CLICK], 1, "托盘左键默认双击打开主界面");
         assert_eq!(values[ITEM_START_MINIMIZED], 1, "启动时最小化默认开");
     }
 
@@ -289,10 +295,7 @@ mod tests {
             "缺项时关窗行为默认隐藏到托盘"
         );
         assert_eq!(parsed.theme, DEFAULT_THEME, "缺项时主题默认跟随系统");
-        assert_eq!(
-            parsed.tray_click, DEFAULT_TRAY_CLICK,
-            "缺项时托盘左键默认单击"
-        );
+        assert_eq!(parsed.tray_click, 1, "缺项时托盘左键取栏匠默认（双击）");
         assert!(parsed.start_minimized, "缺项时启动时最小化默认开");
     }
 
@@ -388,7 +391,11 @@ mod tests {
         let parsed = Settings::from_values(&[1, 0]);
         assert!(parsed.unmerge);
         assert!(!parsed.hide_labels);
-        assert_eq!(parsed.color, ColorSettings::default(), "着色项缺失时取默认");
+        assert_eq!(
+            parsed.color,
+            Settings::default().color,
+            "着色项缺失时取栏匠自己的默认"
+        );
     }
 
     #[test]
