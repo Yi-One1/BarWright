@@ -25,7 +25,6 @@
 #include <vector>
 #include <string>
 #include <map>
-#include <set>
 
 #include "ShadeBarIpc.h"
 
@@ -666,13 +665,17 @@ struct RestoreColors {
 };
 static RestoreColors g_restore;
 
-// 本次会话给指示条下发过的所有目标色（UI 线程独占）。
+// 指示条染色层 → 首次染色前的原色（UI 线程独占）。
 //
-// 退出还原不依赖"句柄 → 原色"的缓存：多连接重连、状态切换、树重建都会让
-// 句柄失效或缓存被清空（实测：重连后 `ResetTreeHandles` 清掉记录，退出时
-// 选中态画刷就没人还原）。改成**按内容识别**：凡是当前颜色仍等于我们下发过
-// 的目标色的 Fill 层，一律写回系统原色。这样无论中间发生过什么都能收回。
-static std::set<unsigned> g_indTints;
+// 为什么必须同时保留句柄表：选中态的画刷一旦染过，即使元素后来变回正常态，
+// 视觉树/合成层仍可能继续使用那个画刷对象，而它已经从当前属性链里消失——
+// 这时按元素遍历根本摸不到它（实测退出时 `选中层=0 正常层=0`，屏幕仍是白色）。
+// 只有记住画刷句柄、退出时直接写回原色才能收回。
+//
+// 重连时刻**不清空**这张表：句柄也许还有效（explorer 是同一个进程），清空就
+// 等于放弃还原（第一轮就栽在这里）。写入失败时无害。
+static std::map<InstanceHandle, unsigned> g_indBrushOrig;
+// 上一拍下发过的目标色，用来识别"读取原色时读到的是我们染过的色"。
 static unsigned g_lastIndNormal = 0;
 static unsigned g_lastIndSelected = 0;
 
@@ -899,16 +902,53 @@ static int SetAllBrushColorsOfProp(InstanceHandle elem, const wchar_t* propName,
     return n;
 }
 
-/// 把该元素某属性链上**颜色仍是本次下发目标色**的画刷改回 target。
+/// 记录某属性链上**每一层**画刷的原始颜色（每个画刷只在第一次见到时记录）。
 ///
-/// 为什么按内容而不是按句柄：重连会让句柄失效、状态切换会让画刷对象换新，
-/// 之前"记录句柄→原色"的做法在重连后必丢（实测退出时 画刷=0/0，任务栏留色）。
+/// 必须在染色写入之前调用。若读到的颜色正好是上一拍我们下发的目标色，
+/// 说明这是升级/重连遗留的残留色，绝不能把它当成"原色"记下来——改记系统原色。
+static int RecordBrushOrigins(InstanceHandle elem, const wchar_t* propName) {
+    IVisualTreeService* svc = VtsBase();
+    if (!svc || !elem) return 0;
+    unsigned int sc = 0, pc = 0;
+    PropertyChainSource* src = nullptr;
+    PropertyChainValue* pr = nullptr;
+    int n = 0;
+    if (SUCCEEDED(svc->GetPropertyValuesChain(elem, &sc, &src, &pc, &pr))) {
+        for (unsigned int i = 0; i < pc; ++i) {
+            if (pr[i].PropertyName && wcscmp(pr[i].PropertyName, propName) == 0 && pr[i].Value) {
+                InstanceHandle cand = (InstanceHandle)_wtoi64(pr[i].Value);
+                if (!cand || g_indBrushOrig.count(cand)) continue;
+                unsigned c = 0;
+                if (!ReadColorOfBrush(cand, &c)) continue;
+                if (g_lastIndSelected && c == g_lastIndSelected && g_restore.indSelected)
+                    c = g_restore.indSelected;
+                else if (g_lastIndNormal && c == g_lastIndNormal && g_restore.indNormal)
+                    c = g_restore.indNormal;
+                g_indBrushOrig[cand] = c;
+                ++n;
+            }
+        }
+        for (unsigned int i = 0; i < pc; ++i) {
+            SysFreeString(pr[i].Type); SysFreeString(pr[i].DeclaringType);
+            SysFreeString(pr[i].ValueType); SysFreeString(pr[i].ItemType);
+            SysFreeString(pr[i].Value); SysFreeString(pr[i].PropertyName);
+        }
+        for (unsigned int i = 0; i < sc; ++i) { SysFreeString(src[i].TargetType); SysFreeString(src[i].Name); }
+        if (pr) CoTaskMemFree(pr);
+        if (src) CoTaskMemFree(src);
+    }
+    return n;
+}
+
+/// 把该元素某属性链上**颜色仍是本次下发目标色**的画刷，按"它是哪种染色"写回对应原色。
+///
 /// 只改颜色命中我们下发色值的层，正常态共享的系统画刷不会被误伤。
 static int RestoreTintedLayersOf(InstanceHandle elem, const wchar_t* propName,
                                  unsigned tintNormal, unsigned tintSelected,
-                                 unsigned target, int* outFail = nullptr) {
+                                 unsigned origNormal, unsigned origSelected,
+                                 int* outFail = nullptr) {
     IVisualTreeService* svc = VtsBase();
-    if (!svc || !elem || !target) return 0;
+    if (!svc || !elem || (!origNormal && !origSelected)) return 0;
     unsigned int sc = 0, pc = 0;
     PropertyChainSource* src = nullptr;
     PropertyChainValue* pr = nullptr;
@@ -920,10 +960,10 @@ static int RestoreTintedLayersOf(InstanceHandle elem, const wchar_t* propName,
                 if (!cand) continue;
                 unsigned c = 0;
                 if (!ReadColorOfBrush(cand, &c)) continue;
-                const bool ours = (tintNormal && c == tintNormal) ||
-                                  (tintSelected && c == tintSelected) ||
-                                  (g_indTints.count(c) != 0);
-                if (!ours || c == target) continue;
+                unsigned target = 0;
+                if (tintSelected && c == tintSelected) target = origSelected;
+                else if (tintNormal && c == tintNormal) target = origNormal;
+                if (!target || c == target) continue;
                 if (SetBrushColorDirect(cand, target)) ++n;
                 else if (outFail) ++*outFail;
             }
@@ -1077,13 +1117,11 @@ static void ApplyColors() {
             g_indSelState[e.handle] = selected;
 
             if (mask & kMaskIndicator) {
-                // 记住本会话下发过的目标色：退出还原按"颜色仍等于目标色"识别我们染过的层。
-                g_lastIndNormal = cmd.indicatorNormalColor;
-                g_lastIndSelected = cmd.indicatorSelectedColor;
-                if (cmd.indicatorNormalColor) g_indTints.insert(cmd.indicatorNormalColor);
-                if (cmd.indicatorSelectedColor) g_indTints.insert(cmd.indicatorSelectedColor);
+                // 先记录每一层画刷的原色（必须在任何写入之前）。
+                // 此时 g_lastInd* 还是上一拍的值，可识别并修正"读到残留色"的情况。
+                RecordBrushOrigins(e.handle, L"Fill");
 
-                // 先缓存原色（必须在任何写入之前，否则读到的是刚写的值）。
+                // 再缓存原色（同样必须在写入之前）。
                 // 选中态取第一个不透明层：首层可能是透明覆盖层，不能拿它当原色。
                 if (selected) {
                     if (g_restore.indSelected == 0) {
@@ -1097,6 +1135,10 @@ static void ApplyColors() {
                     unsigned a = 0;
                     if (ReadBrushColor(e.handle, L"Fill", &a)) g_restore.indNormal = a;
                 }
+
+                // 记录本拍下发色，供下一拍识别"原色是否其实是残留"与退出还原映射。
+                g_lastIndNormal = cmd.indicatorNormalColor;
+                g_lastIndSelected = cmd.indicatorSelectedColor;
 
                 // 正常态：把**同一个**共享画刷赋给它（方案 B）。之后换色只改那个
                 //        对象的 Color，全部指示条同刻变；SetProperty 本身是幂等的，
@@ -1160,16 +1202,13 @@ static void ApplyColors() {
                 // 元素自身 Fill 槽统一复位为系统正常态颜色：选中态下它被 VisualState
                 // 压住，取消选中后露出来的也不会是我们染的目标色。
                 if (g_restore.indNormal && SetColorProp(e.handle, L"Fill", g_restore.indNormal)) ++nUndo;
+                nUndo += RestoreTintedLayersOf(e.handle, L"Fill",
+                                               g_lastIndNormal, g_lastIndSelected,
+                                               g_restore.indNormal, g_restore.indSelected);
                 if (selected) {
                     const unsigned target = g_restore.indSelected ? g_restore.indSelected
                                                                   : g_restore.indNormal;
                     if (target) nUndo += SetAllBrushColorsOfProp(e.handle, L"Fill", target);
-                    nUndo += RestoreTintedLayersOf(e.handle, L"Fill",
-                                                   g_lastIndNormal, g_lastIndSelected, target);
-                } else if (g_restore.indNormal) {
-                    nUndo += RestoreTintedLayersOf(e.handle, L"Fill",
-                                                   g_lastIndNormal, g_lastIndSelected,
-                                                   g_restore.indNormal);
                 }
                 indRestored = true;
             }
@@ -1222,38 +1261,44 @@ static void RestoreAll() {
             if (g_restore.tray) { if (SetColorProp(e.handle, L"Foreground", g_restore.tray)) ++n; }
             else if (ClearColorProp(e.handle, L"Foreground")) ++n;
         } else if (e.name == L"RunningIndicator") {
-            double w = 0.0;
-            // 与 ApplyColors 保持同一判据：`Width` 实测是 "Auto"，只有 `ActualWidth` 可用。
-            bool selected = ReadNumber(e.handle, L"ActualWidth", &w) && w >= 10.0;
-            // 元素自身的 Fill 槽：正常态写过共享画刷、选中态写过目标色（被 VisualState
-            // 压住）。统一写回系统正常态颜色——随后取消选中、局部值露出来也是系统色。
-            if (g_restore.indNormal && SetColorProp(e.handle, L"Fill", g_restore.indNormal)) ++n;
-            // 选中态：Fill 每一层都可能被染过（首层透明、渲染层在深层），统一写回原色。
-            // 正常态：只把"颜色仍是我们下发目标色"的层换回原色，不碰共享的系统画刷。
-            const unsigned target = selected
-                ? (g_restore.indSelected ? g_restore.indSelected : g_restore.indNormal)
-                : (g_restore.indNormal ? g_restore.indNormal : g_restore.indSelected);
+            double w = -1.0;
+            const bool wOk = ReadNumber(e.handle, L"ActualWidth", &w);
+            const bool selected = wOk && w >= 10.0;
             int failN = 0;
+            // 1) 先按内容收回：此时属性链里还留着染色层，按"是哪种染色"映射回对应原色。
+            const int tinted = RestoreTintedLayersOf(
+                e.handle, L"Fill", g_lastIndNormal, g_lastIndSelected,
+                g_restore.indNormal, g_restore.indSelected, &failN);
+            // 2) 仍在选中态的，兜底把每一层都写回选中态原色（首层可能是透明覆盖层）。
+            int allN = 0;
             if (selected) {
-                if (target) nSelLayers += SetAllBrushColorsOfProp(e.handle, L"Fill", target);
-                nSelLayers += RestoreTintedLayersOf(e.handle, L"Fill",
-                                                    g_lastIndNormal, g_lastIndSelected,
-                                                    target, &failN);
-            } else {
-                nNormLayers += RestoreTintedLayersOf(e.handle, L"Fill",
-                                                     g_lastIndNormal, g_lastIndSelected,
-                                                     target, &failN);
+                const unsigned target = g_restore.indSelected ? g_restore.indSelected
+                                                              : g_restore.indNormal;
+                if (target) allN = SetAllBrushColorsOfProp(e.handle, L"Fill", target);
             }
+            // 3) 元素自身 Fill 槽复位为正常态原色（选中态下被 VisualState 压住）。
+            if (g_restore.indNormal && SetColorProp(e.handle, L"Fill", g_restore.indNormal)) ++n;
+            LogW(L"[Restore-Ind] h=0x%llX w=%s%.1f sel=%d tinted=%d all=%d",
+                 (unsigned long long)e.handle, wOk ? L"" : L"?", w, (int)selected, tinted, allN);
+            nSelLayers += selected ? (tinted + allN) : 0;
+            nNormLayers += selected ? 0 : tinted;
             nFail += failN;
         }
     }
+    // 4) 句柄表兜底：选中态画刷可能已经从属性链里消失（视觉/合成层仍引用它），
+    //    按记录的画刷对象直接写回原色。句柄失效时写失败，无害。
+    int nMap = 0;
+    for (const auto& kv : g_indBrushOrig) {
+        if (SetBrushColorDirect(kv.first, kv.second)) ++nMap;
+        else ++nFail;
+    }
     LogW(L"[Restore] restored=%d (cache t=%08X d=%08X g=%08X n=%08X s=%08X) "
-         L"选中层=%d 正常层=%d",
+         L"选中层=%d 正常层=%d 画刷表=%d/%d",
          n, g_restore.time, g_restore.date, g_restore.tray,
-         g_restore.indNormal, g_restore.indSelected, nSelLayers, nNormLayers);
+         g_restore.indNormal, g_restore.indSelected,
+         nSelLayers, nNormLayers, nMap, (int)g_indBrushOrig.size());
     if (nFail) LogW(L"[Restore] 写回失败 %d 层", nFail);
-    // 还原后本次会话的下发色不再有残留，清掉识别集合。
-    g_indTints.clear();
+    g_indBrushOrig.clear();
     // 还原已把共享画刷从元素上换下来，句柄不要留到下一轮。
     ResetSharedBrush();
     InterlockedExchange(&g_applied, 0);

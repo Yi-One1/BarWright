@@ -12,10 +12,11 @@
      之前染过的选中态画刷没人还原（`选中层=0 画刷=0/0`）。
 
 修复约定（payload/ShadeBarTap.cpp）：
-  * 应用时把下发过的目标色记进 `g_indTints`；
-  * `RestoreTintedLayersOf` 按内容识别：颜色仍等于目标色的 Fill 层改回系统原色；
+  * 染色前 `RecordBrushOrigins` 按画刷对象逐层记录原色，重连时**不清空**；
+  * `RestoreTintedLayersOf` 按内容把"选中色残留"映射回选中态原色、
+    "正常色残留"映射回正常态原色；
   * 选中态再额外 `SetAllBrushColorsOfProp` 逐层写回；
-  * 不再依赖任何"句柄 → 原色"缓存，重连/状态切换后依然能收回。
+  * 退出最后按句柄表直接写回所有染过的画刷（属性链已摸不到时兜底）。
 
 本脚本做两件事：
   1. --self-test：固定日志 fixture 校验判定 + 核对 C++ 源码约定未漂移；
@@ -38,13 +39,15 @@ START_MARK = "载荷启动"
 IND_SELECTED_RE = re.compile(r"\[Ind\] .* 选中 ")
 # [Restore] restored=15 (cache ...) 选中层=2 正常层=3
 RESTORE_RE = re.compile(
-    r"\[Restore\] restored=(?P<n>-?\d+).*?选中层=(?P<sel>\d+) 正常层=(?P<norm>\d+)")
+    r"\[Restore\] restored=(?P<n>-?\d+).*?选中层=(?P<sel>\d+) 正常层=(?P<norm>\d+)"
+    r"(?: 画刷表=(?P<mapok>\d+)/(?P<maptotal>\d+))?")
 RESTORE_FAIL_RE = re.compile(r"\[Restore\] .*失败 (?P<n>\d+)")
 
 CPP_EXPECTATIONS = [
-    ("应用时记录下发目标色", r"g_indTints\.insert\(cmd\.indicator(?:Normal|Selected)Color\)"),
-    ("按内容还原染色层", r"RestoreTintedLayersOf\(e\.handle,\s*L\"Fill\""),
+    ("染色前逐层记录原色", r"RecordBrushOrigins\(e\.handle,\s*L\"Fill\"\)"),
+    ("按内容映射回原色", r"RestoreTintedLayersOf\(e\.handle,\s*L\"Fill\""),
     ("选中态逐层写回", r"SetAllBrushColorsOfProp\(e\.handle,\s*L\"Fill\",\s*target\)"),
+    ("退出时直接写回画刷句柄", r"for\s*\(const\s+auto&\s+kv\s*:\s*g_indBrushOrig\)"),
 ]
 
 
@@ -80,7 +83,7 @@ def analyze(lines: list[str]) -> dict:
             continue
         m = RESTORE_RE.search(line)
         if m:
-            session["restore"] = {k: int(v) for k, v in m.groupdict().items()}
+            session["restore"] = {k: int(v) for k, v in m.groupdict().items() if v is not None}
             session["fail"] = 0
             continue
         m = RESTORE_FAIL_RE.search(line)
@@ -95,13 +98,15 @@ def analyze(lines: list[str]) -> dict:
     r = session["restore"]
     if r is None:
         return {"status": "FAIL", "detail": "染过选中态，但退出时没有任何 [Restore] 记录"}
-    if r["sel"] + r["norm"] == 0:
+    map_ok = r.get("mapok", 0)
+    if r["sel"] + r["norm"] == 0 and map_ok == 0:
         return {"status": "FAIL",
                 "detail": "染过选中态，但退出时一层都没写回（旧载荷逻辑）"}
     if session["fail"]:
         return {"status": "FAIL", "detail": f"写回失败 {session['fail']} 层"}
     return {"status": "OK",
-            "detail": f"选中层={r['sel']}，正常层={r['norm']}，共写回 {r['sel'] + r['norm']} 层"}
+            "detail": (f"选中层={r['sel']}，正常层={r['norm']}，"
+                       f"画刷表={map_ok}/{r.get('maptotal', 0)}")}
 
 
 SELF_FIXTURES: list[tuple[str, list[str], str]] = [
@@ -114,24 +119,31 @@ SELF_FIXTURES: list[tuple[str, list[str], str]] = [
     ("选中后逐层还原", [
         "==== ShadeBar 载荷启动 build=X pid=1 ====",
         "[Ind] h=0x1 w=16.0 选中 b=0x0 -> FFFFFFFF (elem=1 brush=1 all=2 rb=00000000 ok=1)",
-        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=2 正常层=6",
+        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=2 正常层=6 画刷表=3/3",
     ], "OK"),
     ("重连后按内容收回（退出时已无选中）", [
         "==== ShadeBar 载荷启动 build=X pid=1 ====",
         "[Ind] h=0x1 w=16.0 选中 b=0x0 -> FFFFFFFF (elem=1 brush=1 all=2 rb=00000000 ok=1)",
         "[Tap] 全量快照重建开始（新连接首个 Add）",
         "[Ind] h=0x1 w=6.0 正常 b=0x2 -> 72FFFFFF (elem=1 brush=0 all=0 rb=72FFFFFF ok=1)",
-        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=0 正常层=6",
+        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=0 正常层=6 画刷表=3/3",
+    ], "OK"),
+    ("仅靠画刷表收回（属性链已摸不到）", [
+        "==== ShadeBar 载荷启动 build=X pid=1 ====",
+        "[Ind] h=0x1 w=16.0 选中 b=0x0 -> FFFFFFFF (elem=1 brush=1 all=2 rb=00000000 ok=1)",
+        "[Tap] 全量快照重建开始（新连接首个 Add）",
+        "[Ind] h=0x1 w=6.0 正常 b=0x2 -> 72FFFFFF (elem=1 brush=0 all=0 rb=72FFFFFF ok=1)",
+        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=0 正常层=0 画刷表=3/3",
     ], "OK"),
     ("一层都没写回", [
         "==== ShadeBar 载荷启动 build=X pid=1 ====",
         "[Ind] h=0x1 w=16.0 选中 b=0x0 -> FFFFFFFF (elem=1 brush=1 all=2 rb=00000000 ok=1)",
-        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=0 正常层=0",
+        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=0 正常层=0 画刷表=0/3",
     ], "FAIL"),
     ("写回失败明细", [
         "==== ShadeBar 载荷启动 build=X pid=1 ====",
         "[Ind] h=0x1 w=16.0 选中 b=0x0 -> FFFFFFFF (elem=1 brush=1 all=2 rb=00000000 ok=1)",
-        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=2 正常层=6",
+        "[Restore] restored=15 (cache t=E4000000 d=E4000000 g=E4000000 n=72000000 s=FF0078D4) 选中层=2 正常层=6 画刷表=3/3",
         "[Restore] 写回失败 1 层",
     ], "FAIL"),
     ("旧载荷无逐层计数", [
