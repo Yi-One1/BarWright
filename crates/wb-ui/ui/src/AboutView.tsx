@@ -92,13 +92,15 @@ export function AboutView({ product, onError }: Props): ReactElement {
     }
   }
 
-  /** 安装版：下载 → 静默安装 → 自动重启；进程会在成功后立即退出。 */
+  /** 安装版：下载 → 静默安装 → 自动重启；便携版：打开发布页。 */
   async function install(): Promise<void> {
     setBusy(true);
     try {
       await applyUpdate();
     } catch (e) {
       onError(typeof e === "string" ? e : String(e));
+    } finally {
+      // 安装版成功后进程会立即退出，这里复位也无妨；便携版则要恢复按钮。
       setBusy(false);
     }
   }

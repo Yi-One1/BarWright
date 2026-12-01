@@ -71,7 +71,7 @@
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
 | 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 未处理。旧 `%LOCALAPPDATA%\BarWright\` 里有 6 份废弃 `GlomTap_*.dll` + 3 份旧版 `ShadeBarTap_*.dll`，**待 B1b 数据目录搬家时一并删除**；只有 `config.json`（173 B，28 项）需要保留 |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
-| 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。栏匠自 `e4e5d94` 起不再跳过 Gate 3–5。栏匠体积 **3298.5 KB（3377664 B）**（G1 换 WebView2 后从 526 KB 涨上来，硬上限 4096 KB，**剩约 797 KB**；B2 的 WinHTTP 与 SHA-256 未引入 TLS crate，体积只涨约 53 KB） |
+| 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。栏匠自 `e4e5d94` 起不再跳过 Gate 3–5。栏匠体积 **3305.5 KB（3384832 B）**（G1 换 WebView2 后从 526 KB 涨上来，硬上限 4096 KB，**剩约 790 KB**；B2 的 WinHTTP 与 SHA-256 未引入 TLS crate，体积只涨约 60 KB） |
 
 `dist/` 是**已发布件存档，不是构建输出**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，
 新构建另存为 `<产物名>.new.exe`。`dist/verify/`、`dist/compare/` 是对照产物，每次覆盖。
@@ -821,8 +821,8 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 - `cargo test --release --workspace`：**401 passed / 0 failed / 1 ignored**；
   `cargo clippy --workspace --all-targets` 0 error；前端 `tsc --noEmit && vite build`
   通过，`dist` 入库。
-- 出包：五项门禁全绿，栏匠体积 **3298.5 KB（3377664 B）**，硬上限 4096 KB；
-  `BarWright_v0.3.0_setup.exe` 1 274 199 B，属性页 `FileVersion=0.3.0`。
+- 出包：五项门禁全绿，栏匠体积 **3305.5 KB（3384832 B）**，硬上限 4096 KB；
+  `BarWright_v0.3.0_setup.exe` 1 276 209 B，属性页 `FileVersion=0.3.0`。
 - 真实链路实测：`barwright-app.exe --check-update` 连上 `api.github.com`，当前仓库
   只有随影 Release，正确返回 `up-to-date`（没有把随影的 tag 当自己的新版）。
 - **未实际执行安装**：运行安装器会真的写入 `%LOCALAPPDATA%\Programs\BarWright` 与

@@ -90,13 +90,16 @@ fn ui_update_info(state: tauri::State<'_, UiState>) -> Option<UpdateInfo> {
     state.host.update_info()
 }
 
+/// 检查更新会联网（最慢几秒），必须是 async 命令：同步命令跑在主线程上，
+/// 会连带把窗口拖动、重绘一起冻住。`async` 让 Tauri 把它放到运行时线程池。
 #[tauri::command]
-fn ui_check_update(state: tauri::State<'_, UiState>) -> Result<UpdateInfo, String> {
+async fn ui_check_update(state: tauri::State<'_, UiState>) -> Result<UpdateInfo, String> {
     state.host.check_update()
 }
 
+/// 下载安装包同理；安装版成功后主进程会退出，便携版只是打开浏览器。
 #[tauri::command]
-fn ui_apply_update(state: tauri::State<'_, UiState>) -> Result<(), String> {
+async fn ui_apply_update(state: tauri::State<'_, UiState>) -> Result<(), String> {
     state.host.apply_update()
 }
 

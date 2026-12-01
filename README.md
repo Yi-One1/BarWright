@@ -201,7 +201,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 * 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--check-update` 查一次更新
   （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v0.3.0`；
   `--settings` 启动并直接打开设置窗口。
-* 体积 3299 KB（3377664 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
+* 体积 3306 KB（3384832 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
   `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
