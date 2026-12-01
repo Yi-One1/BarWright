@@ -286,6 +286,44 @@ body {
   min-height: 0;
 }
 
+/* 功能页左栏顶部的品牌区：图标 + 中英文名 + 版本号。
+   设置页不显示（那里顶部是「返回」与搜索）。 */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2) var(--s4);
+}
+
+.brand img {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  /* 图标有白底板，在暖灰上需要一条极淡的边，否则边界糊掉。 */
+  box-shadow: 0 0 0 1px rgba(32, 29, 25, 0.08);
+  display: block;
+}
+
+.brand-text {
+  min-width: 0;
+}
+
+.brand-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brand-sub {
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .nav {
   display: flex;
   flex-direction: column;

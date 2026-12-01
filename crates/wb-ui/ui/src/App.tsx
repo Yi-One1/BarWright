@@ -66,24 +66,22 @@ interface Confirm {
 
 /**
  * 自绘标题栏。原生标题栏已由 `decorations(false)` 去掉，这一行才是窗口外壳：
- * 左侧产品名 + 版本（仅功能页显示，设置页留空），右侧最小化/最大化/关闭。
+ * 左侧产品名 + 版本（功能页与设置页都显示），右侧最小化/最大化/关闭。
  *
  * 拖动交给 `data-tauri-drag-region`，双击最大化也用 Tauri 的内置行为——
  * 自己再监听 double click 会和内置行为叠加成"切换两次、看着没反应"。
  */
 function TitleBar({
   product,
-  showBrand,
   maximized,
 }: {
   product: ProductInfo | null;
-  showBrand: boolean;
   maximized: boolean;
 }): ReactElement {
   return (
     <header className="titlebar">
       <div className="titlebar-brand" data-tauri-drag-region>
-        {product !== null && showBrand && (
+        {product !== null && (
           <>
             <img className="titlebar-logo" src={logo} alt="" width={18} height={18} />
             <span className="titlebar-name">{product.name}</span>
@@ -365,7 +363,7 @@ export default function App(): ReactElement {
   if (model === null) {
     return (
       <div className="app" data-theme={effectiveTheme}>
-        <TitleBar product={null} showBrand={false} maximized={maximized} />
+        <TitleBar product={null} maximized={maximized} />
         <div className="loading">
           {error === null ? "正在读取设置…" : `读取失败：${error}`}
         </div>
@@ -390,10 +388,20 @@ export default function App(): ReactElement {
 
   return (
     <div className="app" data-accent={model.accent} data-theme={effectiveTheme}>
-      <TitleBar product={model.product} showBrand={page === "main"} maximized={maximized} />
+      <TitleBar product={model.product} maximized={maximized} />
 
       <div className="shell">
         <nav className="rail" aria-label={page === "main" ? "功能分区" : "设置分区"}>
+          {page === "main" && (
+            <div className="brand">
+              <img src={logo} alt="" width={26} height={26} />
+              <div className="brand-text">
+                <div className="brand-name">{model.product.name}</div>
+                <div className="brand-sub">v{model.product.version}</div>
+              </div>
+            </div>
+          )}
+
           {page === "settings" && (
             <div className="rail-top">
               <button
