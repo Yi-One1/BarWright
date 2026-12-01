@@ -373,7 +373,7 @@ impl Runtime {
     /// 更新状态的窗口形态。
     #[must_use]
     pub fn update_info(&self) -> UpdateInfo {
-        self.update.to_info()
+        update::to_info(&self.update)
     }
 
     /// 存下一次检查/下载的结果，并把一行结论写进日志。
@@ -796,7 +796,7 @@ impl UiHost for WindowHost {
     fn check_update(&self) -> Result<UpdateInfo, String> {
         // 联网放在锁外面：最慢要等几秒，持锁会卡住托盘线程。
         let status = update::check(VERSION, update::is_installed());
-        let info = status.to_info();
+        let info = update::to_info(&status);
         self.lock().set_update(status);
         Ok(info)
     }

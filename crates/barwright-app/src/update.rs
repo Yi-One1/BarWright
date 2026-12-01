@@ -1,4 +1,7 @@
-//! 自动更新：检查 GitHub Release、下载安装包、静默升级。
+//! 栏匠的自动更新策略。
+//!
+//! 检查、下载、校验、静默替换与助手进程全部在 [`wb_shell::update`]——随影用的是
+//! 同一份实现。本文件只声明栏匠自己的 tag / 资产 / 安装标记约定。
 //!
 //! # 边界
 //!
@@ -6,337 +9,76 @@
 //!   用 `releases/latest` 会拿到随影的版本，所以**必须**按前缀过滤。
 //! * **只有安装版能自动替换**。便携版没有可依附的安装目录，只提示、
 //!   并把用户送到发布页。
-//! * 安装包必须配 `.sha256` 校验文件；缺校验文件时不自动安装，
-//!   避免"下载到什么就执行什么"。
-//!
-//! # 安装版怎么认
-//!
-//! NSIS 安装器写 `HKCU\Software\BarWright\InstallDir`；只有当前 exe 所在目录
-//! 与它相同才算安装版。便携版解压在任意目录，这个值要么不存在，要么指向别处。
-//!
-//! # "无感替换"怎么做到
-//!
-//! 安装器要覆盖正在运行的 exe，所以不能在当前进程里直接执行安装包：
-//!
-//! 1. 先把当前 exe **复制**到 `%TEMP%`（复制体不再锁住原 exe）；
-//! 2. 复制体以 `--apply-update` 启动，等原进程退出后静默运行安装包 `/S`；
-//! 3. 安装完由复制体拉起新版本，自己退出。
-//!
-//! 不用 `.cmd` / PowerShell 脚本：用户名或安装路径可能含中文，批处理按 OEM
-//! 代码页解析会损坏路径；复制体之间传参由 `std::process::Command` 负责，
-//! 全程 Unicode。
+//! * 安装包必须配 `.sha256` 校验文件；缺校验文件时不自动安装。
 
-// 测试构建不联网、不碰注册表、不启动进程；相关常量与 API 在单测里"未使用"
-// 是预期行为。
-#![cfg_attr(test, allow(dead_code))]
-
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use serde_json::Value;
-
+use wb_shell::update::{self, Policy};
 use wb_ui::UpdateInfo;
 
+pub use wb_shell::update::{
+    parse_version, Candidate, State, Status, REG_INSTALL_DIR, RELEASE_PAGE,
+};
+
+/// 栏匠的更新策略。
+pub const POLICY: Policy = Policy {
+    registry_subkey: "Software\\BarWright",
+    tag_prefix: "barwright-v",
+    accept_plain_v: false,
+    asset_prefix: "BarWright",
+    asset_suffix: "_setup.exe",
+    exe_name: "barwright-app.exe",
+    user_agent: "BarWright",
+    temp_prefix: "barwright-update",
+};
+
 /// 数据目录指针与安装标记共用的注册表位置。
-pub const REG_SUBKEY: &str = "Software\\BarWright";
-/// 安装器写入的安装目录。
-pub const REG_INSTALL_DIR: &str = "InstallDir";
+pub const REG_SUBKEY: &str = POLICY.registry_subkey;
 /// 栏匠自己的 Release tag 前缀。
-pub const TAG_PREFIX: &str = "barwright-v";
-/// 发布列表（已按 tag 过滤，不依赖 API 的 latest 语义）。
-const RELEASES_API: &str = "https://api.github.com/repos/Yi-One1/BarWright/releases?per_page=30";
-/// 给"便携版手动下载"与"发布不完整"两种情况打开的页面。
-pub const RELEASE_PAGE: &str = "https://github.com/Yi-One1/BarWright/releases";
+pub const TAG_PREFIX: &str = POLICY.tag_prefix;
 /// 安装器写入的程序文件名。
-const INSTALLED_EXE: &str = "barwright-app.exe";
+const INSTALLED_EXE: &str = POLICY.exe_name;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const SYNCHRONIZE: u32 = 0x0010_0000;
-
-#[link(name = "kernel32")]
-extern "system" {
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
-    fn WaitForSingleObject(handle: *mut std::ffi::c_void, millis: u32) -> u32;
-    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
-}
-
-const HKEY_CURRENT_USER: usize = 0x8000_0001;
-const ERROR_SUCCESS: i32 = 0;
-const RRF_RT_REG_SZ: u32 = 0x0000_0002;
-
-#[link(name = "advapi32")]
-extern "system" {
-    fn RegGetValueW(
-        hkey: usize,
-        sub_key: *const u16,
-        value_name: *const u16,
-        flags: u32,
-        kind: *mut u32,
-        data: *mut u8,
-        cb_data: *mut u32,
-    ) -> i32;
-}
-
-/// 更新状态。字符串形态直接交给窗口显示，窗口层不认识这些语义。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State {
-    /// 还没检查过（或进程刚起来，后台检查还没回来）。
-    Idle,
-    /// 正在检查。
-    Checking,
-    /// 已是最新版本。
-    UpToDate,
-    /// 有新版本。
-    Available,
-    /// 正在下载。
-    Downloading,
-    /// 上一次检查或下载失败。
-    Error,
-}
-
-impl State {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::Checking => "checking",
-            Self::UpToDate => "up-to-date",
-            Self::Available => "available",
-            Self::Downloading => "downloading",
-            Self::Error => "error",
-        }
+/// 共享状态 → 窗口层形态。
+#[must_use]
+pub fn to_info(status: &Status) -> UpdateInfo {
+    let info = status.to_info();
+    UpdateInfo {
+        state: info.state,
+        current: info.current,
+        latest: info.latest,
+        installed: info.installed,
+        note: info.note,
+        can_install: info.can_install,
     }
 }
 
-/// 检查/下载的全部结果。窗口只读其中的 `to_info()`。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Status {
-    /// 当前状态。
-    pub state: State,
-    /// 当前版本（本 exe）。
-    pub current: String,
-    /// 可用的新版本。
-    pub latest: Option<String>,
-    /// 本进程是不是安装版。
-    pub installed: bool,
-    /// 给用户看的一行说明。
-    pub note: Option<String>,
-    /// 安装包地址（内部用，不交给窗口）。
-    pub setup_url: Option<String>,
-    /// 校验文件地址（内部用，不交给窗口）。
-    pub sha_url: Option<String>,
-    /// 这一版对应的发布页（便携版或发布不完整时打开它）。
-    pub page_url: String,
-}
-
-impl Status {
-    /// 进程刚起来时的状态：还没检查。
-    #[must_use]
-    pub fn idle(current: &str, installed: bool) -> Self {
-        Self {
-            state: State::Idle,
-            current: current.to_string(),
-            latest: None,
-            installed,
-            note: None,
-            setup_url: None,
-            sha_url: None,
-            page_url: RELEASE_PAGE.to_string(),
-        }
-    }
-
-    /// 窗口读到的形态。
-    #[must_use]
-    pub fn to_info(&self) -> UpdateInfo {
-        UpdateInfo {
-            state: self.state.key().to_string(),
-            current: self.current.clone(),
-            latest: self.latest.clone(),
-            installed: self.installed,
-            note: self.note.clone(),
-            can_install: self.can_install(),
-        }
-    }
-
-    /// 能不能直接点「更新」。
-    #[must_use]
-    pub fn can_install(&self) -> bool {
-        self.state == State::Available
-            && self.installed
-            && self.setup_url.is_some()
-            && self.sha_url.is_some()
-    }
-}
-
-/// 一个候选版本（从发布列表里挑出来的）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Candidate {
-    /// 版本号（去掉 tag 前缀）。
-    pub version: String,
-    /// 安装包下载地址。
-    pub setup_url: Option<String>,
-    /// 校验文件下载地址。
-    pub sha_url: Option<String>,
-    /// 发布页。
-    pub page_url: String,
-}
-
-/// 查一次更新。网络失败也返回 `Status`（状态为 `Error`），不向上抛——
-/// 调用方只关心"该给窗口看什么"。
+/// 查一次更新。网络失败也返回 `Status`，不向上抛。
 #[must_use]
 pub fn check(current: &str, installed: bool) -> Status {
-    let agent = format!("BarWright/{current}");
-    let mut status = Status {
-        state: State::Checking,
-        ..Status::idle(current, installed)
-    };
-    let body = match wb_shell::net::get(RELEASES_API, &agent, 6000) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            status.state = State::Error;
-            status.note = Some(format!("检查更新失败：{e}"));
-            return status;
-        }
-    };
-    let text = String::from_utf8_lossy(&body);
-    match pick_release(&text, current) {
-        Err(e) => {
-            status.state = State::Error;
-            status.note = Some(format!("解析发布信息失败：{e}"));
-        }
-        Ok(None) => {
-            status.state = State::UpToDate;
-            status.note = Some(format!("已是最新版本 v{current}。"));
-        }
-        Ok(Some(candidate)) => {
-            status.state = State::Available;
-            status.latest = Some(candidate.version.clone());
-            status.page_url = candidate.page_url.clone();
-            status.setup_url = candidate.setup_url.clone();
-            status.sha_url = candidate.sha_url.clone();
-            status.note = Some(match (installed, status.can_install()) {
-                (false, _) => format!(
-                    "发现新版本 v{}。便携版请手动下载安装包。",
-                    candidate.version
-                ),
-                (true, true) => format!("发现新版本 v{}。", candidate.version),
-                (true, false) => format!(
-                    "发现新版本 v{}，但发布里缺少安装包或校验文件，请手动下载。",
-                    candidate.version
-                ),
-            });
-        }
-    }
-    status
+    update::check(&POLICY, current, installed)
 }
 
-/// 从 GitHub 的发布列表里挑出比 `current` 新的最高版本。
-///
-/// 纯函数，单测用样例 JSON 覆盖"只有随影发布""没有安装包""多个版本取最高"
-/// 三种情况，不需要联网。
+/// 从发布列表里挑出比 `current` 新的最高版本（纯函数）。
 ///
 /// # Errors
 ///
 /// 响应不是合法的发布数组。
 pub fn pick_release(json: &str, current: &str) -> Result<Option<Candidate>, String> {
-    let value: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let releases = value
-        .as_array()
-        .ok_or_else(|| String::from("发布列表不是数组"))?;
-    let mut best: Option<Candidate> = None;
-    for release in releases {
-        if release.get("draft").and_then(Value::as_bool) == Some(true)
-            || release.get("prerelease").and_then(Value::as_bool) == Some(true)
-        {
-            continue;
-        }
-        let Some(tag) = release.get("tag_name").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(version) = tag.strip_prefix(TAG_PREFIX) else {
-            continue;
-        };
-        let Some(parsed) = parse_version(version) else {
-            continue;
-        };
-        let Some(base) = parse_version(current) else {
-            continue;
-        };
-        if parsed <= base {
-            continue;
-        }
-        if best
-            .as_ref()
-            .and_then(|c| parse_version(&c.version))
-            .is_some_and(|v| v >= parsed)
-        {
-            continue;
-        }
-
-        let page_url = release
-            .get("html_url")
-            .and_then(Value::as_str)
-            .unwrap_or(RELEASE_PAGE)
-            .to_string();
-        let setup_name = format!("BarWright_v{version}_setup.exe");
-        let sha_name = format!("{setup_name}.sha256");
-        let assets = release
-            .get("assets")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let find_asset = |name: &str| -> Option<String> {
-            assets.iter().find_map(|asset| {
-                let asset_name = asset.get("name").and_then(Value::as_str)?;
-                if asset_name != name {
-                    return None;
-                }
-                asset
-                    .get("browser_download_url")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
-        };
-        best = Some(Candidate {
-            version: version.to_string(),
-            setup_url: find_asset(&setup_name),
-            sha_url: find_asset(&sha_name),
-            page_url,
-        });
-    }
-    Ok(best)
-}
-
-/// 解析 `x.y.z`。预发布后缀（`-beta.1`）按主版本比较，不参与排序。
-#[must_use]
-pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
-    let core = text.split(['-', '+']).next()?;
-    let mut parts = core.split('.');
-    let major = parts.next()?.parse().ok()?;
-    let minor = parts.next()?.parse().ok()?;
-    let patch = parts.next()?.parse().ok()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    Some((major, minor, patch))
+    update::pick_release(&POLICY, json, current)
 }
 
 /// 本进程是不是安装版。
 #[must_use]
 pub fn is_installed() -> bool {
-    is_installed_in(current_exe_dir().as_deref(), install_dir().as_deref())
+    update::is_installed(&POLICY)
 }
 
-/// 纯判据：exe 目录与注册表记录的安装目录是否同一个。
-///
-/// 比较前统一转小写并去掉尾部反斜杠——Windows 路径不区分大小写，
-/// 注册表里存的形态与 `current_exe()` 拼出来的形态经常不一致。
+/// 纯安装版判据。
 #[must_use]
 pub fn is_installed_in(exe_dir: Option<&Path>, install_dir: Option<&Path>) -> bool {
-    match (exe_dir, install_dir) {
-        (Some(exe), Some(install)) => normalize(exe) == normalize(install),
-        _ => false,
-    }
+    update::is_installed_in(exe_dir, install_dir)
 }
 
 /// 打开发布页（便携版或发布不完整时用）。
@@ -345,12 +87,7 @@ pub fn is_installed_in(exe_dir: Option<&Path>, install_dir: Option<&Path>) -> bo
 ///
 /// 启动浏览器失败。
 pub fn open_release_page(url: &str) -> Result<(), String> {
-    std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("打开浏览器失败：{e}"))
+    update::open_release_page(url)
 }
 
 /// 下载并校验安装包，返回本地路径。
@@ -359,277 +96,33 @@ pub fn open_release_page(url: &str) -> Result<(), String> {
 ///
 /// 状态不是"可安装"、下载失败、校验文件缺失或哈希不一致。
 pub fn stage(status: &Status) -> Result<PathBuf, String> {
-    if !status.can_install() {
-        return Err(String::from("当前发布没有可用的安装包或校验文件"));
-    }
-    let (Some(setup_url), Some(sha_url), Some(version)) =
-        (&status.setup_url, &status.sha_url, &status.latest)
-    else {
-        return Err(String::from("更新信息不完整"));
-    };
-
-    let dir = std::env::temp_dir().join(format!("barwright-update-{version}"));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建临时目录失败：{e}"))?;
-    let setup = dir.join(format!("BarWright_v{version}_setup.exe"));
-    let sha_file = dir.join("setup.sha256");
-    let agent = format!("BarWright/{}", status.current);
-
-    wb_shell::net::download(setup_url, &setup, &agent, 120_000)?;
-    wb_shell::net::download(sha_url, &sha_file, &agent, 30_000)?;
-
-    let expected =
-        std::fs::read_to_string(&sha_file).map_err(|e| format!("读取校验文件失败：{e}"))?;
-    let expected = expected
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| String::from("校验文件是空的"))?
-        .to_ascii_lowercase();
-    let actual = wb_shell::sha256::hex(
-        &wb_shell::sha256::digest_file(&setup).map_err(|e| format!("计算安装包哈希失败：{e}"))?,
-    );
-    if expected != actual {
-        let _ = std::fs::remove_file(&setup);
-        return Err(format!(
-            "安装包校验不通过（期望 {expected}，实际 {actual}）"
-        ));
-    }
-    Ok(setup)
+    update::stage(&POLICY, status)
 }
 
 /// 把当前 exe 复制到 `%TEMP%` 并以 `--apply-update` 启动。
-///
-/// 复制体的任务是"等原进程退出 → 静默安装 → 拉起新版本"。
 ///
 /// # Errors
 ///
 /// 复制或启动失败。
 pub fn spawn_helper(setup: &Path, target_exe: &Path) -> Result<(), String> {
-    let me = std::env::current_exe().map_err(|e| format!("取当前 exe 失败：{e}"))?;
-    let helper = std::env::temp_dir().join(format!(
-        "barwright-update-{}-{}.exe",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    ));
-    std::fs::copy(&me, &helper).map_err(|e| format!("准备更新助手失败：{e}"))?;
-    std::process::Command::new(&helper)
-        .arg("--apply-update")
-        .arg(setup)
-        .arg(target_exe)
-        .arg(std::process::id().to_string())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("启动更新助手失败：{e}"))
+    update::spawn_helper(&POLICY, setup, target_exe)
 }
 
-/// 安装后要拉起的 exe：安装目录里的程序文件；不知道安装目录时就用当前 exe。
+/// 安装后要拉起的 exe。
 #[must_use]
 pub fn installed_exe(current: &Path) -> PathBuf {
-    match install_dir() {
-        Some(dir) => dir.join(INSTALLED_EXE),
-        None => current.to_path_buf(),
-    }
+    update::installed_exe(&POLICY, current)
 }
 
-/// 更新助手的入口。不是助手模式时返回 `None`，`main` 继续走正常流程。
-///
-/// 这个分支必须在身份初始化与单实例之前：助手与主进程是同一个产品，
-/// 若先取互斥体会被当成"第二个实例"直接退出。
+/// 更新助手的入口。不是助手模式时返回 `None`。
 #[must_use]
 pub fn run_helper_if_requested(args: &[String]) -> Option<ExitCode> {
-    if args.first().map(String::as_str) != Some("--apply-update") {
-        return None;
-    }
-    let (Some(setup), Some(target), Some(pid)) = (args.get(1), args.get(2), args.get(3)) else {
-        return Some(ExitCode::from(2));
-    };
-    let pid: u32 = pid.parse().unwrap_or(0);
-
-    wait_for_exit(pid);
-    let installed = std::process::Command::new(setup)
-        .arg("/S")
-        .creation_flags(CREATE_NO_WINDOW)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if installed {
-        let _ = std::process::Command::new(target).spawn();
-    }
-    let _ = std::fs::remove_file(setup);
-    Some(ExitCode::from(if installed { 0 } else { 3 }))
-}
-
-/// 等进程退出。拿不到句柄（进程已经没了）就直接返回；最多等 30 秒，
-/// 避免用户拒绝安装导致助手永远挂着。
-fn wait_for_exit(pid: u32) {
-    if pid == 0 {
-        return;
-    }
-    // SAFETY: 只请求同步权限；失败（进程不存在）时返回空句柄。
-    let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
-    if handle.is_null() {
-        return;
-    }
-    // SAFETY: 句柄有效，超时后照常关闭。超时（进程还在）与正常退出都继续往下走：
-    // 最多等 30 秒，避免用户拒绝安装时助手永远挂着。
-    let _ = unsafe { WaitForSingleObject(handle, 30_000) };
-    // SAFETY: 句柄由 OpenProcess 创建，只关闭一次。
-    unsafe {
-        CloseHandle(handle);
-    }
-}
-
-fn current_exe_dir() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-}
-
-fn normalize(path: &Path) -> String {
-    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    resolved
-        .to_string_lossy()
-        .trim_end_matches(['\\', '/'])
-        .to_ascii_lowercase()
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/// 读注册表里的安装目录。
-fn install_dir() -> Option<PathBuf> {
-    // 单测绝不读真实注册表：测试机是否装过栏匠与判据无关。
-    #[cfg(test)]
-    {
-        None
-    }
-    #[cfg(not(test))]
-    {
-        read_reg_string(REG_INSTALL_DIR).map(PathBuf::from)
-    }
-}
-
-fn read_reg_string(value_name: &str) -> Option<String> {
-    let sub = wide(REG_SUBKEY);
-    let name = wide(value_name);
-    let mut buf = [0u16; 4096];
-    let mut cb = (buf.len() * 2) as u32;
-    // SAFETY: buf 为 4096 个 u16，cb 与之一致，API 会回写实际长度。
-    let rc = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            sub.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            buf.as_mut_ptr().cast(),
-            &mut cb,
-        )
-    };
-    if rc != ERROR_SUCCESS || cb < 2 {
-        return None;
-    }
-    let units = (cb as usize / 2).saturating_sub(1).min(buf.len());
-    Some(String::from_utf16_lossy(&buf[..units]))
+    update::run_helper_if_requested(&POLICY, args)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const SAMPLE: &str = r#"[
-      {"tag_name":"v1.5.6","draft":false,"prerelease":false,"html_url":"https://example/shade",
-       "assets":[{"name":"ShadeBar_v1.5.6.exe","browser_download_url":"https://example/shadebar.exe"}]},
-      {"tag_name":"barwright-v0.3.0","draft":false,"prerelease":false,"html_url":"https://example/bw3",
-       "assets":[{"name":"BarWright_v0.3.0_setup.exe","browser_download_url":"https://example/setup3"},
-                 {"name":"BarWright_v0.3.0_setup.exe.sha256","browser_download_url":"https://example/sha3"}]},
-      {"tag_name":"barwright-v0.4.0","draft":false,"prerelease":false,"html_url":"https://example/bw4",
-       "assets":[{"name":"BarWright_v0.4.0_setup.exe","browser_download_url":"https://example/setup4"},
-                 {"name":"BarWright_v0.4.0_setup.exe.sha256","browser_download_url":"https://example/sha4"}]}
-    ]"#;
-
-    #[test]
-    fn version_parsing_and_ordering() {
-        assert_eq!(parse_version("0.4.0"), Some((0, 4, 0)));
-        assert_eq!(parse_version("10.20.30"), Some((10, 20, 30)));
-        assert_eq!(parse_version("0.4"), None);
-        assert_eq!(parse_version("x.y.z"), None);
-    }
-
-    /// 只认栏匠自己的 tag，并且取最高的新版本。
-    #[test]
-    fn picks_highest_own_release() {
-        let candidate = pick_release(SAMPLE, "0.3.0")
-            .expect("样例合法")
-            .expect("0.4.0 应被选中");
-        assert_eq!(candidate.version, "0.4.0");
-        assert_eq!(
-            candidate.setup_url.as_deref(),
-            Some("https://example/setup4")
-        );
-        assert_eq!(candidate.sha_url.as_deref(), Some("https://example/sha4"));
-        assert_eq!(candidate.page_url, "https://example/bw4");
-    }
-
-    /// 已经是最新版时返回 `None`，不能把自己当更新。
-    #[test]
-    fn no_candidate_when_already_current() {
-        assert_eq!(pick_release(SAMPLE, "0.4.0"), Ok(None));
-    }
-
-    /// 仓库里只有随影发布时，栏匠不能把随影的版本当成自己的新版。
-    #[test]
-    fn ignores_shadebar_releases() {
-        let only_shadebar =
-            r#"[{"tag_name":"v1.5.6","assets":[],"html_url":"https://example/shade"}]"#;
-        assert_eq!(pick_release(only_shadebar, "0.3.0"), Ok(None));
-    }
-
-    /// 发布里缺安装包或校验文件时仍然提示，但不允许自动安装。
-    #[test]
-    fn release_without_assets_is_not_installable() {
-        let json =
-            r#"[{"tag_name":"barwright-v0.5.0","assets":[],"html_url":"https://example/bw5"}]"#;
-        let candidate = pick_release(json, "0.4.0")
-            .expect("样例合法")
-            .expect("有新版本");
-        assert_eq!(candidate.version, "0.5.0");
-        assert!(candidate.setup_url.is_none());
-        assert!(candidate.sha_url.is_none());
-    }
-
-    /// 安装版判据：路径比较不区分大小写与尾部反斜杠。
-    #[test]
-    fn installed_detection_is_case_insensitive() {
-        let exe = Path::new(r"C:\Users\Me\AppData\Local\Programs\BarWright");
-        let reg = Path::new(r"c:\users\me\appdata\local\programs\barwright");
-        assert!(is_installed_in(Some(exe), Some(reg)));
-        assert!(!is_installed_in(Some(exe), Some(Path::new(r"D:\Portable"))));
-        assert!(!is_installed_in(Some(exe), None));
-        assert!(!is_installed_in(None, Some(reg)));
-    }
-
-    /// 状态到窗口形态的映射：只有"可用 + 安装版 + 两个地址齐全"才给安装按钮。
-    #[test]
-    fn only_complete_installed_release_is_installable() {
-        let mut status = Status::idle("0.3.0", true);
-        status.state = State::Available;
-        status.latest = Some(String::from("0.4.0"));
-        assert!(!status.can_install(), "缺地址时不能自动安装");
-        status.setup_url = Some(String::from("https://example/setup"));
-        status.sha_url = Some(String::from("https://example/sha"));
-        assert!(status.can_install());
-
-        status.installed = false;
-        assert!(!status.can_install(), "便携版不能自动替换");
-        let info = status.to_info();
-        assert_eq!(info.state, "available");
-        assert!(!info.can_install);
-    }
 
     #[test]
     fn registry_location_matches_installer_contract() {
@@ -637,5 +130,18 @@ mod tests {
         assert_eq!(REG_INSTALL_DIR, "InstallDir");
         assert_eq!(TAG_PREFIX, "barwright-v");
         assert_eq!(INSTALLED_EXE, "barwright-app.exe");
+    }
+
+    /// 状态到窗口形态的映射必须字段齐全，前端才能照常渲染。
+    #[test]
+    fn status_maps_to_window_shape() {
+        let mut status = Status::idle("0.3.0", true);
+        status.state = State::Available;
+        status.latest = Some(String::from("0.4.0"));
+        let info = to_info(&status);
+        assert_eq!(info.state, "available");
+        assert_eq!(info.current, "0.3.0");
+        assert_eq!(info.latest.as_deref(), Some("0.4.0"));
+        assert!(!info.can_install, "缺安装包地址时不能自动安装");
     }
 }

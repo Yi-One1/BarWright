@@ -3786,6 +3786,7 @@ dependencies = [
 name = "wb-shell"
 version = "1.5.5"
 dependencies = [
+ "serde_json",
  "wb-core",
  "windows 0.58.0",
 ]

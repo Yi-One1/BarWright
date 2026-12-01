@@ -217,6 +217,11 @@ body {
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* 主题变量定义在 .app 上（`data-theme` / `data-accent`），body 拿不到它们。
+     不在这里铺底色的话，右侧内容区会直接露出 body 的浅色底——深色主题下
+     左栏变了、右栏还是白的。 */
+  background: var(--bg);
+  color: var(--ink);
 }
 
 .shell {
@@ -715,6 +720,26 @@ body {
   font-size: 13.5px;
   word-break: break-all;
   user-select: text;
+}
+
+/* 状态 + 操作按钮同一行：按钮紧跟文字，不靠右、不另起一行。 */
+.about-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-height: 24px;
+}
+
+.about-status-actions {
+  display: inline-flex;
+  gap: var(--s2);
+}
+
+.btn-compact {
+  height: 24px;
+  padding: 0 var(--s3);
+  font-size: 12.5px;
 }
 
 .mono {

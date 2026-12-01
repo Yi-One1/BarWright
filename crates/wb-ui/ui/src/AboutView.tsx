@@ -119,31 +119,37 @@ export function AboutView({ product, onError }: Props): ReactElement {
           <div className="card">
             <div className="about-list">
               <div className="about-key">状态</div>
-              <div className="about-val">{updateText(update)}</div>
+              <div className="about-val about-status">
+                <span>{updateText(update)}</span>
+                {/* 按钮紧跟状态文字，不单独占一行、也不推到右侧——短文案下
+                    整行仍然只占一行。 */}
+                <span className="about-status-actions">
+                  {update.state === "available" && (
+                    <button
+                      type="button"
+                      className="btn btn-accent btn-compact"
+                      onClick={() => void install()}
+                      disabled={busy}
+                    >
+                      {update.canInstall ? "更新" : "打开发布页"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-compact"
+                    onClick={() => void check()}
+                    disabled={
+                      busy || update.state === "checking" || update.state === "downloading"
+                    }
+                  >
+                    {busy ? "正在处理…" : "检查更新"}
+                  </button>
+                </span>
+              </div>
               <div className="about-key">通道</div>
               <div className="about-val">
                 {update.installed ? "安装版（可一键更新）" : "便携版（请手动下载）"}
               </div>
-            </div>
-            <div className="actions">
-              {update.state === "available" && (
-                <button
-                  type="button"
-                  className="btn btn-accent"
-                  onClick={() => void install()}
-                  disabled={busy}
-                >
-                  {update.canInstall ? "更新" : "打开发布页"}
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void check()}
-                disabled={busy || update.state === "checking" || update.state === "downloading"}
-              >
-                {busy ? "正在处理…" : "检查更新"}
-              </button>
             </div>
           </div>
         </section>

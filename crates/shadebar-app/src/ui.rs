@@ -32,7 +32,7 @@ use wb_recolor::{Hooks, RecolorService};
 use wb_shell::{config_store, logging};
 use wb_ui::{
     assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
-    SectionContent, SectionId, Toggle, UiCommand, UiHost,
+    SectionContent, SectionId, Toggle, UiCommand, UiHost, UpdateInfo,
 };
 use wb_ui::app_settings::{self, AppValues, AppearanceValues};
 use wb_ui::CloseAction as WindowClose;
@@ -40,6 +40,7 @@ use wb_ui::CloseAction as WindowClose;
 use crate::autostart;
 use crate::config::{Config, SettingKey};
 use crate::recolor;
+use crate::update;
 use crate::VERSION;
 
 /// 界面键名、选项与默认值统一来自 [`wb_ui::app_settings`]（与栏匠同一份）。
@@ -167,6 +168,8 @@ pub struct Runtime {
     service: Option<RecolorService>,
     /// 配置落盘路径。`None` = 不落盘（单测用：绝不能改用户真实配置）。
     config_path: Option<PathBuf>,
+    /// 自动更新状态。启动时后台检查一次，设置页「关于」读它。
+    update: update::Status,
 }
 
 impl Runtime {
@@ -178,6 +181,7 @@ impl Runtime {
             settings,
             service: None,
             config_path: Some(config_store::config_path()),
+            update: update::Status::idle(VERSION, update::is_installed()),
         }
     }
 
@@ -313,6 +317,20 @@ impl Runtime {
     #[must_use]
     pub fn start_minimized(&self) -> bool {
         self.settings.get(SettingKey::S03) != 0
+    }
+
+    /// 更新状态的窗口形态。
+    #[must_use]
+    pub fn update_info(&self) -> UpdateInfo {
+        update::to_info(&self.update)
+    }
+
+    /// 存下一次检查/下载的结果，并把一行结论写进日志。
+    pub fn set_update(&mut self, status: update::Status) {
+        if let Some(line) = status.note.clone() {
+            self.note("更新", &line);
+        }
+        self.update = status;
     }
 
     /// 托盘左键是否需要双击才打开主界面（S-63 == 1）。
@@ -535,6 +553,62 @@ impl UiHost for WindowHost {
         if let Some(hwnd) = self.hwnd {
             wb_shell::host::post_command_raw(hwnd, crate::CMD_QUIT);
         }
+    }
+
+    fn update_info(&self) -> Option<UpdateInfo> {
+        Some(self.lock().update_info())
+    }
+
+    fn check_update(&self) -> Result<UpdateInfo, String> {
+        // 联网放在锁外面：最慢要等几秒，持锁会卡住托盘线程。
+        let status = update::check(VERSION, update::is_installed());
+        let info = update::to_info(&status);
+        self.lock().set_update(status);
+        Ok(info)
+    }
+
+    fn apply_update(&self) -> Result<(), String> {
+        let status = self.lock().update.clone();
+        if status.state != update::State::Available {
+            return Err(String::from("当前没有可用的更新"));
+        }
+        // 便携版（或发布里缺安装包/校验文件）只把用户送到发布页，绝不替换文件。
+        if !status.can_install() {
+            return update::open_release_page(&status.page_url);
+        }
+
+        {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Downloading;
+            runtime.update.note = Some(String::from("正在下载更新…"));
+        }
+        let setup = update::stage(&status).map_err(|e| {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Error;
+            runtime.update.note = Some(format!("下载更新失败：{e}"));
+            e
+        })?;
+
+        let current = std::env::current_exe().map_err(|e| format!("取当前 exe 失败：{e}"))?;
+        let target = update::installed_exe(&current);
+        update::spawn_helper(&setup, &target).map_err(|e| {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Error;
+            runtime.update.note = Some(format!("启动更新失败：{e}"));
+            e
+        })?;
+
+        {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Downloading;
+            runtime.update.note = Some(String::from("更新已下载，正在安装并重启…"));
+            runtime.note("更新", "已启动更新助手，本进程即将退出");
+        }
+        // 安装包要覆盖正在运行的 exe，所以必须让主线程走正常的退出路径。
+        if let Some(hwnd) = self.hwnd {
+            wb_shell::host::post_command_raw(hwnd, crate::CMD_QUIT);
+        }
+        Ok(())
     }
 }
 

@@ -528,7 +528,7 @@ fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &settings::Settings) 
 
 /// `--check-update` 的输出行。纯函数，不联网的部分可单测。
 fn update_lines(status: &update::Status) -> Vec<String> {
-    let info = status.to_info();
+    let info = update::to_info(status);
     let latest = info
         .latest
         .map_or_else(|| String::from("—"), |v| format!("v{v}"));

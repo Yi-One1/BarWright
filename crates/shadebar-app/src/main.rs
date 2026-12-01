@@ -36,6 +36,7 @@ mod recolor;
 mod storage;
 mod tray;
 mod ui;
+mod update;
 
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -72,6 +73,13 @@ const EXIT_USAGE: u8 = 2;
 const EXIT_RUNTIME: u8 = 3;
 
 fn main() -> ExitCode {
+    // 更新助手分支必须在身份与单实例之前：助手与主进程是同一个产品，
+    // 先抢互斥体会被当成"第二个实例"直接退出，安装包就永远等不到文件解锁。
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = update::run_helper_if_requested(&raw) {
+        return code;
+    }
+
     // 身份是第一件事：它决定互斥体与数据目录，晚于任何窗口做都不安全。
     if let Err(e) = identity::init(&SHADEBAR) {
         eprintln!("identity init failed: {e}");
@@ -118,6 +126,7 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
     app.ensure_tray();
     app.reconcile_autostart();
     app.apply_color();
+    app.start_update_check();
 
     // 窗口必须在消息循环**之前**开：`Host::run` 一旦进去就不再返回。
     let view = open_view.or_else(|| {
@@ -171,6 +180,20 @@ impl App {
         }
         app.note("启动", &format!("{} v{}，常驻托盘", id.full_name(), VERSION));
         app
+    }
+
+    /// 启动时在后台查一次更新。失败静默写进状态，不打断启动、不弹窗。
+    ///
+    /// 放在独立线程：网络最慢时要等几秒，主线程在这期间要挂托盘、开窗口。
+    fn start_update_check(&self) {
+        let runtime = Arc::clone(&self.runtime);
+        let _ = std::thread::Builder::new()
+            .name(String::from("sb-update-check"))
+            .spawn(move || {
+                let status = update::check(VERSION, update::is_installed());
+                let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
+                rt.set_update(status);
+            });
     }
 
     /// 处理一条窗口消息。
