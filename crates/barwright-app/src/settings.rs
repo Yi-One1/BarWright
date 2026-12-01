@@ -17,7 +17,7 @@ use wb_recolor::settings::ColorSettings;
 use wb_shell::config_store;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = 2 + ColorSettings::TOTAL_COUNT;
+pub const ITEM_COUNT: usize = ITEM_ACCENT + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -28,6 +28,41 @@ pub const ITEM_HIDE_LABELS: usize = 1;
 /// 着色布尔项的起始下标；其后顺序与 [`wb_recolor::settings::ColorSwitch::ALL`] 一致。
 pub const ITEM_COLOR_BASE: usize = 2;
 
+/// 主题色（强调色）的下标。
+///
+/// **追加在尾部**：老配置只有前面那些项，读进来时这一项缺失、取默认（橙），
+/// 不需要迁移。
+pub const ITEM_ACCENT: usize = ITEM_COLOR_BASE + ColorSettings::TOTAL_COUNT;
+
+/// 主题色选项：`(落盘值用的键, 界面上的名字)`。下标即落盘值。
+pub const ACCENT_OPTIONS: [(&str, &str); 4] = [
+    ("orange", "橙"),
+    ("blue", "蓝"),
+    ("green", "绿"),
+    ("purple", "紫"),
+];
+
+/// 默认主题色：橙（2026-12-01 用户拍板，比紫色更贴暖中性灰底）。
+pub const DEFAULT_ACCENT: i64 = 0;
+
+/// 由键反查强调色的下标；未知键返回 `None`。
+#[must_use]
+pub fn accent_index(key: &str) -> Option<i64> {
+    ACCENT_OPTIONS
+        .iter()
+        .position(|(k, _)| *k == key)
+        .map(|i| i as i64)
+}
+
+/// 由下标取键；越界返回默认色。
+#[must_use]
+pub fn accent_key(index: i64) -> &'static str {
+    ACCENT_OPTIONS
+        .get(usize::try_from(index).unwrap_or(0))
+        .unwrap_or(&ACCENT_OPTIONS[0])
+        .0
+}
+
 /// 栏匠的配置值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Settings {
@@ -37,6 +72,8 @@ pub struct Settings {
     pub hide_labels: bool,
     /// 着色功能的布尔项。
     pub color: ColorSettings,
+    /// 主题色下标（见 [`ACCENT_OPTIONS`]）。
+    pub accent: i64,
 }
 
 impl Settings {
@@ -52,6 +89,12 @@ impl Settings {
             unmerge: is_on(values.get(ITEM_UNMERGE)),
             hide_labels: is_on(values.get(ITEM_HIDE_LABELS)),
             color: ColorSettings::from_values(tail),
+            // 越界值夹回选项表范围：手工改坏的配置不该让界面显示一个不存在的颜色。
+            accent: values
+                .get(ITEM_ACCENT)
+                .copied()
+                .unwrap_or(DEFAULT_ACCENT)
+                .clamp(0, ACCENT_OPTIONS.len() as i64 - 1),
         }
     }
 
@@ -60,6 +103,7 @@ impl Settings {
     pub fn to_values(self) -> Vec<i64> {
         let mut values = vec![on_off(self.unmerge), on_off(self.hide_labels)];
         values.extend(self.color.to_values());
+        values.push(self.accent);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -126,10 +170,11 @@ mod tests {
         );
         let expected = ColorSettings::default().to_values();
         assert_eq!(
-            &values[bools_end..],
+            &values[bools_end..ITEM_ACCENT],
             &expected[ColorSettings::COUNT..],
             "数值与颜色项的默认值必须原样落盘"
         );
+        assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
     }
 
     #[test]

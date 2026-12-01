@@ -107,7 +107,7 @@ export default function App(): ReactElement {
   const section = sections.find((s) => s.id === active) ?? sections[0];
 
   return (
-    <div className="shell">
+    <div className="shell" data-accent={model.accent}>
       <nav className="rail" aria-label="功能分区">
         <div className="brand">
           <img src={logo} alt="" width={26} height={26} />

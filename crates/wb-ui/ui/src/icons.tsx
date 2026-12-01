@@ -69,10 +69,22 @@ function AboutIcon() {
   );
 }
 
+/** 外观：调色板，一圈轮廓加两个色点。 */
+function AppearanceIcon() {
+  return (
+    <Frame>
+      <path d="M8 2.6a5.4 5.4 0 0 0 0 10.8c.9 0 1.3-.6 1.3-1.2 0-.7-.6-.9-.6-1.5 0-.5.4-.9 1-.9h.9c1.6 0 2.8-1.2 2.8-2.8C13.4 4.4 11 2.6 8 2.6z" />
+      <circle cx="6.1" cy="6.3" r="0.8" fill="currentColor" stroke="none" />
+      <circle cx="9.2" cy="5.6" r="0.8" fill="currentColor" stroke="none" />
+    </Frame>
+  );
+}
+
 /** 按节 ID 取图标。新增节时这里补一个分支，`Record` 保证漏不掉。 */
 export const SECTION_ICON: Record<SectionId, () => React.ReactElement> = {
   taskbar: TaskbarIcon,
   color: ColorIcon,
+  appearance: AppearanceIcon,
   app: AppIcon,
   about: AboutIcon,
 };

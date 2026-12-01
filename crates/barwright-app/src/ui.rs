@@ -39,8 +39,14 @@ use wb_ui::{
     SectionContent, SectionId, Toggle, UiCommand, UiHost,
 };
 
-use crate::settings;
+use crate::settings::{self, ACCENT_OPTIONS};
 use crate::VERSION;
+
+/// 「主题色」这一项的稳定键。
+///
+/// 它**不属于着色功能**（`wb-recolor` 不认识窗口配色），所以键不用 `color.` 前缀，
+/// 由本产品自己解释。
+const ACCENT_KEY: &str = "appearance.accent";
 
 /// 内嵌的着色载荷。与随影是**同一个 DLL**，但释放到栏匠自己的数据目录，
 /// 文件名带栏匠的版本与内容指纹——两个产品各有一份拷贝，互不覆盖。
@@ -225,6 +231,19 @@ impl Runtime {
     /// 未知键，或值不在选项里。
     pub fn set_choice(&mut self, id: &ItemId, choice: &str) -> Result<(), String> {
         let key = id.as_str();
+        // 主题色是产品自己的选项（窗口层不认识它），所以先在这里拦一道。
+        if key == ACCENT_KEY {
+            let index = settings::accent_index(choice)
+                .ok_or_else(|| format!("主题色没有「{choice}」这个选项"))?;
+            if self.settings.accent != index {
+                self.settings.accent = index;
+                let label = settings::ACCENT_OPTIONS[index as usize].1;
+                self.note("配置", &format!("主题色 → {label}，已保存"));
+                self.config_version = self.config_version.saturating_add(1);
+                self.save_quietly();
+            }
+            return Ok(());
+        }
         let options = choice_options(key).ok_or_else(|| format!("未知控件：{id}"))?;
         if !options.iter().any(|(v, _)| *v == choice) {
             return Err(format!("{} 没有「{choice}」这个选项", field_title(key).unwrap_or(key)));
@@ -569,6 +588,13 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
 
     let color = vec![basic, palette, regions];
 
+    // 外观：只有主题色一项。深色模式与语言将来也落在这一节。
+    let appearance = vec![Group::new(
+        "appearance-theme",
+        "主题色",
+        vec![Row::Field(accent_field(rt))],
+    )];
+
     assemble(
         ProductInfo {
             name: rt.id.full_name().to_string(),
@@ -578,12 +604,31 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         Capabilities {
             taskbar: true,
             color: true,
+            appearance: true,
             ..Capabilities::none()
         },
         vec![
             SectionContent::new(SectionId::Taskbar, taskbar),
             SectionContent::new(SectionId::Color, color),
+            SectionContent::new(SectionId::Appearance, appearance),
         ],
+    )
+    .with_accent(settings::accent_key(rt.settings.accent))
+}
+
+/// 主题色下拉：四个预设色。
+///
+/// 选项表在 [`ACCENT_OPTIONS`]（产品侧），窗口层只把它当普通下拉渲染。
+fn accent_field(rt: &Runtime) -> Field {
+    let options: Vec<ChoiceOption> = ACCENT_OPTIONS
+        .iter()
+        .map(|(value, label)| ChoiceOption::new(*value, *label))
+        .collect();
+    Field::choice(
+        ItemId::new(ACCENT_KEY),
+        "强调色",
+        settings::accent_key(rt.settings.accent),
+        options,
     )
 }
 
@@ -686,7 +731,7 @@ fn data_dir_of(id: &ProductIdentity) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use wb_core::identity::BARWRIGHT;
-    use wb_recolor::settings::{ColorSettings, COLOR_COUNT, SLIDER_FIELDS};
+    use wb_recolor::settings::{COLOR_COUNT, SLIDER_FIELDS};
     use wb_ui::Control;
 
     fn runtime(unmerge: bool, hide_labels: bool) -> Runtime {
@@ -752,6 +797,8 @@ mod tests {
                 let known = match &field.control {
                     Control::Number { .. } => rt.settings.color.number(key).is_some(),
                     Control::Color { .. } => rt.settings.color.color(key).is_some(),
+                    // 主题色是产品自己的选项，不在着色功能里。
+                    Control::Choice { .. } if key == ACCENT_KEY => true,
                     Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
                 };
                 assert!(known, "字段 {key} 在功能 crate 里不存在");
@@ -760,8 +807,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3,
-            "字段数量 = 三个滑块 + 八个分项色 + 三个下拉"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 1,
+            "字段数量 = 三个滑块 + 八个分项色 + 三个下拉 + 主题色"
         );
     }
 
@@ -884,17 +931,78 @@ mod tests {
             );
             seen += 1;
         }
-        assert_eq!(seen, 4, "任务栏一张卡 + 颜色三张卡");
+        assert_eq!(seen, 5, "任务栏一张 + 颜色三张 + 外观一张");
     }
 
-    /// 栏匠的窗口：任务栏 + 颜色 + 关于，没有「程序」。
+    /// 「外观」节：主题色默认橙，四个选项齐全，改完能落盘再读回来。
+    ///
+    /// 主题色是产品自己的设置项（窗口层只当普通下拉渲染），最容易在
+    /// "模型里有、后端不认"或"存了但读不回"这两处出错。
+    #[test]
+    fn accent_theme_defaults_to_orange_and_roundtrips() {
+        let rt = runtime(false, false);
+        let model = build_model_with(&rt, Availability::Ready);
+        assert_eq!(model.accent, "orange", "默认橙");
+
+        let field = model
+            .field(&ItemId::new(ACCENT_KEY))
+            .expect("主题色字段必须存在");
+        let Control::Choice { value, options } = &field.control else {
+            panic!("主题色必须是下拉");
+        };
+        assert_eq!(value, "orange");
+        assert_eq!(
+            options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
+            vec!["orange", "blue", "green", "purple"],
+            "四个预设色"
+        );
+
+        // 改一个、落盘、再读回来。
+        assert_eq!(settings::accent_index("purple"), Some(3));
+        let mut changed = settings::Settings::default();
+        changed.accent = settings::accent_index("purple").expect("紫");
+        assert_eq!(
+            settings::Settings::from_values(&changed.to_values()),
+            changed,
+            "主题色必须能原样往返"
+        );
+        assert_eq!(settings::accent_key(changed.accent), "purple");
+    }
+
+    /// 老配置（没有主题色这一项）读进来取橙，不当成损坏。
+    #[test]
+    fn legacy_config_without_accent_uses_orange() {
+        let legacy = settings::Settings::default().to_values();
+        let short = &legacy[..legacy.len() - 1];
+        let parsed = settings::Settings::from_values(short);
+        assert_eq!(settings::accent_key(parsed.accent), "orange");
+    }
+
+    /// 定一个未知的主题色必须被拒绝，且不改配置。
+    #[test]
+    fn unknown_accent_is_rejected() {
+        let mut rt = runtime(false, false);
+        let err = rt
+            .set_choice(&ItemId::new(ACCENT_KEY), "chartreuse")
+            .expect_err("未知主题色必须被拒绝");
+        assert!(err.contains("主题色"), "错误要说清楚：{err}");
+        assert_eq!(rt.settings.accent, 0, "被拒绝的命令不得改配置");
+        assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
+    }
+
+    /// 栏匠的窗口：任务栏 + 颜色 + 外观 + 关于，没有「程序」。
     #[test]
     fn model_exposes_taskbar_color_and_about() {
         let model = build_model(&runtime(false, false));
         let ids: Vec<SectionId> = model.sections.iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
-            vec![SectionId::Taskbar, SectionId::Color, SectionId::About]
+            vec![
+                SectionId::Taskbar,
+                SectionId::Color,
+                SectionId::Appearance,
+                SectionId::About
+            ]
         );
         assert!(
             !model.has_section(SectionId::App),

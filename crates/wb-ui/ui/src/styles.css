@@ -28,6 +28,7 @@
      --accent-wash 是浅底强调块。 */
   --accent: #e8730c;
   --accent-ink: #b45309;
+  --accent-hover: #d9640a;
   --accent-wash: #fdf0e3;
 
   --warn: #a8621a;
@@ -72,6 +73,35 @@ body {
   /* 桌面应用不该有网页那种文本选择手感，但输入框与可复制区域另说。 */
   user-select: none;
   cursor: default;
+}
+
+/* ---------------------------------------------------------------- 主题色
+
+   四套预设。切换只改 `data-accent`，因此**没有任何一处组件需要知道当前是什么颜色**
+   ——新增第五个颜色，只要在这里加一段，外加产品侧的选项表加一行。
+
+   `--accent-ink` 是"白底上能当文字用"的那一档，比 `--accent` 深；
+   `--accent-wash` 是选中底色。三个值必须一起换，否则会出现"按钮是蓝的、
+   旁边的说明文字还是橙的"。 */
+[data-accent="blue"] {
+  --accent: #2563eb;
+  --accent-ink: #1d4ed8;
+  --accent-hover: #1d4ed8;
+  --accent-wash: #eef4ff;
+}
+
+[data-accent="green"] {
+  --accent: #15803d;
+  --accent-ink: #166534;
+  --accent-hover: #166534;
+  --accent-wash: #eef7f0;
+}
+
+[data-accent="purple"] {
+  --accent: #7c5cd6;
+  --accent-ink: #6d28d9;
+  --accent-hover: #6d28d9;
+  --accent-wash: #f3effc;
 }
 
 /* ---------------------------------------------------------------- 骨架 */
@@ -413,7 +443,7 @@ body {
 }
 
 .btn-accent:hover {
-  background: #d9640a;
+  background: var(--accent-hover);
 }
 
 /* ---------------------------------------------------------------- 报错条 */

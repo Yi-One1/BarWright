@@ -37,6 +37,8 @@ pub struct Capabilities {
     pub taskbar: bool,
     /// 「颜色」节：自动/固定取色、四处颜色、判定与采样。栏匠与随影都有。
     pub color: bool,
+    /// 「外观」节：主题色。两个产品共用一套窗口，所以都该有。
+    pub appearance: bool,
     /// 「程序」节：开机自启、关窗行为、语言、打开数据目录。
     pub app: bool,
 }
@@ -48,6 +50,7 @@ impl Capabilities {
         Self {
             taskbar: false,
             color: false,
+            appearance: false,
             app: false,
         }
     }
@@ -58,6 +61,7 @@ impl Capabilities {
         match section {
             SectionId::Taskbar => self.taskbar,
             SectionId::Color => self.color,
+            SectionId::Appearance => self.appearance,
             SectionId::App => self.app,
             SectionId::About => true,
         }
@@ -72,6 +76,8 @@ pub enum SectionId {
     Taskbar,
     /// 文字与图标颜色（含折叠的判定与采样）。
     Color,
+    /// 外观：主题色（将来的深色模式、语言也在这里）。
+    Appearance,
     /// 程序：自启、关窗行为、语言、数据目录。
     App,
     /// 版本、仓库、许可。
@@ -80,7 +86,13 @@ pub enum SectionId {
 
 impl SectionId {
     /// 全部节的**固定顺序**。导航按它排，与调用方传内容的顺序无关。
-    pub const ALL: [Self; 4] = [Self::Taskbar, Self::Color, Self::App, Self::About];
+    pub const ALL: [Self; 5] = [
+        Self::Taskbar,
+        Self::Color,
+        Self::Appearance,
+        Self::App,
+        Self::About,
+    ];
 
     /// 导航上显示的名字。改文案只改这里。
     #[must_use]
@@ -88,6 +100,7 @@ impl SectionId {
         match self {
             Self::Taskbar => "任务栏图标",
             Self::Color => "颜色自适应",
+            Self::Appearance => "外观",
             Self::App => "程序",
             Self::About => "关于",
         }
@@ -99,6 +112,7 @@ impl SectionId {
         match self {
             Self::Taskbar => "图标合并与标签显示。",
             Self::Color => "按壁纸明暗自动决定文字与图标的深浅，可微调判定区域。",
+            Self::Appearance => "窗口的配色。",
             Self::App => "启动方式、关窗行为与语言。",
             Self::About => "版本、数据目录与许可。",
         }
@@ -296,9 +310,25 @@ pub struct Model {
     pub product: ProductInfo,
     /// 按 [`SectionId::ALL`] 顺序排好的节。
     pub sections: Vec<Section>,
+    /// 窗口的强调色：`orange` / `blue` / `green` / `purple`。
+    ///
+    /// 前端只把它写成根元素上的 `data-accent`，四套配色全在样式表里。
+    /// 窗口层不知道"为什么是这个色"，只知道"这一套窗口用哪个强调色"——
+    /// 加第五个颜色改的是产品侧的选项表，不是这里。
+    pub accent: String,
 }
 
+/// 没指定时的强调色。
+pub const DEFAULT_ACCENT: &str = "orange";
+
 impl Model {
+    /// 换一个强调色。装配点用它把用户的选择带进窗口。
+    #[must_use]
+    pub fn with_accent(mut self, accent: impl Into<String>) -> Self {
+        self.accent = accent.into();
+        self
+    }
+
     /// 按 ID 找开关（跨全部节）。命令校验与测试都用它。
     #[must_use]
     pub fn toggle(&self, id: &ItemId) -> Option<&Toggle> {
@@ -396,7 +426,11 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
         });
     }
 
-    Model { product, sections }
+    Model {
+        product,
+        sections,
+        accent: DEFAULT_ACCENT.to_string(),
+    }
 }
 
 /// 前端能发的命令。
@@ -576,6 +610,7 @@ mod tests {
         let caps = Capabilities {
             taskbar: true,
             color: true,
+            appearance: false,
             app: true,
         };
         let model = assemble(
@@ -606,6 +641,7 @@ mod tests {
             Capabilities {
                 taskbar: true,
                 color: true,
+                appearance: false,
                 app: true,
             },
             vec![
@@ -755,6 +791,7 @@ mod tests {
             Capabilities {
                 taskbar: true,
                 color: true,
+                appearance: false,
                 app: true,
             },
             vec![SectionContent::new(

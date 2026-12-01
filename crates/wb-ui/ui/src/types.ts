@@ -6,7 +6,7 @@
  * 提示你同步改这里。
  */
 
-export type SectionId = "taskbar" | "color" | "app" | "about";
+export type SectionId = "taskbar" | "color" | "appearance" | "app" | "about";
 
 /**
  * 开关 ID。**是开集，不是联合类型**：窗口层服务两个产品，不知道任何功能名，
@@ -86,6 +86,8 @@ export interface ProductInfo {
 export interface Model {
   product: ProductInfo;
   sections: Section[];
+  /** 窗口强调色：`orange` / `blue` / `green` / `purple`。前端只写成一个 data 属性。 */
+  accent: string;
 }
 
 /** 窗口能发的命令。语义是"设为"，不是"取反"。 */
