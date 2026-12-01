@@ -3,8 +3,8 @@
 //! 这里只做随影特有的三件事：
 //!
 //! 1. 内嵌载荷的字节、文件名与释放（落盘策略在壳的 [`wb_shell::payload`]）；
-//! 2. 把 [`Config`] 的设置换算成 [`wb_recolor::RuntimeCfg`]（本 crate 才知道 49 项设置的含义）；
-//! 3. 对外暴露功能本体里装配层要用的类型，让 `app.rs` 不必直接依赖 `wb_recolor`。
+//! 2. 把 [`Config`] 的设置换算成 [`wb_recolor::RuntimeCfg`]（本 crate 才知道 50 项设置的含义）；
+//! 3. 对外暴露功能本体里装配层要用的类型，让 `ui.rs` 不必直接依赖 `wb_recolor`。
 //!
 //! 功能本体不认识设置表、日志路径与产品名，因此 `wb-recolor` 不依赖壳。
 
@@ -13,8 +13,6 @@ use std::path::PathBuf;
 use wb_recolor::{elem_mask, ItemColors, PolicyCfg, RegionCfg, RuntimeCfg};
 
 use crate::config::{argb_to_rgba, Config, SettingKey};
-
-pub use wb_recolor::{DiagUpdate, Hooks, RecolorService};
 
 /// 内嵌的载荷 DLL。构建前必须先产出 `payload/build/ShadeBarTap.dll`。
 static PAYLOAD_DLL: &[u8] = include_bytes!(concat!(
@@ -39,27 +37,23 @@ pub fn ensure_payload_dll() -> Option<PathBuf> {
 /// 由用户配置派生运行时配置。这是"设置 → 配色服务"的唯一换算点。
 #[must_use]
 pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
-    // 掩码 = 元素开关（S-30~S-33）与分区开关（S-48~S-50）的"与"。
-    // 任一关掉，该区元素就不下发颜色，载荷会把它们写回系统原色。
-    let clock_on = c.get(SettingKey::S48) != 0;
-    let tray_on = c.get(SettingKey::S49) != 0;
-    let icons_on = c.get(SettingKey::S50) != 0;
+    // 掩码只由「判定区域」（S-48~S-50）决定：单个元素的开关（S-30~S-33）已经
+    // 不在界面上，值与栏匠共用同一口径——关掉某个区时，该区里的元素一起停用。
     let mut mask = 0u32;
-    if clock_on && c.get(SettingKey::S30) != 0 {
-        mask |= elem_mask::TIME;
+    if c.get(SettingKey::S48) != 0 {
+        mask |= elem_mask::TIME | elem_mask::DATE;
     }
-    if clock_on && c.get(SettingKey::S31) != 0 {
-        mask |= elem_mask::DATE;
-    }
-    if tray_on && c.get(SettingKey::S32) != 0 {
+    if c.get(SettingKey::S49) != 0 {
         mask |= elem_mask::TRAY;
     }
-    if icons_on && c.get(SettingKey::S33) != 0 {
+    if c.get(SettingKey::S50) != 0 {
         mask |= elem_mask::INDICATOR;
     }
     RuntimeCfg {
         enabled: c.get(SettingKey::S01) != 0,
-        follow: c.get(SettingKey::S11) != 0,
+        // 「持续跟随壁纸」已不在界面上：颜色自适应的意思就是一直跟。
+        // 旧配置里 S-11 = 0 一律忽略，否则壁纸变了颜色却不更新。
+        follow: true,
         interval_ms: (c.get(SettingKey::S16) as u32).clamp(200, 5000),
         // S-47：0 = 分区独立（默认），1 = 全任务栏统一。
         mode: if c.get(SettingKey::S47) == 0 {
@@ -113,12 +107,20 @@ fn items_from_config(c: &Config) -> ItemColors {
     }
 }
 
-/// 由用户配置派生采样区微调（S-20 ~ S-22）。
+/// 由用户配置派生采样区微调（S-20 / S-21）。
+///
+/// S-20 从连续百分比收敛为「左侧 / 居中」二选一，与栏匠共用同一套界面语义：
+/// `0` = 左侧，其余（新窗口写入 25）= 居中。旧配置里 1~50 的连续偏移会显示成
+/// 「居中」，实际采样也按居中执行——这是本期明确的取舍，升级说明里要写。
 fn region_from_config(c: &Config) -> RegionCfg {
+    let anchor = if c.get(SettingKey::S20) == 0 {
+        wb_recolor::IconsAnchor::Left
+    } else {
+        wb_recolor::IconsAnchor::Center
+    };
     RegionCfg {
-        // 随影 1.x 的起点是连续百分比，映射到兼容变体；宽度上限仍由采样器收口。
-        icons_anchor: wb_recolor::IconsAnchor::Offset(c.get(SettingKey::S20) as u8),
-        icons_width_pct: c.get(SettingKey::S21) as u8,
+        icons_anchor: anchor,
+        icons_width_pct: c.get(SettingKey::S21).clamp(0, 100) as u8,
     }
 }
 
@@ -252,18 +254,55 @@ mod tests {
         assert_eq!(m & elem_mask::TRAY, elem_mask::TRAY);
     }
 
+    /// 元素开关（S-30~S-33）已经不在界面上，不得再影响掩码；
+    /// 关掉分区才是"这个区不参与判定"的唯一入口。
     #[test]
-    fn element_switch_and_region_switch_are_both_required() {
-        // 分区开、元素关 → 不下发；分区关、元素开 → 也不下发。
+    fn element_switches_no_longer_gate_mask() {
         let mut c = Config::default();
         assert!(c.set(SettingKey::S33, 0));
-        assert_eq!(runtime_cfg(&c).mask & elem_mask::INDICATOR, 0);
+        assert_eq!(
+            runtime_cfg(&c).mask & elem_mask::INDICATOR,
+            elem_mask::INDICATOR,
+            "元素开关已不在界面上，不得再影响掩码"
+        );
 
         let mut c = Config::default();
         assert!(c.set(SettingKey::S50, 0));
-        // S-33 默认就是开，这里只是把它写明，避免测试依赖默认值
-        assert_eq!(c.get(SettingKey::S33), 1);
         assert_eq!(runtime_cfg(&c).mask & elem_mask::INDICATOR, 0);
+    }
+
+    /// 旧配置里 S-11 = 0（用户当年关过跟随）不得让自适应停摆。
+    #[test]
+    fn follow_is_always_on() {
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S11, 0));
+        assert!(runtime_cfg(&c).follow, "颜色自适应就是一直跟");
+    }
+
+    /// S-20 的连续偏移收敛成「左侧 / 居中」二选一。
+    #[test]
+    fn region_anchor_maps_zero_to_left_and_any_offset_to_center() {
+        let mut c = Config::default();
+        assert_eq!(c.get(SettingKey::S20), 0);
+        assert_eq!(runtime_cfg(&c).region.icons_anchor, wb_recolor::IconsAnchor::Left);
+        assert!(c.set(SettingKey::S20, 25));
+        assert_eq!(runtime_cfg(&c).region.icons_anchor, wb_recolor::IconsAnchor::Center);
+        assert!(c.set(SettingKey::S20, 7));
+        assert_eq!(
+            runtime_cfg(&c).region.icons_anchor,
+            wb_recolor::IconsAnchor::Center,
+            "旧配置里的任意偏移都按居中处理"
+        );
+    }
+
+    /// 图标区宽度与栏匠同口径：0~100 都原样下发。
+    #[test]
+    fn region_width_uses_shared_zero_to_hundred_range() {
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S21, 100));
+        assert_eq!(runtime_cfg(&c).region.icons_width_pct, 100);
+        assert!(c.set(SettingKey::S21, 0));
+        assert_eq!(runtime_cfg(&c).region.icons_width_pct, 0);
     }
 
     #[test]

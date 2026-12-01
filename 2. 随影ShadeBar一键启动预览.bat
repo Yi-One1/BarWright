@@ -10,4 +10,4 @@ if errorlevel 1 (
 )
 
 echo [2/2] Starting preview ...
-start "" "%~dp0target\x86_64-pc-windows-msvc\release\shadebar-app.exe"
+start "" "%~dp0target\x86_64-pc-windows-msvc\release\shadebar-app.exe" --ui

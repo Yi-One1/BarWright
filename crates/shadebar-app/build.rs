@@ -64,7 +64,7 @@ fn main() {
     });
 
     // 3) 编译资源。工作目录设为 resources/，这样 app.rc 里的相对路径
-    //    （app.ico / app.manifest）无需改写即可解析。
+    //    （barwright.ico / app.manifest）无需改写即可解析。
     let res_path = out_dir.join(RES_FILE_NAME);
     let output = Command::new(&rc_exe)
         .current_dir(&resources_dir)
@@ -118,7 +118,7 @@ fn main() {
 
     // 6) 增量构建依赖
     println!("cargo:rerun-if-changed={}", rc_path.display());
-    for name in ["app.ico", "app.manifest"] {
+    for name in ["barwright.ico", "app.manifest"] {
         println!("cargo:rerun-if-changed={}", resources_dir.join(name).display());
     }
     println!("cargo:rerun-if-env-changed=SB_RC_EXE");

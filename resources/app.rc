@@ -14,7 +14,8 @@
 #include "sb_version.h"
 
 // ---- 图标：资源 ID 1（最低 ID 即 Explorer 显示的应用程序图标） ----
-1 ICON "app.ico"
+// C 组起与栏匠共用同一枚图标；产品名与 VERSIONINFO 仍各自保留。
+1 ICON "barwright.ico"
 
 // ---- 应用程序清单：RT_MANIFEST = 24，ID 1 表示进程级清单 ----
 1 24 "app.manifest"
