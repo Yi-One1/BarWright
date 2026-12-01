@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 50;
+pub const SETTING_COUNT: usize = 51;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,10 +98,12 @@ pub enum SettingKey {
     S60,
     // 7.0 窗口主题色（1，S-61）——**追加在末尾**，旧配置文件缺这项时取默认（橙）。
     S61,
+    // 7.1 窗口明暗（1，S-62）——追加在末尾，缺项取默认（跟随系统）。
+    S62,
 }
 
 impl SettingKey {
-    /// 全部 50 项，按落盘顺序。
+    /// 全部 51 项，按落盘顺序。
     pub const ALL: [Self; SETTING_COUNT] = [
         Self::S01, Self::S02, Self::S03, Self::S04, Self::S05, Self::S06,
         Self::S10, Self::S11, Self::S12, Self::S13, Self::S14, Self::S15, Self::S16,
@@ -115,6 +117,7 @@ impl SettingKey {
         Self::S52, Self::S53, Self::S54, Self::S55, Self::S56, Self::S57,
         Self::S58, Self::S59, Self::S60,
         Self::S61,
+        Self::S62,
     ];
 
     /// 值表下标。
@@ -146,6 +149,7 @@ impl SettingKey {
             Self::S55 => "S-55", Self::S56 => "S-56", Self::S57 => "S-57",
             Self::S58 => "S-58", Self::S59 => "S-59", Self::S60 => "S-60",
             Self::S61 => "S-61",
+            Self::S62 => "S-62",
         }
     }
 
@@ -204,6 +208,8 @@ impl SettingKey {
             Self::S59 => SettingMeta::color(0xFF00_0000),
             Self::S60 => SettingMeta::slider(45, 0, 100, 1),
             Self::S61 => SettingMeta::dropdown(0, 4),
+            // 0 跟随系统 / 1 浅色 / 2 深色。
+            Self::S62 => SettingMeta::dropdown(0, 3),
         }
     }
 
@@ -452,7 +458,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exactly_50_settings_with_unique_indices() {
+    fn exactly_51_settings_with_unique_indices() {
         assert_eq!(SettingKey::ALL.len(), SETTING_COUNT);
         let mut seen = [false; SETTING_COUNT];
         for k in SettingKey::ALL {
@@ -480,6 +486,7 @@ mod tests {
         assert_eq!(c.get(SettingKey::S35), 0x38FF_FFFF);
         assert_eq!(c.get(SettingKey::S37), 0x38FF_FFFF);
         assert_eq!(c.get(SettingKey::S61), 0, "主题色默认橙");
+        assert_eq!(c.get(SettingKey::S62), 0, "明暗默认跟随系统");
     }
 
     #[test]
@@ -488,6 +495,7 @@ mod tests {
         assert!(c.set(SettingKey::S16, 2000));
         assert!(c.set(SettingKey::S04, 2));
         assert!(c.set(SettingKey::S61, 3));
+        assert!(c.set(SettingKey::S62, 2));
         let text = c.to_json();
         let parsed = Config::from_json(&text);
         assert!(parsed.is_some(), "own JSON must parse");
@@ -497,6 +505,7 @@ mod tests {
         assert_eq!(back.get(SettingKey::S16), 2000);
         assert_eq!(back.get(SettingKey::S04), 2);
         assert_eq!(back.get(SettingKey::S61), 3);
+        assert_eq!(back.get(SettingKey::S62), 2);
         assert_eq!(back.get(SettingKey::S35), c.get(SettingKey::S35));
     }
 
@@ -659,14 +668,15 @@ mod tests {
         assert_eq!(c.get(SettingKey::S21), 0);
     }
 
-    /// 新增的 S-61 追加在末尾：旧 49 项文件的每一项都必须保持不变。
+    /// 新增的 S-62 追加在末尾：旧 50 项文件（含 S-61）的每一项都必须保持不变。
     #[test]
-    fn legacy_49_item_file_keeps_every_old_value() {
+    fn legacy_50_item_file_keeps_every_old_value() {
         let mut c = Config::default();
         assert!(c.set(SettingKey::S16, 2400));
         assert!(c.set(SettingKey::S60, 70));
+        assert!(c.set(SettingKey::S61, 2));
         let full = c.to_json();
-        // 把 S-61 那一位删掉，模拟 v1.5.6 的 49 项文件。
+        // 把 S-62 那一位删掉，模拟 C 组时的 50 项文件。
         let marker = "\"values\"";
         let key_at = full.find(marker).expect("values");
         let open = key_at + marker.len() + full[key_at + marker.len()..].find('[').expect("open") + 1;
@@ -674,10 +684,11 @@ mod tests {
         let mut values: Vec<i64> = full[open..close].split(',').map(|t| t.trim().parse().expect("int")).collect();
         values.truncate(SETTING_COUNT - 1);
         let legacy = format!("{{\"version\":1,\"values\":[{}]}}", values.iter().map(i64::to_string).collect::<Vec<_>>().join(","));
-        let back = Config::from_json(&legacy).expect("49 项旧文件必须能读");
+        let back = Config::from_json(&legacy).expect("50 项旧文件必须能读");
         assert_eq!(back.get(SettingKey::S16), 2400);
         assert_eq!(back.get(SettingKey::S60), 70);
-        assert_eq!(back.get(SettingKey::S61), 0, "缺项取默认橙");
+        assert_eq!(back.get(SettingKey::S61), 2, "旧主题色必须原样保留");
+        assert_eq!(back.get(SettingKey::S62), 0, "缺项取默认跟随系统");
     }
 
     #[test]

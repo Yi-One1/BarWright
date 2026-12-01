@@ -103,6 +103,8 @@ export interface Model {
   sections: Section[];
   /** 窗口强调色：`orange` / `blue` / `green` / `purple`。前端只写成一个 data 属性。 */
   accent: string;
+  /** 窗口明暗：`follow`（跟随系统）/ `light` / `dark`。 */
+  theme: string;
 }
 
 /** 窗口能发的命令。语义是"设为"，不是"取反"。 */

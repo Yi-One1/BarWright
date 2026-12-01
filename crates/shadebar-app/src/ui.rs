@@ -43,6 +43,8 @@ use crate::VERSION;
 
 /// 「主题色」这一项。产品自己的设置，不属于着色功能。
 const ACCENT_KEY: &str = "appearance.accent";
+/// 「明暗模式」这一项。
+const THEME_KEY: &str = "appearance.theme";
 /// 「关闭窗口时」。
 const CLOSE_ACTION_KEY: &str = "app.close-action";
 /// 「启动时最小化」。
@@ -64,6 +66,13 @@ pub const ACCENT_OPTIONS: [(&str, &str); 4] = [
 
 /// 关窗行为。下标即 S-41 的值。
 const CLOSE_OPTIONS: [(&str, &str); 2] = [("hide", "隐藏到托盘"), ("quit", "退出程序")];
+
+/// 明暗三档。下标即 S-62 的值。
+const THEME_OPTIONS: [(&str, &str); 3] = [
+    ("follow", "跟随系统"),
+    ("light", "浅色"),
+    ("dark", "深色"),
+];
 
 /// 托盘左键动作。下标即 S-40 / S-51 的值。
 const TRAY_CLICK_OPTIONS: [(&str, &str); 3] = [
@@ -285,6 +294,12 @@ impl Runtime {
                 accent_index(choice).ok_or_else(|| format!("未知主题色：{choice}"))?,
                 "主题色",
             ),
+            THEME_KEY => (
+                SettingKey::S62,
+                indexed_index(choice, &THEME_OPTIONS)
+                    .ok_or_else(|| format!("未知明暗模式：{choice}"))?,
+                "明暗模式",
+            ),
             CLOSE_ACTION_KEY => (
                 SettingKey::S41,
                 indexed_index(choice, &CLOSE_OPTIONS)
@@ -380,8 +395,9 @@ impl Runtime {
                 autostart::apply(false)?;
             }
             SectionId::Appearance => {
-                let key = SettingKey::S61;
-                self.settings.set(key, key.meta().default_value);
+                for key in [SettingKey::S61, SettingKey::S62] {
+                    self.settings.set(key, key.meta().default_value);
+                }
             }
             SectionId::About => {
                 return Err(String::from("「关于」没有可恢复的默认值"));
@@ -623,8 +639,8 @@ pub fn build_model(rt: &Runtime) -> Model {
 
     let appearance = vec![Group::new(
         "appearance-theme",
-        "主题色",
-        vec![Row::Field(accent_field(rt))],
+        "窗口配色",
+        vec![Row::Field(accent_field(rt)), Row::Field(theme_field(rt))],
     )];
 
     assemble(
@@ -646,6 +662,7 @@ pub fn build_model(rt: &Runtime) -> Model {
         ],
     )
     .with_accent(accent_key(rt.settings.get(SettingKey::S61)))
+    .with_theme(theme_key(rt.settings.get(SettingKey::S62)))
 }
 
 /// 开机自启开关。
@@ -709,6 +726,19 @@ fn accent_field(rt: &Runtime) -> Field {
         "强调色",
         accent_key(rt.settings.get(SettingKey::S61)),
         ACCENT_OPTIONS
+            .iter()
+            .map(|(v, l)| ChoiceOption::new(*v, *l))
+            .collect(),
+    )
+}
+
+/// 明暗模式下拉。
+fn theme_field(rt: &Runtime) -> Field {
+    Field::choice(
+        ItemId::new(THEME_KEY),
+        "明暗模式",
+        theme_key(rt.settings.get(SettingKey::S62)),
+        THEME_OPTIONS
             .iter()
             .map(|(v, l)| ChoiceOption::new(*v, *l))
             .collect(),
@@ -815,6 +845,13 @@ fn accent_key(index: i64) -> &'static str {
     ACCENT_OPTIONS
         .get(usize::try_from(index).unwrap_or(usize::MAX))
         .map_or("orange", |(v, _)| *v)
+}
+
+/// 下标 → 明暗键。
+fn theme_key(index: i64) -> &'static str {
+    THEME_OPTIONS
+        .get(usize::try_from(index).unwrap_or(usize::MAX))
+        .map_or("follow", |(v, _)| *v)
 }
 
 /// 在选项表里查下标。
@@ -935,6 +972,7 @@ mod tests {
                             || matches!(
                                 key,
                                 ACCENT_KEY
+                                    | THEME_KEY
                                     | CLOSE_ACTION_KEY
                                     | TRAY_CLICK_KEY
                                     | TRAY_DOUBLE_CLICK_KEY
@@ -948,8 +986,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 4,
-            "三个滑块 + 八个分项色 + 三个着色下拉 + 关窗/单击/双击/主题色"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 5,
+            "三个滑块 + 八个分项色 + 三个着色下拉 + 关窗/单击/双击/主题色/明暗模式"
         );
     }
 
@@ -1123,6 +1161,39 @@ mod tests {
         assert_eq!(rt.settings.get(SettingKey::S61), 0);
     }
 
+    /// 明暗模式默认跟随系统、三个选项齐全、改完能读回。
+    #[test]
+    fn theme_defaults_to_follow_and_roundtrips() {
+        let mut rt = runtime();
+        let model = build_model(&rt);
+        assert_eq!(model.theme, "follow");
+        let field = model
+            .field(&ItemId::new(THEME_KEY))
+            .expect("明暗模式字段必须存在");
+        let Control::Choice { value, options } = &field.control else {
+            panic!("明暗模式必须是下拉");
+        };
+        assert_eq!(value, "follow");
+        assert_eq!(
+            options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
+            vec!["follow", "light", "dark"]
+        );
+        rt.set_choice(&ItemId::new(THEME_KEY), "dark").expect("深色");
+        assert_eq!(rt.settings.get(SettingKey::S62), 2);
+        assert_eq!(build_model(&rt).theme, "dark");
+    }
+
+    /// 未知明暗选项必须被拒绝，且不改配置。
+    #[test]
+    fn unknown_theme_is_rejected() {
+        let mut rt = runtime();
+        let err = rt
+            .set_choice(&ItemId::new(THEME_KEY), "sepia")
+            .expect_err("未知明暗模式必须被拒绝");
+        assert!(err.contains("明暗"), "错误要说清楚：{err}");
+        assert_eq!(rt.settings.get(SettingKey::S62), 0);
+    }
+
     /// 关窗行为：默认隐藏，设为退出后窗口层拿到 `Quit`。
     #[test]
     fn close_action_follows_settings() {
@@ -1208,12 +1279,14 @@ mod tests {
     fn reset_section_only_touches_its_own_section() {
         let mut rt = runtime();
         rt.settings.set(SettingKey::S61, 3);
+        rt.settings.set(SettingKey::S62, 2);
         rt.settings.set(SettingKey::S41, 1);
         rt.settings.set(SettingKey::S01, 0);
         rt.settings.set(SettingKey::S20, 25);
 
         rt.reset_section(SectionId::Appearance).expect("外观可恢复");
         assert_eq!(rt.settings.get(SettingKey::S61), 0);
+        assert_eq!(rt.settings.get(SettingKey::S62), 0, "明暗也要回到跟随系统");
         assert_eq!(rt.settings.get(SettingKey::S41), 1, "恢复外观不许碰通用");
 
         rt.reset_section(SectionId::App).expect("通用可恢复");

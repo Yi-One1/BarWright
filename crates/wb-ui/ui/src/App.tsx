@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import logo from "./assets/logo.png";
-import { fetchModel, sendCommand, takeInitialPage } from "./api";
+import { fetchModel, requestClose, sendCommand, takeInitialPage } from "./api";
 import { AboutView } from "./AboutView";
 import { SectionView } from "./SectionView";
 import { BackIcon, GearIcon, SECTION_ICON, SearchIcon } from "./icons";
@@ -74,6 +75,12 @@ export default function App(): ReactElement {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   /** 命令在路上时不要被焦点刷新覆盖，否则开关会闪回旧值。 */
   const busyRef = useRef(false);
+  /** 搜索框：Ctrl+F 直接把焦点放进来。 */
+  const searchRef = useRef<HTMLInputElement>(null);
+  /** 系统当前是不是深色。`follow` 时用它解析出实际明暗。 */
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
 
   const refresh = useCallback(async () => {
     if (busyRef.current) {
@@ -152,6 +159,53 @@ export default function App(): ReactElement {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
+
+  // 跟随系统：系统切深浅时窗口立刻跟着变，不需要重读后端。
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (event: MediaQueryListEvent): void => setSystemDark(event.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  // 原生标题栏跟着页面一起换色：跟随系统时交给 Tauri（null），锁定档直接给值。
+  const themePreference = model?.theme ?? "follow";
+  useEffect(() => {
+    const native = themePreference === "follow" ? null : themePreference === "dark" ? "dark" : "light";
+    void getCurrentWindow()
+      .setTheme(native)
+      .catch(() => {
+        // 标题栏换色失败不影响页面配色，不打断用户操作。
+      });
+  }, [themePreference]);
+
+  // 键盘：Esc 关弹窗/按关窗设置关窗口；设置页 Ctrl+F 聚焦搜索。
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === "Escape") {
+        if (confirm !== null) {
+          setConfirm(null);
+          event.preventDefault();
+        } else {
+          void requestClose().catch(() => {
+            // 关窗失败保持原样；用户还可以点右上角 ×。
+          });
+        }
+        return;
+      }
+      if (
+        page === "settings" &&
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "f"
+      ) {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirm, page]);
 
   /** 切页时清掉上一页的搜索与选中项，避免"设置页的搜索词带到功能页"。 */
   function switchPage(next: Page): void {
@@ -234,8 +288,12 @@ export default function App(): ReactElement {
     section !== undefined &&
     (section.id === "app" || section.id === "appearance");
 
+  // 跟随系统时用媒体查询的结果，另两档就是用户锁定的值。
+  const effectiveTheme =
+    themePreference === "follow" ? (systemDark ? "dark" : "light") : themePreference;
+
   return (
-    <div className="shell" data-accent={model.accent}>
+    <div className="shell" data-accent={model.accent} data-theme={effectiveTheme}>
       <nav className="rail" aria-label={page === "main" ? "功能分区" : "设置分区"}>
         <div className="brand">
           <img src={logo} alt="" width={26} height={26} />
@@ -249,6 +307,7 @@ export default function App(): ReactElement {
           <label className="settings-search">
             <SearchIcon />
             <input
+              ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索设置…"

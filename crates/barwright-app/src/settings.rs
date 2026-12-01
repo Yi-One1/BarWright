@@ -17,7 +17,7 @@ use wb_recolor::settings::ColorSettings;
 use wb_shell::config_store;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_CLOSE_ACTION + 1;
+pub const ITEM_COUNT: usize = ITEM_THEME + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -42,6 +42,9 @@ pub const ITEM_AUTOSTART: usize = ITEM_ACCENT + 1;
 
 /// 「关闭功能窗口时怎么做」的下标。追加在尾部，缺项取默认（隐藏到托盘）。
 pub const ITEM_CLOSE_ACTION: usize = ITEM_AUTOSTART + 1;
+
+/// 「窗口明暗模式」的下标。追加在尾部，缺项取默认（跟随系统）。
+pub const ITEM_THEME: usize = ITEM_CLOSE_ACTION + 1;
 
 /// 点功能窗口右上角关闭按钮时的行为。
 ///
@@ -110,6 +113,34 @@ pub const ACCENT_OPTIONS: [(&str, &str); 4] = [
 /// 默认主题色：橙（2026-12-01 用户拍板，比紫色更贴暖中性灰底）。
 pub const DEFAULT_ACCENT: i64 = 0;
 
+/// 明暗模式选项：`(落盘值用的键, 界面上的名字)`。下标即落盘值。
+pub const THEME_OPTIONS: [(&str, &str); 3] = [
+    ("follow", "跟随系统"),
+    ("light", "浅色"),
+    ("dark", "深色"),
+];
+
+/// 默认明暗：跟随系统。
+pub const DEFAULT_THEME: i64 = 0;
+
+/// 由键反查明暗模式的下标；未知键返回 `None`。
+#[must_use]
+pub fn theme_index(key: &str) -> Option<i64> {
+    THEME_OPTIONS
+        .iter()
+        .position(|(k, _)| *k == key)
+        .map(|i| i as i64)
+}
+
+/// 由下标取明暗模式的键；越界返回默认（跟随系统）。
+#[must_use]
+pub fn theme_key(index: i64) -> &'static str {
+    THEME_OPTIONS
+        .get(usize::try_from(index).unwrap_or(usize::MAX))
+        .unwrap_or(&THEME_OPTIONS[0])
+        .0
+}
+
 /// 由键反查强调色的下标；未知键返回 `None`。
 #[must_use]
 pub fn accent_index(key: &str) -> Option<i64> {
@@ -143,6 +174,8 @@ pub struct Settings {
     pub autostart: bool,
     /// 关闭功能窗口时的行为。
     pub close_action: CloseAction,
+    /// 窗口明暗模式下标（见 [`THEME_OPTIONS`]）。
+    pub theme: i64,
 }
 
 impl Settings {
@@ -168,6 +201,12 @@ impl Settings {
             close_action: CloseAction::from_index(
                 values.get(ITEM_CLOSE_ACTION).copied().unwrap_or(0),
             ),
+            // 越界值夹回选项表范围：手工改坏的配置不该让窗口显示一个不存在的明暗。
+            theme: values
+                .get(ITEM_THEME)
+                .copied()
+                .unwrap_or(DEFAULT_THEME)
+                .clamp(0, THEME_OPTIONS.len() as i64 - 1),
         }
     }
 
@@ -179,6 +218,7 @@ impl Settings {
         values.push(self.accent);
         values.push(on_off(self.autostart));
         values.push(self.close_action.index());
+        values.push(self.theme);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -255,6 +295,7 @@ mod tests {
             values[ITEM_CLOSE_ACTION], 0,
             "关窗行为默认隐藏到托盘"
         );
+        assert_eq!(values[ITEM_THEME], DEFAULT_THEME, "明暗默认跟随系统");
     }
 
     /// 开机自启与关窗行为必须能原样往返，且未知键不许被猜成某个值。
@@ -295,6 +336,26 @@ mod tests {
             parsed.close_action,
             CloseAction::HideToTray,
             "缺项时关窗行为默认隐藏到托盘"
+        );
+        assert_eq!(parsed.theme, DEFAULT_THEME, "缺项时明暗默认跟随系统");
+    }
+
+    /// 明暗模式必须能原样往返，未知键不许被猜成某个值。
+    #[test]
+    fn theme_roundtrips_and_rejects_unknown() {
+        let settings = Settings {
+            theme: theme_index("dark").expect("深色是合法选项"),
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_values(&settings.to_values()), settings);
+        assert_eq!(theme_key(settings.theme), "dark");
+        assert_eq!(theme_index("sepia"), None);
+        // 手工改坏的配置夹回合法范围（99 夹到最后一档）。
+        let mut values = Settings::default().to_values();
+        values[ITEM_THEME] = 99;
+        assert_eq!(
+            Settings::from_values(&values).theme,
+            THEME_OPTIONS.len() as i64 - 1
         );
     }
 

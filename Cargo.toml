@@ -75,8 +75,3 @@ panic = "unwind"
 # 由 build.ps1 -L1 通过 --cfg 特性切换，profile 本身只保证同样的体积优化。
 [profile.release-l1]
 inherits = "release"
-
-# A-26 对照构建：移除 en 语言资源，用于验证双语增量 ≤ 40 KB（NFR-19）。
-# 由 build.ps1 -NoEn 通过 --features no-en 切换（i18n 表在 build.rs 里按特性裁剪）。
-[profile.release-no-en]
-inherits = "release"

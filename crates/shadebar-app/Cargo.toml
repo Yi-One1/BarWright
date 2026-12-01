@@ -21,19 +21,14 @@ path = "src/main.rs"
 # 特性开关（T04.1 / #9 体积收口，需求基线 v1.4 §7 K-07 / NFR-01）
 #
 # 默认（正式发布版）**两个特性都不开**：
-#   * 不编译 evidence.rs / visual.rs / png.rs 与 main.rs 的 `--verify` 分支；
-#   * 双语资源两套完整内嵌，发布产物只有单个 exe。
+#   * 不编译 evidence.rs / visual.rs / png.rs 与 main.rs 的 `--verify` 分支。
 #
 # `verify` 只给取证档用：`cargo build --release --features verify`。
 # 取证代码不删（A-29 与后续版本仍要用），只是不进正式产物（§8 任务 #9）。
-#
-# `no-en` 只给 A-26 对照构建用：`--profile release-no-en --features no-en`
-# 移除英文文案表，与正式版比较体积差（NFR-19 ≤ 40 KB）。
 # ---------------------------------------------------------------------------
 [features]
 default = []
 verify = []
-no-en = []
 
 [dependencies]
 wb-core = { path = "../wb-core" }

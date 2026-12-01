@@ -12,7 +12,7 @@
 //! 点关闭 = 隐藏（或按装配点的「关闭时退出」设置请求退出）。销毁再建会让
 //! WebView2 反复初始化，用户每次点开都要等一次冷启动。
 //!
-//! # 前端只认八个命令
+//! # 前端只认九个命令
 //!
 //! | 命令 | 用途 |
 //! |---|---|
@@ -20,6 +20,7 @@
 //! | `ui_command` | 执行一条 [`crate::model::UiCommand`]，回新状态 |
 //! | `ui_open_data_dir` | 用资源管理器打开数据目录 |
 //! | `ui_close` | 隐藏窗口（不退出进程） |
+//! | `ui_request_close` | 按「关闭窗口时」的设置隐藏或退出（Esc 用） |
 //! | `ui_take_initial_page` | 取走"首次打开先切到哪一页"（取走即清空） |
 //! | `ui_update_info` | 取自动更新状态（没有更新器时为 `null`） |
 //! | `ui_check_update` | 立刻检查一次更新 |
@@ -73,6 +74,21 @@ fn ui_open_data_dir(state: tauri::State<'_, UiState>) -> Result<(), String> {
 #[tauri::command]
 fn ui_close(window: tauri::WebviewWindow) {
     let _ = window.hide();
+}
+
+/// 按「关闭窗口时」的设置关窗口：隐藏，或请求退出。
+///
+/// 前端按 Esc 时用它，保证与点右上角 × 走同一条策略；`ui_close` 只管隐藏，
+/// 不适合这里。
+#[tauri::command]
+fn ui_request_close(window: tauri::WebviewWindow) {
+    let state = window.app_handle().state::<UiState>();
+    match state.host.close_action() {
+        CloseAction::Quit => state.host.request_quit(),
+        CloseAction::Hide => {
+            let _ = window.hide();
+        }
+    }
 }
 
 /// 前端启动后取一次"要先切到哪一页"（`main` / `settings` / `None`）。
@@ -137,6 +153,7 @@ impl Window {
                         ui_command,
                         ui_open_data_dir,
                         ui_close,
+                        ui_request_close,
                         ui_take_initial_page,
                         ui_update_info,
                         ui_check_update,

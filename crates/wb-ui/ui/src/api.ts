@@ -21,6 +21,11 @@ export function hideWindow(): Promise<void> {
   return invoke<void>("ui_close");
 }
 
+/** 按「关闭窗口时」的设置关窗口：隐藏或退出（Esc 用）。 */
+export function requestClose(): Promise<void> {
+  return invoke<void>("ui_request_close");
+}
+
 /** 窗口首次打开时要先切到哪一页；取走即清空。 */
 export function takeInitialPage(): Promise<string | null> {
   return invoke<string | null>("ui_take_initial_page");

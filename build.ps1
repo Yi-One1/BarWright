@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright  # build BarWright
 #
 # This repo hosts two products sharing one workspace (see docs/00-repo-layout.md):
-#   shadebar   -> crates/shadebar-app   (Shipped: resources + inject payload + verify/no-en profiles)
+#   shadebar   -> crates/shadebar-app   (Shipped: resources + inject payload + verify profile)
 #   barwright  -> crates/barwright-app  (tray app: resources + ShadeBarTap.dll embedded by build.rs)
 #
 # Steps (fixed order):
@@ -22,11 +22,8 @@
 #   5. run the gates on the formal artifact (hard limit 4096 KB)
 #   6. build the VERIFY artifact (--features verify) into dist\verify\
 #      and run the SAME gates on it (task #9: two profiles, one gate set)
-#   7. build the A-26 comparison artifact (--features no-en, profile
-#      release-no-en) into dist\compare\ and assert the bilingual delta
-#      (formal - no-en) is <= 40 KB (NFR-19 / A-26)
 #
-# Steps 3 (inject DLL) and 6/7 (verify / no-en profiles) only apply to shadebar:
+# Steps 3 (inject DLL) and 6 (verify profile) only apply to shadebar:
 #   only it has an inject crate and the -features of shadebar-app. barwright
 #   prints a "[skip]" line for those instead of failing.
 #
@@ -45,7 +42,7 @@
 #   -Product      shadebar (default) or barwright
 #   -Clean        run cargo clean first
 #   -SkipChecks   skip gates (local quick runs only; never for a release)
-#   -SkipVerify   skip the verify / no-en comparison artifacts
+#   -SkipVerify   skip the verify artifact
 #   -SkipInstaller  barwright only: do not build the NSIS setup exe
 #   -SoftLimitKb  soft size warning, default 400
 #
@@ -81,8 +78,6 @@ $isShadebar = ($Product -eq 'shadebar')
 
 # NFR-01 hard gate
 $HardLimitKb = 4096
-# NFR-19 / A-26 bilingual budget
-$BilingualLimitKb = 40
 $TargetTriple = 'x86_64-pc-windows-msvc'
 
 function Write-Step([string]$Text) {
@@ -180,9 +175,7 @@ if ($isShadebar) {
 $distDir = Join-Path $Root 'dist'
 $distExe = Join-Path $distDir "$productBase.exe"
 $verifyDir = Join-Path $distDir 'verify'
-$compareDir = Join-Path $distDir 'compare'
 $verifyExe = Join-Path $verifyDir "${productBase}_verify.exe"
-$compareExe = Join-Path $compareDir "${productBase}_no-en.exe"
 
 # ---------------------------------------------------------------------------
 # 2. toolchain environment
@@ -313,9 +306,8 @@ if (-not (Test-Path $built)) { Fail "build artifact not found: $built" }
 #   target missing -> copy there (first build of this version)
 #   target exists  -> keep the original, save the new build as <artifact>.new.exe
 #
-# dist\verify\ and dist\compare\ are NOT archives: they are regenerated
-# comparison artifacts of every run (and are gitignored), so they are
-# overwritten on purpose.
+# dist\verify\ is NOT an archive: it is a regenerated comparison artifact
+# of every run (and is gitignored), so it is overwritten on purpose.
 # ---------------------------------------------------------------------------
 Write-Step 'Copy to dist\'
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | Out-Null }
@@ -485,7 +477,7 @@ if (-not $isShadebar) {
 # ---------------------------------------------------------------------------
 if (-not $isShadebar) {
     Write-Host ''
-    Write-Host '    [skip] verify / no-en artifacts: they use shadebar-app features and i18n tables'
+    Write-Host '    [skip] verify artifact: it uses shadebar-app features'
 } elseif (-not $SkipVerify) {
     Write-Step 'cargo build --release --features verify (EVIDENCE build)'
     & cargo build --release -p shadebar-app --features verify --target $TargetTriple
@@ -494,33 +486,6 @@ if (-not $isShadebar) {
     Copy-Item $built $verifyExe -Force
     Write-Host "    $verifyExe"
     foreach ($f in (Invoke-Gates $verifyExe 'verify' $false)) { $allFailures.Add($f) }
-
-    # -----------------------------------------------------------------------
-    # 8. A-26 comparison artifact (remove en resources)
-    # -----------------------------------------------------------------------
-    Write-Step 'cargo build --profile release-no-en --features no-en (A-26 comparison)'
-    & cargo build --profile release-no-en -p shadebar-app --features no-en --target $TargetTriple
-    if ($LASTEXITCODE -ne 0) { Fail 'no-en comparison build failed' }
-    $builtNoEn = Join-Path $Root "target\$TargetTriple\release-no-en\shadebar-app.exe"
-    if (-not (Test-Path $builtNoEn)) { Fail "build artifact not found: $builtNoEn" }
-    if (-not (Test-Path $compareDir)) { New-Item -ItemType Directory -Path $compareDir | Out-Null }
-    Copy-Item $builtNoEn $compareExe -Force
-    Write-Host "    $compareExe"
-    foreach ($f in (Invoke-Gates $compareExe 'no-en' $false)) { $allFailures.Add($f) }
-
-    Write-Step 'A-26 bilingual resource delta (NFR-19)'
-    $noEnSize = (Get-Item $compareExe).Length
-    $deltaBytes = $formalSize - $noEnSize
-    $deltaKb = [Math]::Round($deltaBytes / 1KB, 2)
-    Write-Host ("    formal={0} B  no-en={1} B  delta={2} B ({3} KB)" -f $formalSize, $noEnSize, $deltaBytes, $deltaKb)
-    if ($deltaBytes -lt 0) {
-        $allFailures.Add('A-26: no-en artifact is LARGER than the formal one; comparison is invalid')
-    } elseif ($deltaBytes -gt ($BilingualLimitKb * 1KB)) {
-        $allFailures.Add("A-26: bilingual delta $deltaKb KB > $BilingualLimitKb KB (NFR-19)")
-    } else {
-        Write-Host '    OK: delta within the 40 KB bilingual budget' -ForegroundColor Green
-    }
-    Write-Host '    dist\ root contains exactly one shipped exe (no lang sidecar files).'
 }
 
 # ---------------------------------------------------------------------------
@@ -548,7 +513,6 @@ if ($SkipVerify -or (-not $isShadebar)) {
     Write-Host '    variants : skipped'
 } else {
     Write-Host ("    verify   : {0}" -f $verifyExe)
-    Write-Host ("    no-en    : {0}" -f $compareExe)
 }
 
 if ($allFailures.Count -gt 0) {
@@ -560,7 +524,7 @@ if ($allFailures.Count -gt 0) {
 
 Write-Host ''
 if ($isShadebar) {
-    Write-Host 'BUILD OK (formal + verify + no-en gates all green)' -ForegroundColor Green
+    Write-Host 'BUILD OK (formal + verify gates all green)' -ForegroundColor Green
 } else {
     Write-Host 'BUILD OK (formal gates green)' -ForegroundColor Green
 }

@@ -42,7 +42,7 @@ use wb_ui::{
 use wb_ui::CloseAction as WindowClose;
 
 use crate::autostart;
-use crate::settings::{self, ACCENT_OPTIONS, CLOSE_OPTIONS};
+use crate::settings::{self, ACCENT_OPTIONS, CLOSE_OPTIONS, THEME_OPTIONS};
 use crate::update;
 
 use crate::VERSION;
@@ -52,6 +52,9 @@ use crate::VERSION;
 /// 它**不属于着色功能**（`wb-recolor` 不认识窗口配色），所以键不用 `color.` 前缀，
 /// 由本产品自己解释。
 const ACCENT_KEY: &str = "appearance.accent";
+
+/// 「明暗模式」这一项的稳定键。
+const THEME_KEY: &str = "appearance.theme";
 
 /// 「关闭窗口时怎么做」的稳定键。
 const CLOSE_ACTION_KEY: &str = "app.close-action";
@@ -291,6 +294,19 @@ impl Runtime {
             }
             return Ok(());
         }
+        // 明暗模式同理：它是产品自己的设置，不属于着色功能。
+        if key == THEME_KEY {
+            let index = settings::theme_index(choice)
+                .ok_or_else(|| format!("明暗模式没有「{choice}」这个选项"))?;
+            if self.settings.theme != index {
+                self.settings.theme = index;
+                let label = THEME_OPTIONS[index as usize].1;
+                self.note("配置", &format!("明暗模式 → {label}，已保存"));
+                self.config_version = self.config_version.saturating_add(1);
+                self.save_quietly();
+            }
+            return Ok(());
+        }
         let options = choice_options(key).ok_or_else(|| format!("未知控件：{id}"))?;
         if !options.iter().any(|(v, _)| *v == choice) {
             return Err(format!("{} 没有「{choice}」这个选项", field_title(key).unwrap_or(key)));
@@ -386,6 +402,7 @@ impl Runtime {
             }
             SectionId::Appearance => {
                 self.settings.accent = defaults.accent;
+                self.settings.theme = defaults.theme;
             }
             SectionId::App => {
                 if self.settings.autostart {
@@ -866,8 +883,8 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     )];
     let appearance = vec![Group::new(
         "appearance-theme",
-        "主题色",
-        vec![Row::Field(accent_field(rt))],
+        "窗口配色",
+        vec![Row::Field(accent_field(rt)), Row::Field(theme_field(rt))],
     )];
 
     assemble(
@@ -887,6 +904,7 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         ],
     )
     .with_accent(settings::accent_key(rt.settings.accent))
+    .with_theme(settings::theme_key(rt.settings.theme))
 }
 
 /// 窗口唯一的一份产品信息。
@@ -943,6 +961,20 @@ fn accent_field(rt: &Runtime) -> Field {
         ItemId::new(ACCENT_KEY),
         "强调色",
         settings::accent_key(rt.settings.accent),
+        options,
+    )
+}
+
+/// 明暗模式下拉：跟随系统 / 浅色 / 深色。
+fn theme_field(rt: &Runtime) -> Field {
+    let options: Vec<ChoiceOption> = THEME_OPTIONS
+        .iter()
+        .map(|(value, label)| ChoiceOption::new(*value, *label))
+        .collect();
+    Field::choice(
+        ItemId::new(THEME_KEY),
+        "明暗模式",
+        settings::theme_key(rt.settings.theme),
         options,
     )
 }
@@ -1116,8 +1148,12 @@ mod tests {
                 let known = match &field.control {
                     Control::Number { .. } => rt.settings.color.number(key).is_some(),
                     Control::Color { .. } => rt.settings.color.color(key).is_some(),
-                    // 主题色与关窗行为是产品自己的选项，不在着色功能里。
-                    Control::Choice { .. } if key == ACCENT_KEY || key == CLOSE_ACTION_KEY => true,
+                    // 主题色、明暗模式与关窗行为是产品自己的选项，不在着色功能里。
+                    Control::Choice { .. }
+                        if key == ACCENT_KEY || key == THEME_KEY || key == CLOSE_ACTION_KEY =>
+                    {
+                        true
+                    }
                     Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
                     // 数据目录同样是产品自己的项。
                     Control::Path { .. } => key == DATA_DIR_KEY,
@@ -1128,8 +1164,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 3,
-            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 关窗行为 + 数据目录"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 4,
+            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 明暗 + 关窗行为 + 数据目录"
         );
     }
 
@@ -1294,9 +1330,43 @@ mod tests {
     #[test]
     fn legacy_config_without_accent_uses_orange() {
         let legacy = settings::Settings::default().to_values();
-        let short = &legacy[..legacy.len() - 1];
+        let short = &legacy[..settings::ITEM_ACCENT];
         let parsed = settings::Settings::from_values(short);
         assert_eq!(settings::accent_key(parsed.accent), "orange");
+        assert_eq!(settings::theme_key(parsed.theme), "follow");
+    }
+
+    /// 「明暗模式」默认跟随系统、三个选项齐全、改完能读回。
+    #[test]
+    fn theme_defaults_to_follow_and_roundtrips() {
+        let mut rt = runtime(false, false);
+        let model = build_model(&rt);
+        assert_eq!(model.theme, "follow", "默认跟随系统");
+        let field = model
+            .field(&ItemId::new(THEME_KEY))
+            .expect("明暗模式字段必须存在");
+        let Control::Choice { value, options } = &field.control else {
+            panic!("明暗模式必须是下拉");
+        };
+        assert_eq!(value, "follow");
+        assert_eq!(
+            options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
+            vec!["follow", "light", "dark"]
+        );
+        rt.set_choice(&ItemId::new(THEME_KEY), "dark").expect("深色");
+        assert_eq!(rt.settings.theme, settings::theme_index("dark").expect("深色"));
+        assert_eq!(build_model(&rt).theme, "dark");
+    }
+
+    /// 未知明暗模式必须被拒绝，且不改配置。
+    #[test]
+    fn unknown_theme_is_rejected() {
+        let mut rt = runtime(false, false);
+        let err = rt
+            .set_choice(&ItemId::new(THEME_KEY), "sepia")
+            .expect_err("未知明暗模式必须被拒绝");
+        assert!(err.contains("明暗"), "错误要说清楚：{err}");
+        assert_eq!(rt.settings.theme, 0);
     }
 
     /// 定一个未知的主题色必须被拒绝，且不改配置。
@@ -1422,11 +1492,13 @@ mod tests {
     fn reset_section_only_touches_its_own_section() {
         let mut rt = runtime(false, false);
         rt.settings.accent = 3;
+        rt.settings.theme = 2;
         rt.settings.close_action = settings::CloseAction::Quit;
         rt.settings.autostart = true;
 
         rt.reset_section(SectionId::Appearance).expect("外观可恢复默认");
         assert_eq!(rt.settings.accent, 0, "外观恢复成默认橙");
+        assert_eq!(rt.settings.theme, 0, "明暗恢复成跟随系统");
         assert_eq!(
             rt.settings.close_action,
             settings::CloseAction::Quit,

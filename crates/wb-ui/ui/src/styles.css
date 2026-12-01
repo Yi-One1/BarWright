@@ -37,6 +37,15 @@
   --danger-wash: #fdf0ee;
   --danger-line: #f2cbc4;
 
+  /* 交互态与装饰色也走变量：深色档只换这些值，组件规则一行不用改。 */
+  --hover: rgba(32, 29, 25, 0.045);
+  --btn-hover: #f7f4ef;
+  --btn-active: #f0ece5;
+  --switch-off: #d5cec3;
+  --mask: rgba(32, 29, 25, 0.32);
+  --scroll-thumb: #d8d2c8;
+  --scroll-thumb-hover: #c4bdb0;
+
   --radius-card: 12px;
   --radius-ctl: 8px;
 
@@ -102,6 +111,58 @@ body {
   --accent-ink: #6d28d9;
   --accent-hover: #6d28d9;
   --accent-wash: #f3effc;
+}
+
+/* ---------------------------------------------------------------- 深色
+
+   暖深灰，不用纯黑或冷黑：纯黑在浅色壁纸旁边像一块洞，冷黑会把暖橙衬得发绿。
+   强调色的色相不变，只把「当文字用」的那一档提亮、把浅底强调块压深。
+
+   三级文字（ink / ink-2 / ink-3）与边框必须一起换——只换底色会让说明文字
+   在深色卡片上糊成一片，那是最常见的"深色模式能看但难读"。 */
+[data-theme="dark"] {
+  --bg: #1b1a18;
+  --rail: #161513;
+  --card: #232120;
+
+  --line: #33302c;
+  --line-strong: #45413a;
+
+  --ink: #f2efe9;
+  --ink-2: #c9c2b8;
+  --ink-3: #948c81;
+
+  --accent-ink: #f0a35a;
+  --accent-wash: #3a2a18;
+
+  --warn: #e0a96b;
+  --warn-wash: #35281a;
+  --danger: #f0918a;
+  --danger-wash: #3a2320;
+  --danger-line: #5a3430;
+
+  --hover: rgba(242, 239, 233, 0.06);
+  --btn-hover: #2b2926;
+  --btn-active: #322f2b;
+  --switch-off: #4a453e;
+  --mask: rgba(0, 0, 0, 0.55);
+  --scroll-thumb: #45403a;
+  --scroll-thumb-hover: #5a544c;
+}
+
+[data-theme="dark"][data-accent="blue"] {
+  --accent-ink: #8ab4ff;
+  --accent-wash: #1c2b45;
+}
+
+[data-theme="dark"][data-accent="green"] {
+  --accent-ink: #6fcf8f;
+  --accent-wash: #18301f;
+}
+
+[data-theme="dark"][data-accent="purple"] {
+  --accent-ink: #b9a2f0;
+  --accent-wash: #2a2340;
 }
 
 /* ---------------------------------------------------------------- 骨架 */
@@ -182,7 +243,7 @@ body {
 }
 
 .nav-item:hover {
-  background: rgba(32, 29, 25, 0.045);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -253,7 +314,7 @@ body {
 }
 
 .settings-entry:hover {
-  background: #f7f4ef;
+  background: var(--btn-hover);
   color: var(--ink);
 }
 
@@ -426,7 +487,7 @@ body {
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: #d5cec3;
+  background: var(--switch-off);
   cursor: default;
   transition: background-color 140ms ease;
 }
@@ -518,11 +579,11 @@ body {
 }
 
 .btn:hover {
-  background: #f7f4ef;
+  background: var(--btn-hover);
 }
 
 .btn:active {
-  background: #f0ece5;
+  background: var(--btn-active);
 }
 
 .btn-accent {
@@ -590,7 +651,7 @@ body {
   z-index: 20;
   display: grid;
   place-items: center;
-  background: rgba(32, 29, 25, 0.32);
+  background: var(--mask);
 }
 
 .modal {
@@ -640,13 +701,13 @@ body {
 }
 
 .main::-webkit-scrollbar-thumb {
-  background: #d8d2c8;
+  background: var(--scroll-thumb);
   border: 3px solid var(--bg);
   border-radius: 999px;
 }
 
 .main::-webkit-scrollbar-thumb:hover {
-  background: #c4bdb0;
+  background: var(--scroll-thumb-hover);
 }
 
 /* ---------------------------------------------------------------- 字段控件 */

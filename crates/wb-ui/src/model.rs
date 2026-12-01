@@ -351,16 +351,31 @@ pub struct Model {
     /// 窗口层不知道"为什么是这个色"，只知道"这一套窗口用哪个强调色"——
     /// 加第五个颜色改的是产品侧的选项表，不是这里。
     pub accent: String,
+    /// 窗口明暗：`follow` / `light` / `dark`。
+    ///
+    /// 前端按它决定 `data-theme`：`follow` 时用 `prefers-color-scheme` 解析成
+    /// 实际明暗，另外两档直接锁定。窗口层不认识"系统主题"这类概念。
+    pub theme: String,
 }
 
 /// 没指定时的强调色。
 pub const DEFAULT_ACCENT: &str = "orange";
+
+/// 没指定时的明暗：跟随系统。
+pub const DEFAULT_THEME: &str = "follow";
 
 impl Model {
     /// 换一个强调色。装配点用它把用户的选择带进窗口。
     #[must_use]
     pub fn with_accent(mut self, accent: impl Into<String>) -> Self {
         self.accent = accent.into();
+        self
+    }
+
+    /// 换一个明暗偏好。装配点用它把用户的选择带进窗口。
+    #[must_use]
+    pub fn with_theme(mut self, theme: impl Into<String>) -> Self {
+        self.theme = theme.into();
         self
     }
 
@@ -465,6 +480,7 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
         product,
         sections,
         accent: DEFAULT_ACCENT.to_string(),
+        theme: DEFAULT_THEME.to_string(),
     }
 }
 
@@ -806,6 +822,8 @@ mod tests {
 
         assert_eq!(value["product"]["name"], "栏匠 BarWright");
         assert_eq!(value["product"]["version"], "0.4.0");
+        assert_eq!(value["accent"], "orange");
+        assert_eq!(value["theme"], "follow", "默认明暗必须跟随系统");
         assert_eq!(value["sections"][0]["id"], "taskbar");
         assert_eq!(value["sections"][0]["title"], "任务栏图标");
         assert!(
