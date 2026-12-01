@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（S1 设置页已实现，待用户验收；B1b / B2 未开始）
+> **最后更新**：2026-12-01（S1 已验收；B1b 数据目录搬家已实现，待用户验收；B2 未开始）
 > 提交链：G1 `9da6ab4` → G2 `025062a` → G3 `a653684` → G4 `dbfa488` → G5a `5299150` →
 > G5b `9b8f646` + 实机修复 `be20cc8` → 文档收尾 `107f843` → 图标设计 `38bdaa3` →
 > `9b26121`（退出即还原）+ `2aba741`（文档对齐）→ `e4e5d94`（图标接入 / 升 0.3.0）→
@@ -8,16 +8,17 @@
 > `e3551e9`（A 组）+ `3c2b32e`（载荷重试）→ `1dc86eb`（A2 组）→ `33dbb44`（四条修正 + 文档）→
 > `243663e`（踩坑更正）→ `afb4ff3`（栏匠一键启动预览 bat）→ `fc4d7a0`（文档校正）→
 > `f5fb5d8`（B1a）→ `263c9e1`（B1a 文档）→ `ef74baa`（预览 bat 修复）→
-> `e4c6ce2`（S1 初版：双窗口）→ `3a32be2`（S1 修正：单窗口内切换），详见 §2.12–§2.23。
-> **本地领先 origin/main 共 28 个提交，全部未推送**（按用户规则，全部完成后统一推）。
+> `e4c6ce2`（S1 初版：双窗口）→ `3a32be2`（S1 修正：单窗口内切换）→
+> `a700231`（S1 文档）→ `40dd798`（B1b）+ 本提交（B1b 文档），详见 §2.12–§2.24。
+> **本地领先 origin/main 共 30 个提交，全部未推送**（按用户规则，全部完成后统一推）。
 > 工作区干净；`stash@{0}` 已清空（B1a 半成品已恢复并编译验证，见 §2.22）。
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库是「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar v1.5.6
 > （已发布，行为与 v1.5.5 一致）与栏匠 BarWright v0.3.0（常驻托盘、单实例激活、单窗口
 > 两页（功能页 / 设置页）、应用图标与版本信息齐全，五项出包门禁全绿）。
-> **窗口换代已验收四组**：A / A2 / 四条修正 / B1a（见 §2.17–§2.19、§2.22）；
-> **S1 设置页已实现待验收**（见 §2.23）。
+> **窗口换代已验收五组**：A / A2 / 四条修正 / B1a / S1（见 §2.17–§2.19、§2.22、§2.23）；
+> **B1b 数据目录搬家已实现待验收**（见 §2.24）。
 > 栏匠现在功能页两节（任务栏图标 / 颜色自适应），设置页三节（通用 / 外观 / 关于）。
 > 两个产品共用同一套 `crates/wb-ui`，随影旧窗口在 C 组物理删除；共用代码只保留一份，
 > 所以"修改要同步到另一个产品"这个动作从结构上不存在。
@@ -33,14 +34,14 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -4 --oneline` —— 顶部应为 B1a 验收记录提交，其下依次是 `ef74baa`（预览 bat 修复）、
-   `263c9e1`（B1a 文档）、`f5fb5d8`（B1a 外观节 / 主题色 / 关于页）。完整提交链见文件头。
-2. `git status` 应干净；`git stash list` 应为空（B1a 半成品已恢复，见 §2.22）。本地领先
+1. `git log -4 --oneline` —— 顶部应为 B1b 文档提交，其下是 `40dd798`（B1b 代码）、
+   `a700231`（S1 文档）、`3a32be2`（S1 修正）。完整提交链见文件头。
+2. `git status` 应干净；`git stash list` 应为空。本地领先
    `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
-   `cargo test --workspace` 应全绿：**353 passed / 0 failed / 1 ignored**
-   （shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 23 + wb-glom 15 + wb-ui 23 +
-   barwright-app 32 + doc 4）。`cargo clippy --workspace --all-targets` 应 0 error。
-   **继续 B1b 前先读 §2.20（已拍板结论）。**
+   `cargo test --release --workspace` 应全绿：**386 passed / 0 failed / 1 ignored**
+   （shadebar-app 124 + wb-core 108 + wb-shell 32 + wb-recolor 23 + wb-glom 15 + wb-ui 28 +
+   barwright-app 52 + doc 4）。`cargo clippy --workspace --all-targets` 应 0 error。
+   **继续 B2 前先读 §2.20（已拍板结论）与 §2.24（B1b 落地）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
@@ -686,6 +687,63 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
   `dist` 同步入库。
 - 未实机启动窗口（按用户规则验收时用 `1. 栏匠BarWright一键启动预览.bat`）。
 - **版本判定：MINOR**（新增设置页与两项设置），版本号升到 0.4.0 留到 E 组统一发布。
+
+### 2.24 B1b：数据目录搬家 + 可改（2026-12-01，本地提交 `40dd798`，**待验收**）
+
+按 §2.20 已拍板结论落地：数据目录默认 = exe 所在目录，指针写
+`HKCU\Software\BarWright\DataDir`，首启只搬 `config.json`，改目录时全搬再删旧目录。
+**随影不受影响**：它不调用覆盖，数据目录仍是 `%LOCALAPPDATA%\ShadeBar\`。
+
+**核心库（`wb-core`）**
+
+- 新增 `data_dir`：`default_dir()`（按身份拼 `%LOCALAPPDATA%\<数据目录名>`）、
+  `current()`、`set()`（`OnceLock<RwLock<Option<PathBuf>>>`）。
+- 放在核心库的原因：配置/日志/载荷在壳、状态文件在 `wb-glom`，功能 crate 不能依赖壳，
+  三者必须指向同一目录。
+- `wb_shell::config_store::data_dir()` 与 `wb_glom` 的状态目录都改为委托它；
+  `config_store` 另留 `default_data_dir()` 给策略层判断"旧目录"。
+
+**壳（`wb-shell`）**
+
+- 新增 `data_dir`：`copy_files(from, to, pred)`（**必须带谓词**，不能把 exe 目录整个抄走）、
+  `remove_dir_best_effort`、`remove_files_where`、`is_writable`、`migrate_config_only`
+  （只搬 `config.json`，目标已有配置不覆盖；新目录在旧目录内部时拒绝）。
+- 新增 `dialog::pick_folder(title)`：`SHBrowseForFolderW` + `SHGetPathFromIDListW`，
+  自管 `CoInitializeEx`/`CoUninitialize` 配对；用户取消返回 `Ok(None)`。
+
+**栏匠（`barwright-app`）**
+
+- 新增 `storage.rs`：注册表指针读写（`RegGetValueW` / `RegSetKeyValueW`，沿用 `autostart`
+  的原生声明，**单测不碰真实注册表**）；纯策略 `choose(pointer, exe_dir, fallback, usable)`
+  三级优先；`prepare()` 解析 → 设覆盖 → 清理旧目录；`change_to(target)` 复制 → 写指针 →
+  切换 → 清理旧目录。
+- **安全边界**：旧目录是 exe 所在目录时**绝不整目录删除**，只删本产品自己的文件
+  （`config.json(.bak/.tmp)`、`config-export.json`、`*runtime.log`、`ShadeBarTap_*.dll`、
+  `glom-unmerge.state`、可写探针文件）。
+- `main.rs`：`run_app` 在单实例守卫之后、读配置之前 `storage::prepare()`；`--status` 同样
+  先解析（数据目录行输出真实路径）；`--help` / `--version` 不碰磁盘。
+- `ui.rs`：「通用」卡片改名「启动、关闭与数据」，追加「数据目录」行（只读路径 + 打开/更改）；
+  新增 `Runtime::change_data_dir`（成功后更新 `config_path` 与热重载计数并记日志）；
+  `WindowHost` 对 `PickPath` 在**取锁之前**弹框，避免模态期间卡住托盘线程。
+
+**窗口层与前端**
+
+- `wb-ui`：`Control::Path { value }` + `Field::path`；`UiCommand::PickPath { id }`；
+  `dispatch` 校验字段存在/可用/必须是路径控件。
+- `FieldRow.tsx` 新增 `PathControl`：等宽只读路径（省略号 + `title` 全文）、「打开」
+  （复用 `ui_open_data_dir`）、「更改…」；`styles.css` 补 `.path-ctl` / `.path-val`。
+
+**测试与门禁**
+
+- 新增 17 条测试：数据目录默认值、`choose` 四种优先级、自有文件判据、只拷谓词命中文件、
+  首启只搬 config、目标已有 config 不覆盖、嵌套目标拒绝、按谓词清理、可写探针、
+  路径控件 JSON、`pickPath` 命令 JSON 与非法控件拒绝、通用节三行顺序。
+- `cargo test --release --workspace`：**386 passed / 0 failed / 1 ignored**；
+  `cargo clippy --workspace --all-targets` 0 error；前端 `tsc --noEmit && vite build` 通过，
+  `dist` 同步入库；release exe 可构建。
+- **未运行 exe 做实测**：`prepare()` 会真的把 `%LOCALAPPDATA%\BarWright\config.json` 搬到
+  exe 目录并删旧目录，按用户规则把这次"第一次迁移"留给验收时由用户触发。
+- **版本判定：不升版本**（B 组内实现；0.4.0 留到 E 组统一发布）。
 
 ---
 
