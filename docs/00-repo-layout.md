@@ -14,8 +14,8 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 ├─ crates/
 │  ├─ wb-core/                 # 现状 纯逻辑核心：color/engine/win/error + identity + data_dir + feature 契约；将来只加"两产品都要"的东西，不加 UI 与窗口
 │  ├─ wb-glom/                 # 现状 栏匠功能：不合并（注册表 + 广播）+ 隐藏标签（已并入着色载荷，走 IPC reserved[3]），可用性按内部版本判定
-│  ├─ barwright-app/           # 现状 栏匠 exe 0.3.0：常驻托盘 + 单窗口（功能页：任务栏图标 / 颜色自适应；设置页：通用 / 外观 / 关于）；图标 / VERSIONINFO / manifest 已接入；含安装版识别与自动更新（update.rs）
-│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6（开发版）：装配 wb-recolor + wb-ui；保留 tray/ autostart/ config.rs/ engine/（engine 仅 --verify 使用）；旧 ui/ render.rs window.rs 已物理删除
+│  ├─ barwright-app/           # 现状 栏匠 exe 0.4.0：常驻托盘 + 单窗口（功能页：任务栏图标 / 颜色自适应；设置页：通用 / 外观 / 关于）；图标 / VERSIONINFO / manifest 已接入；含安装版识别与自动更新（update.rs）
+│  ├─ shadebar-app/            # 现状 随影 exe 1.6.0：装配 wb-recolor + wb-ui；保留 tray/ autostart/ config.rs/ engine/（engine 仅 --verify 使用）；旧 ui/ render.rs window.rs 已物理删除
 │  ├─ wb-ui/                   # 现状 共享窗口层：Tauri 2 窗口 + 节清单 + IPC（model/host 两层不依赖 Tauri，可单测）+ 内嵌前端 ui/；关于页有可选的更新卡片（UpdateInfo）
 │  ├─ wb-shell/                # 现状 壳：配置落盘、数据目录文件操作、系统文件夹选择框、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放、HTTPS（WinHTTP）与 SHA-256 已落地；不含窗口
 │  └─ wb-recolor/              # 现状 随影与栏匠共用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
@@ -155,10 +155,10 @@ shadebar-app 内部合计 14426 行，阶段二目标是它只剩 `main.rs` 一�
 
 ### 4.3 最容易出事的一步：落盘格式切换
 
-配置是用户真实数据，路径 `%LOCALAPPDATA%\ShadeBar\config.json`；现有 `load()` 在解析失败时会把文件改名 `.bak` 并回退全部默认值。迁移写坏一次，49 项设置全丢，日志里只留一行 `config corrupted`。
-1. 先写测试再动落盘：把 v1.5.6 的真实 `config.json` 存成 fixture，断言"读旧 → 内存值与旧版逐项相等 → 写新 → 再读回逐项相等"。迁移顺序：写 `config.json.tmp` → 旧文件改名 `config.v1.json`（不覆盖）→ tmp 改名 `config.json`；任一步失败就留在旧格式继续按旧格式跑，降级而不是回退默认。
-2. `load()` 的兜底顺序改为：先试新格式、再试旧格式、最后才判损坏——否则新版本读到旧文件会直接当损坏清空。随影的数据目录仍是 `%LOCALAPPDATA%\ShadeBar\`，**不许**为了家族化改成 `BarWright`，那等于让全部存量用户回退默认值。
-3. 真机验收不可省：装 v1.5.6 → 改 5 项 → 升级新 exe → 逐项比对设置页。单测覆盖不到控件绑定与 i18n key 错位。
+配置是用户真实数据，路径 `<数据目录>\config.json`（默认 exe 所在目录；随影老用户首次启动会从 `%LOCALAPPDATA%\ShadeBar\` 自动迁移）；现有 `load()` 在解析失败时会把文件改名 `.bak` 并回退全部默认值。迁移写坏一次，49 项设置全丢，日志里只留一行 `config corrupted`。
+1. 先写测试再动落盘：把 v1.6.0 的真实 `config.json` 存成 fixture，断言"读旧 → 内存值与旧版逐项相等 → 写新 → 再读回逐项相等"。迁移顺序：写 `config.json.tmp` → 旧文件改名 `config.v1.json`（不覆盖）→ tmp 改名 `config.json`；任一步失败就留在旧格式继续按旧格式跑，降级而不是回退默认。
+2. `load()` 的兜底顺序改为：先试新格式、再试旧格式、最后才判损坏——否则新版本读到旧文件会直接当损坏清空。随影的老数据目录 `%LOCALAPPDATA%\ShadeBar\` 只在首次启动迁移时读取，**不许**把产品数据目录改名成 `BarWright`，那等于让全部存量用户回退默认值。
+3. 真机验收不可省：装 v1.6.0 → 改 5 项 → 升级新 exe → 逐项比对设置页。单测覆盖不到控件绑定与 i18n key 错位。
 
 ---
 

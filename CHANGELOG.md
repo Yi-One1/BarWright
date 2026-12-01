@@ -1,9 +1,50 @@
 # Changelog
 
-All notable changes to 随影 ShadeBar are documented here. The version is a single
-source of truth in `crates/shadebar-app/Cargo.toml` (`[package] version`), also used
-for the artifact filename, the About page and the exe VERSIONINFO (FR-16 / A-16).
-The workspace-level version only covers the internal libraries (`wb-core`, `wb-glom`).
+All notable changes to 随影 ShadeBar and 栏匠 BarWright are documented here.
+Each product's version is a single source of truth in its own crate manifest
+(`crates/shadebar-app/Cargo.toml` / `crates/barwright-app/Cargo.toml`,
+`[package] version`), also used for the artifact filename, the About page and the
+exe VERSIONINFO (FR-16 / A-16). The workspace-level version only covers the internal
+libraries (`wb-core` / `wb-shell` / `wb-recolor` / `wb-glom` / `wb-ui`).
+栏匠 BarWright 的条目见文末「栏匠 BarWright」一节。
+
+## [1.6.0] - 2026-12-01
+
+### Added
+
+- **全新窗口**：随影换用与栏匠共用的一套 Tauri 2 + React 窗口（`crates/wb-ui`），
+  单窗口两页——功能页「颜色自适应」与设置页「通用 / 外观 / 关于」。自绘标题栏、
+  左栏导航、按节/卡片/行标题搜索（`Ctrl+F`）、深色模式、键盘可达（`Esc` 关弹窗）。
+- **外观节**：主题四选一（跟随系统 / 浅色 / 深色 / 自定义），自定义提供橙 / 粉 / 绿 /
+  蓝 / 紫五套强调色；切换即时生效并落盘。
+- **通用节**：开机自启动、启动时最小化、关闭窗口时（隐藏到托盘 / 退出程序）、
+  托盘左键动作（单击 / 双击）、数据目录（可改，默认 exe 所在目录）。
+- **关于页更新卡片**：启动时后台查一次 GitHub Release，也可手动「检查更新」；
+  安装版可一键下载 `.sha256` 校验后静默安装，便携版只提示并打开发布页。
+- **安装版与便携版**：`随影ShadeBar_v<版本>_setup.exe`（NSIS，当前用户、免 UAC）与
+  `随影ShadeBar_v<版本>.exe`，各带 `.sha256`。
+- 命令行补齐 `--settings` / `--status` / `--check-update`，`--help` 改为中文，
+  与栏匠同名同结构（`--ui` 更名为 `--settings`）。
+
+### Changed
+
+- 两产品统一使用 `resources/barwright.ico`；设置键、默认值与共享设置卡片只有一份。
+- 移除实时预览、诊断页、诊断包导出与配置导入导出（依赖旧窗口的自绘与诊断链路）。
+
+### Fixed
+
+- **检查更新报 HTTP 403**：请求补齐 `Accept: application/vnd.github+json` 与
+  `X-GitHub-Api-Version`；API 失败时自动回退到 `releases.atom`，只提示新版本并给发布页，
+  不再把长 URL 打进界面。
+- **关于页「检查更新」按钮被长文案挤到下一行**：状态区改为不换行，文字在自己列内换行，
+  按钮组固定在右侧。
+
+### Validation
+
+- `npm --prefix crates/wb-ui/ui run build` 通过。
+- `cargo test --release --workspace`：**379 passed / 0 failed / 1 ignored**。
+- `cargo clippy --workspace --all-targets --release`：0 error。
+- `build.ps1` 两产品五项门禁全绿（体积 / 无 VC++ 运行时 / 版本资源 / 清单 / 图标）。
 
 ## [1.5.6] - 2026-11-30
 
@@ -500,3 +541,42 @@ The workspace-level version only covers the internal libraries (`wb-core`, `wb-g
   本批未做，见 `docs/spike-report.md` §11「明确未做」。
 - **T05 注入 DLL / L2 / L3 任务栏着色：A-29 真机证伪后永久移出 v1.0.0，且不再计划**
   （见上方 Scope decision / K-08）。相关 FR 条目保留仅作需求溯源，不参与 v1.0.0 验收。
+
+---
+
+# 栏匠 BarWright
+
+栏匠是家族里的套件产品：与随影共用内核、窗口与设置，额外提供任务栏图标功能。
+0.1.0 ~ 0.3.0 只在本地构建、**从未发布**；0.4.0 是第一个 GitHub Release。
+
+## [0.4.0] - 2026-12-01
+
+### Added
+
+- **任务栏图标节**——「合并任务栏图标」：打开写 `TaskbarGlomLevel=0`（始终合并）、
+  关闭写 `2`（从不合并）并广播 `WM_SETTINGCHANGE`；首次改动前记录原值到
+  `glom-unmerge.state`，退出时还原。「隐藏任务栏标签」：把任务栏按钮内
+  `TextBlock "LabelControl"` 的 `Visibility` 置为 `Collapsed`，与着色共用同一个载荷
+  `ShadeBarTap.dll`（意愿走 IPC `reserved[3]`）。
+- **颜色自适应**：与随影同一份实现（采样 / 判定 / 配色 / 判定区域 / 指示条不透明度）。
+- **共用窗口与设置**：Tauri 2 + React 单窗口两页；设置页「通用 / 外观 / 关于」，
+  主题四选一 + 五套强调色，开机自启动、启动时最小化、关窗行为、托盘左键动作、
+  可改数据目录（默认 exe 所在目录，改目录时整目录搬迁）。
+- **安装版与便携版**：`栏匠BarWright_v<版本>_setup.exe`（NSIS，装到
+  `%LOCALAPPDATA%\Programs\BarWright`，当前用户、免 UAC）与
+  `栏匠BarWright_v<版本>.exe`，各带 `.sha256`。
+- **自动更新**：只认 `barwright-v<版本>` tag；安装版校验 `.sha256` 后静默安装并重启，
+  便携版只提示并打开发布页。检查失败自动从 GitHub API 回退到 `releases.atom`。
+- 命令行：`--main` / `--settings` / `--status` / `--check-update` / `--version` / `--help`
+  （中文，与随影同结构）。
+
+### Changed
+
+- **退出即把系统还给原状**：写回启用前记录的原值、删除 `glom-unmerge.state`、
+  任务栏标签恢复显示；配置本身不改，下次启动仍按用户选择重新应用。
+
+### Validation
+
+- `cargo test --release --workspace`：**379 passed / 0 failed / 1 ignored**。
+- `cargo clippy --workspace --all-targets --release`：0 error。
+- `build.ps1 -Product barwright` 五项门禁全绿；便携版 3671040 B，硬上限 4096 KB。

@@ -1,11 +1,11 @@
 # 栏匠 BarWright 家族仓库
 
 > 本仓库同时容纳两个产品，共用 `wb-core` 等内部 crate，各自单独出包、单独发版：
-> **随影 ShadeBar**（已发布 v1.5.6，任务栏文字/图标自适应着色）与
-> **栏匠 BarWright**（v0.3.0，常驻托盘的任务栏工具；两个开关已实机验收：
-> 不合并任务栏按钮、隐藏任务栏标签）。目录划分、依赖方向与新增功能的落位规则见
-> [`docs/00-repo-layout.md`](docs/00-repo-layout.md)，当前进度与续接说明见
-> [`progress.md`](progress.md)。
+> **随影 ShadeBar**（v1.6.0，任务栏文字/图标自适应着色）与
+> **栏匠 BarWright**（v0.4.0，常驻托盘的任务栏工具：不合并任务栏按钮、隐藏任务栏标签）。
+> 两个产品共用同一套窗口与设置项，各自提供**便携版与安装版**。目录划分、依赖方向与
+> 新增功能的落位规则见 [`docs/00-repo-layout.md`](docs/00-repo-layout.md)，当前进度与
+> 续接说明见 [`progress.md`](progress.md)。
 
 以下先讲随影，栏匠见「栏匠 BarWright」一节。
 
@@ -16,18 +16,15 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 配合 TranslucentTB 使用：任务栏透明/模糊后，时钟、日期、托盘图标在浅色壁纸上
 容易糊成一片，在深色壁纸上又会发灰；随影按**当前这块背景**自动决定深浅。
 
-> **最新已发布版本：v1.5.6**（PATCH：只修缺陷与内部重构，**用户可见功能与 v1.5.5 完全一致**）。
-> v1.5.5 修复了**冷开机后新开程序指示条灰色**：Windows XAML 诊断在单进程内只有一个
-> 实时消费者，TranslucentTB 的 `ExplorerTAP` 后连接会独占增量 `Add/Remove` 事件流；
-> 载荷会在首连后自动重连，并在 TranslucentTB 每次启动时重新夺回席位，已通过真冷开机验收。
-> 更早版本见 [`CHANGELOG.md`](CHANGELOG.md)。
+> **最新已发布版本：v1.6.0**（MINOR：两产品共用同一套 Tauri 窗口（`crates/wb-ui`）、
+> 主题体系、设置项默认值与共享设置卡片、可改数据目录；同批修复检查更新的 HTTP 403
+> 回退与关于页「检查更新」按钮被挤到下一行）。冷开机指示条问题的自动重连机制见
+> [`CHANGELOG.md`](CHANGELOG.md)。
 >
-> **开发版（尚未发版）**：随影的旧 Win32 设置窗口已在 C 组物理删除，换用与栏匠同款的
-> Tauri 窗口（`crates/wb-ui`），并统一使用 `resources/barwright.ico`。窗口结构、设置项与
-> 随影条目以本文「使用」一节为准；版本号在 E 组统一升。
->
-> **下载**：[v1.5.6 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.5.6)
-> 提供单文件 exe，免安装；`dist/` 不随仓库分发二进制。
+> **下载**：随影 [v1.6.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.6.0)，
+> 栏匠 [barwright-v0.4.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/barwright-v0.4.0)。
+> 每个版本提供便携版（`随影ShadeBar_v<版本>.exe` / `栏匠BarWright_v<版本>.exe`）与
+> 安装版（`…_setup.exe`），并各带 `.sha256`；`dist/` 不随仓库分发二进制。
 >
 > **验收 / 预览**：双击根目录的 `2. 随影ShadeBar一键启动预览.bat`，它会先关掉已经运行的
 > 栏匠 / 随影，再重新编译并启动 `target\` 里的最新版，不会覆盖 `dist\` 里的打包 exe。
@@ -92,12 +89,12 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 | 项 | 要求 |
 |---|---|
-| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 1.5.6 / 栏匠 0.3.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
+| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 1.6.0 / 栏匠 0.4.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
 | 架构 | x86_64 |
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户（Medium IL），`asInvoker`，**全生命周期 UAC = 0** |
-| 网络 | 完全离线，无任何出站连接 |
-| 体积 | 随影单 exe **3264.5 KB**（3342848 B；换 WebView2 之前是 687 KB；硬上限 4096 KB）。载荷 DLL 内嵌，运行时释放到 `%LOCALAPPDATA%\ShadeBar\` |
+| 网络 | 仅检查更新时访问 `api.github.com` / `github.com`（失败自动回退到 `releases.atom`）；无遥测、无后台上传 |
+| 体积 | 随影单 exe **3575.5 KB**（3661312 B；换 WebView2 之前是 687 KB；硬上限 4096 KB）。栏匠 **3585 KB**（3671040 B）。载荷 DLL 内嵌，运行时释放到各自数据目录 |
 | 常驻内存 | 托盘常驻（未打开过窗口）仍是单进程；打开窗口后由 WebView2 另起渲染进程，旧的「≤ 20 MB」口径不再适用（C 组未做新的内存实测）。绘制过一帧后私有提交不归还的旧观察仍见 §内存口径 |
 | CPU | 托盘常驻 **0.05%**（NFR-03 要求 ≤ 0.1%） |
 
@@ -124,7 +121,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | `--settings` | 直接打开设置窗口（已开着则叫到前面；与栏匠同名） |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.5.6` |
+| `--version` | 打印 `随影 ShadeBar v1.6.0` |
 | `--help` | 打印用法 |
 
 窗口与栏匠共用同一套界面（`crates/wb-ui`，Tauri 2 + React），**只有一个窗口**，
@@ -164,7 +161,7 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：不弹 UAC、
 不生成额外文件，可在任务管理器「启动」页停用。
 
-## 栏匠 BarWright（v0.3.0）
+## 栏匠 BarWright（v0.4.0）
 
 常驻托盘的任务栏工具。左键点托盘图标打开主界面（单击或双击，可在设置里选；
 默认单击）；右键打开菜单：主窗口 / 设置 / 版本号（只读）/ 退出。
@@ -218,17 +215,18 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   改到别处：配置 / 日志 / 载荷全部搬过去，旧目录删掉，新位置记在
   `HKCU\Software\BarWright\DataDir`。首次启动会把旧的 `%LOCALAPPDATA%\BarWright\config.json`
   自动搬过来并清掉旧目录。
-* **安装版与便携版**：发布两个资产——`BarWright_v<版本>_setup.exe`（NSIS 安装包，装到
+* **安装版与便携版**：发布两个资产——`栏匠BarWright_v<版本>_setup.exe`（NSIS 安装包，装到
   `%LOCALAPPDATA%\Programs\BarWright`，**当前用户、不弹 UAC**，带开始菜单快捷方式与
-  「应用和功能」里的卸载项）与 `BarWright_v<版本>_portable.exe`（免安装，解压即用）。
+  「应用和功能」里的卸载项）与 `栏匠BarWright_v<版本>.exe`（免安装，解压即用）。
   安装版会把安装目录写进 `HKCU\Software\BarWright\InstallDir`，程序据此判断自己是不是
-  安装版；两个资产都附带同名 `.sha256` 校验文件。
+  安装版；两个资产都附带同名 `.sha256` 校验文件。随影使用同一套命名与安装方式
+  （`随影ShadeBar_v<版本>.exe` / `随影ShadeBar_v<版本>_setup.exe`）。
 * **自动更新**：启动时后台查一次 GitHub Release（只认 `barwright-v<版本>` tag，不会把
   随影的版本当成自己的），设置 →「关于」里也有「检查更新」。**安装版**点「更新」后下载
   安装包、比对 `.sha256`、静默安装并自动重启，全程不需要手动解压或选目录；**便携版**
   只提示新版本并把用户送到发布页，不替换任何文件。检查失败不弹窗，只在关于页显示原因。
   这是栏匠**唯一会联网**的行为：只访问 `api.github.com` / `github.com` 读发布信息与下载
-  安装包，无遥测、无后台上传。随影仍然完全离线。
+  安装包，无遥测、无后台上传。随影使用同一套更新引擎（只认自己的 tag 与安装包名）。
 * **退出即把系统还给原状**：注册表写回启用前记录的原值并删除 `glom-unmerge.state`，
   任务栏标签恢复显示。**配置本身不改**——下次启动仍按你上次的选择重新应用，
   所以「退出栏匠」等于「先不生效」，不等于「把设置忘了」。
@@ -236,12 +234,12 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   XAML 实时消费者**，所以隐藏标签与着色共用一个载荷；与随影的着色载荷同时开启仍会互抢
   事件流，建议只开其中一个。
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
-  `栏匠 BarWright` / `0.3.0.0` / `OriginalFilename=BarWright_v0.3.0_portable.exe`；
+  `栏匠 BarWright` / `0.4.0.0` / `OriginalFilename=栏匠BarWright_v0.4.0.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
 * 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--check-update` 查一次更新
-  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v0.3.0`；
+  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v0.4.0`；
   `--main` 启动并直接打开功能页；`--settings` 启动并直接打开设置窗口。
-* 体积 3306 KB（3384832 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
+* 体积 3585 KB（3671040 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
   `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
@@ -253,7 +251,7 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
 `cd crates/wb-ui/ui && npm ci && npm run build`，改完把 `dist` 一起提交。
 
 ```bash
-# 1) 先编 C++ 载荷：一次产出 ShadeBarTap.dll 与 GlomTap.dll
+# 1) 先编 C++ 载荷：产出 ShadeBarTap.dll（着色 + 隐藏标签，两产品共用）
 cd payload && bash build.sh && cd ..
 
 # 2) 再编宿主（两个产品共用一条命令）
@@ -264,15 +262,15 @@ target/x86_64-pc-windows-msvc/release/shadebar-app.exe
 target/x86_64-pc-windows-msvc/release/barwright-app.exe
 ```
 
-**顺序不能反**：两个 app 的 `build.rs` 分别读取 `payload/build/ShadeBarTap.dll` 与
-`payload/build/GlomTap.dll` 并计算内容指纹，指纹进入载荷文件名
-（`ShadeBarTap_v1.5.6_<hash>.dll` / `GlomTap_<hash>.dll`）。内容一变文件名就变，
-explorer 里不会因为「同名模块已加载」而静默跑旧代码。
+**顺序不能反**：两个 app 的 `build.rs` 都读取 `payload/build/ShadeBarTap.dll` 并计算
+内容指纹，指纹进入载荷文件名（`ShadeBarTap_v<产品版本>_<hash>.dll`）。内容一变文件名
+就变，explorer 里不会因为「同名模块已加载」而静默跑旧代码。两个产品各释放一份到自己的
+数据目录，互不覆盖。
 
-**栏匠出包**：`powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright`
-会跑完整五项门禁，产出 `dist\BarWright_v<版本>_portable.exe` 与 `_setup.exe`，并为两者
+**出包**：`powershell -ExecutionPolicy Bypass -File build.ps1 -Product shadebar|barwright`
+会跑完整五项门禁，产出 `dist\<中文名><英文名>_v<版本>.exe` 与 `…_setup.exe`，并为两者
 写 `.sha256`（自动更新要读它）。安装器用 `makensis`（Tauri 缓存里的 NSIS 或系统 NSIS 3）
-编译 `installer/barwright.nsi`；本机没有 makensis 时脚本会明确报错，不会静默跳过。
+编译 `installer\<产品>.nsi`；本机没有 makensis 时脚本会明确报错，不会静默跳过。
 
 打包用 `.\build.ps1 -Product shadebar` 或 `.\build.ps1 -Product barwright`；
 `dist\` 是已发布件存档，同名不覆盖。
@@ -311,7 +309,7 @@ crates/wb-shell/          产品无关的壳：配置落盘、托盘机制、单
 crates/wb-ui/             共享窗口层：Tauri 2 窗口 + 节清单 + IPC + 内嵌 React 前端
 crates/shadebar-app/      随影主程序：组装 wb-recolor 与 wb-ui、托盘适配、配置换算（C 组起不再自绘窗口）
 crates/barwright-app/     栏匠主程序：常驻托盘、单窗口（功能页 / 设置页）、两个功能开关
-payload/                  C++ 注入载荷（ShadeBarTap / GlomTap），由 build.sh 一次构建
+payload/                  C++ 注入载荷（ShadeBarTap：着色 + 隐藏标签），由 build.sh 构建；GlomTap 源码仅作历史保留
 resources/                图标（两产品统一用 `barwright.ico` 及生成脚本）、清单、Win32 资源脚本
 tools/                    回归检查（check_payload_sync.py / check_reconnect_logic.py）、探针与验证脚本
 docs/00-repo-layout.md    家族仓库的目录与依赖规则（唯一定义）

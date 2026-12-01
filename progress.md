@@ -1,35 +1,17 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（G5 已实现，待用户验收）
-> 提交链：G1 `9da6ab4` → G2 `025062a` → G3 `a653684` → G4 `dbfa488` → G5a `5299150` →
-> G5b `9b8f646` + 实机修复 `be20cc8` → 文档收尾 `107f843` → 图标设计 `38bdaa3` →
-> `9b26121`（退出即还原）+ `2aba741`（文档对齐）→ `e4e5d94`（图标接入 / 升 0.3.0）→
-> `f006d10`（G1 共享窗口层）→ `2073417`（G1 文档）→ `c861915`（G2a）→ `412df51`（G2b）→
-> `e3551e9`（A 组）+ `3c2b32e`（载荷重试）→ `1dc86eb`（A2 组）→ `33dbb44`（四条修正 + 文档）→
-> `243663e`（踩坑更正）→ `afb4ff3`（栏匠一键启动预览 bat）→ `fc4d7a0`（文档校正）→
-> `f5fb5d8`（B1a）→ `263c9e1`（B1a 文档）→ `ef74baa`（预览 bat 修复）→
-> `e4c6ce2`（S1 初版：双窗口）→ `3a32be2`（S1 修正：单窗口内切换）→
-> `a700231`（S1 文档）→ `40dd798`（B1b）→ `9069864`（B1b 文档）→ `e713664`（B2）→
-> `84bdc24`（B2 文档）→ `b81883d`（B2 修正）→ `957bc62`（B2 计数）→ `d777a6b`（B2 验收文档）→
-> `8c07b30`（C 组代码）→ `f893741`（C 组文档）→ `1782c9f`（D 组代码）→ `c7c6181`（D 组文档）→
-> `3631be6`（G1 代码）→ `9b5e576`（G1 文档）→ `f889135`（G1 验收修正）→ `1227aee`（G1 修正文档）→
-> `3e26b8f`（G2 代码）→ `45f3942`（G2 文档）→ `a0323eb`（G2 验收修正）→ `a524674`（G2 修正文档）→
-> `9b54690`（G2 第二轮修正）→ `b74e774`（G3 代码）→ `8471a4f`（G3 文档）→
-> G3 验收文档 → G4 代码 → 本提交（G4 文档），详见 §2.12–§2.31。
-> **本地领先 origin/main 的提交全部未推送**（按用户规则，全部完成后统一推；具体数量以
-> `git rev-list --count origin/main..HEAD` 为准）。
-> 工作区干净；`stash@{0}` 已清空（B1a 半成品已恢复并编译验证，见 §2.22）。
+> **最后更新**：2026-12-01（收尾完成：升版、出包、发版）
+> 提交链只保留主线：阶段一 → 窗口换代 A–E → G1–G5 → 收尾。逐条历史用
+> `git log --oneline` 查看；本文件 §2 保留每组的关键结论。
+> **本地与远程**：收尾提交推送后 `main` 与 `origin/main` 一致；发版 tag 见 §1。
+> 工作区干净；`stash` 为空。
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
-> **状态一句话**：本仓库是「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar v1.5.6
-> （已发布；开发版已换新窗）与栏匠 BarWright v0.3.0（常驻托盘、单实例激活、单窗口
-> 两页（功能页 / 设置页）、应用图标与版本信息齐全，五项出包门禁全绿）。
-> **窗口换代已验收八组**：A / A2 / 四条修正 / B1a / S1 / B1b / B2 / C
-> （见 §2.17–§2.19、§2.22–§2.26）；
-> **D 组（深色 + 键盘可达 + 清理英文死代码）已验收**；**G1 组（自绘标题栏 + 左栏）
-> 已验收（含品牌区修正）**；**G2 组（托盘与图标）已验收**；**G3 组（颜色自适应，条目 4–8）
-> 已验收**（§2.27–§2.31）；**G4 组（设置内容调整 + 两产品设置统一）已验收**；
-> **G5 组（两产品复核 + 更新 403 + 关于页按钮布局）已实现，待用户验收**（§2.32）。
+> **状态一句话**：仓库含两个产品——随影 ShadeBar **v1.6.0** 与栏匠 BarWright **v0.4.0**，
+> 均已发布（Release：`v1.6.0` / `barwright-v0.4.0`），便携版 + 安装版 + `.sha256` 齐全。
+> 两个产品共用 `crates/wb-ui` 的同一套窗口与设置项，代码只有一份。
+> **窗口换代八组（A / A2 / 四条修正 / B1a / S1 / B1b / B2 / C）与 D、G1–G5 全部已验收**；
+> G5 的 403 回退与关于页按钮修正见 §2.32，收尾事项见 §2.33。
 > 栏匠现在功能页两节（任务栏图标 / 颜色自适应），设置页三节（通用 / 外观 / 关于）。
 > 随影现在与栏匠共用 `crates/wb-ui`，只有一个两页窗口；旧窗口已物理删除，
 > 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
@@ -45,14 +27,13 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -4 --oneline` —— 顶部应为 B2 验收文档提交，其下是 `957bc62`（B2 收尾文档）、
-   `b81883d`（B2 修正）、`e713664`（B2 代码）。完整提交链见文件头。
-2. `git status` 应干净；`git stash list` 应为空。本地领先
-   `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
+1. `git log -5 --oneline` —— 顶部应为收尾提交（文档 + 版本 + 发版）。历史全貌用
+   `git log --oneline`；每组结论见 §2。`git tag --list` 应含 `v1.6.0` 与 `barwright-v0.4.0`。
+2. `git status` 应干净；`git stash list` 应为空；本地与 `origin/main` 一致。
    `cargo test --release --workspace` 应全绿：**379 passed / 0 failed / 1 ignored**
    （shadebar-app 82 + wb-core 108 + wb-shell 54 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
    barwright-app 55 + doc 3 + 集成 1）。`cargo clippy --workspace --all-targets` 应 0 error。
-   **G5 已实现，待用户验收；先读 §2.32（G5）/ §2.31（G4）。**
+   **先读 §2.33（收尾）与 §4.3（剩余待办）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
@@ -72,16 +53,16 @@
 | 项 | 值 |
 |---|---|
 | 家族品牌 | 栏匠 BarWright（`wright` = 匠，与中文「木匠·铁匠·栏匠」同一构词法；中英文各自用本地后缀） |
-| 随影版本 | **1.5.6**（`crates/shadebar-app/Cargo.toml` → `[package] version`，产品版本唯一来源） |
-| 栏匠版本 | **0.3.0**（`crates/barwright-app/Cargo.toml`，显式版本；0.3.0 = 图标 + VERSIONINFO + manifest） |
-| 内部库版本 | workspace `[workspace.package] version = 1.5.5`，**只管内部 crate**，不参与产品版本 |
+| 随影版本 | **1.6.0**（`crates/shadebar-app/Cargo.toml` → `[package] version`，产品版本唯一来源） |
+| 栏匠版本 | **0.4.0**（`crates/barwright-app/Cargo.toml`，显式版本；0.4.0 是栏匠第一个 GitHub Release） |
+| 内部库版本 | workspace `[workspace.package] version = 1.6.0`，**只管内部 crate**，不参与产品版本 |
 | GitHub 仓库 | `Yi-One1/BarWright`（原名 `Yi-One1/ShadeBar`，2026-11-30 改名，旧地址自动跳转，历史 Release 与下载链接全部保留） |
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
-| 最新发布 | `v1.5.6`「随影 ShadeBar v1.5.6」，资产 `ShadeBar_v1.5.6.exe`（ASCII 名，沿用旧惯例），703488 B，SHA256 `C3A35ABE557C65B1C594F0127C75E3FC7613BC2B3A03C4822C035FFF53C7694A` |
-| 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
-| 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 未处理。旧 `%LOCALAPPDATA%\BarWright\` 里有 6 份废弃 `GlomTap_*.dll` + 3 份旧版 `ShadeBarTap_*.dll`，**待 B1b 数据目录搬家时一并删除**；只有 `config.json`（173 B，28 项）需要保留 |
-| 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
-| 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。栏匠体积 **3305.5 KB（3384832 B）**（G1 换 WebView2 后从 526 KB 涨上来）。随影开发版 **3264.5 KB（3342848 B）**（C 组换 wb-ui 后从 703488 B 涨上来）。两者硬上限都是 4096 KB；随影的 400 KB 软目标自 C 组起只作提示——WebView2 结构下不可能满足 |
+| 最新发布 | 随影 `v1.6.0`：`随影ShadeBar_v1.6.0.exe`（3661312 B）+ `_setup.exe`（1461142 B）。栏匠 `barwright-v0.4.0`：`栏匠BarWright_v0.4.0.exe`（3671040 B）+ `_setup.exe`（1464919 B）。四个资产各带 `.sha256` |
+| 历史发布 | 随影 v1.3.0 ~ v1.5.6 全部完好（v1.5.6 及更早资产是旧 ASCII 名）；栏匠 0.1.0 ~ 0.3.0 从未发布，只在 `dist/` 存档 |
+| 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 未处理（见 §4.3） |
+| 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
+| 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。随影 **3575.5 KB（3661312 B）**、栏匠 **3585 KB（3671040 B）**（换 WebView2 之前分别约 687 KB / 526 KB）。两者硬上限都是 4096 KB；随影的 400 KB 软目标自 C 组起只作提示——WebView2 结构下不可能满足 |
 | 随影窗口 | C 组起与栏匠共用 `crates/wb-ui`（Tauri 2 + React），单窗口两页：功能页「颜色自适应」+ 设置页「通用 / 外观 / 关于」。旧 `ui/`、`render.rs`、`window.rs` 已物理删除；诊断页、实时预览、诊断包导出、配置导入导出全部移除。图标与栏匠统一为 `resources/barwright.ico` |
 
 `dist/` 是**已发布件存档，不是构建输出**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，
@@ -844,7 +825,7 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 - **版本判定：不升版本**（B 组内实现；0.4.0 留到 E 组统一发布；此为用户可见新功能，
   届时按 MINOR）。
 
-### 2.26 C 组：随影换新窗 + 删旧窗 + 统一图标（2026-12-01，本地提交 `8c07b30`，**待验收**）
+### 2.26 C 组：随影换新窗 + 删旧窗 + 统一图标（2026-12-01，本地提交 `8c07b30`，**已验收**）
 
 用户 2026-12-01 拍板四个会改变实现的点：
 
@@ -909,7 +890,7 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
   `2. 随影ShadeBar一键启动预览.bat`（已改为带 `--ui`）自行查看。
 - **版本判定：不升版本**（C 组内实现；0.4.0 留到 E 组，届时按 MINOR）。
 
-### 2.27 D 组：深色模式 + 键盘可达 + 清理英文死代码（2026-12-01，本地提交 `1782c9f`，**待验收**）
+### 2.27 D 组：深色模式 + 键盘可达 + 清理英文死代码（2026-12-01，本地提交 `1782c9f`，**已验收**）
 
 用户 2026-12-01 对 D 组的修正与拍板：
 
@@ -969,7 +950,7 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 
 **版本判定：不升版本**（D 组内实现；此为用户可见新功能，0.4.0 发布时按 MINOR）。
 
-### 2.28 G1 组：窗口框架与左栏（2026-12-01，本地提交 `3631be6` + 验收修正 `f889135`，**待复验**）
+### 2.28 G1 组：窗口框架与左栏（2026-12-01，本地提交 `3631be6` + 验收修正 `f889135`，**已验收**）
 
 用户本轮 17 条改动中的 G1（条目 1 / 2 / 9 / 10 / 11）。
 
@@ -1019,7 +1000,7 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 
 **版本判定：不升版本**（G1 内实现；全部组完成后统一按 SemVer 判定）。
 
-### 2.29 G2 组：托盘与图标（2026-12-01，本地提交 `3e26b8f`，**待验收**）
+### 2.29 G2 组：托盘与图标（2026-12-01，本地提交 `3e26b8f`，**已验收**）
 
 用户本轮 17 条中的 G2（条目 3 / 15 / 16），并顺带修了预览 bat。
 
@@ -1192,7 +1173,7 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 
 ---
 
-### 2.32 G5 组：两产品复核 + 更新 403 + 关于页按钮（2026-12-01，待验收）
+### 2.32 G5 组：两产品复核 + 更新 403 + 关于页按钮（2026-12-01，**已验收**）
 
 用户要求复核「随影有、栏匠没有」与「栏匠改了、随影没跟上」的内容；功能差异可保留，
 其余内容与代码必须同一份。同时修两个新问题：检查更新 HTTP 403、关于页「检查更新」
@@ -1250,7 +1231,28 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 - `cargo build --release --bins` 后实跑两个产品的 `--check-update` / `--status`，输出正常。
 - 未截图、未启动 GUI；关于页按钮的实际观感由用户界面验收。
 
-**版本判定：不升版本**（等全部收尾工作后统一按 SemVer 判定）。
+**版本判定：不升版本**（等全部收尾工作后统一按 SemVer 判定；收尾时两产品均按 MINOR 升，
+见 §2.33）。
+
+### 2.33 收尾：升版、出包、发版（2026-12-01）
+
+1. **SemVer 判定**：两产品都新增了向下兼容的能力（主题体系、设置项默认值与共享卡片、
+   可改数据目录、随影安装包与命令行补齐）→ **MINOR**：随影 1.5.6 → **1.6.0**、
+   栏匠 0.3.0 → **0.4.0**；内部库 workspace 1.5.5 → **1.6.0**。
+2. **命名统一**：两产品的便携版与安装版都改为 `中文名英文名_v版本号`：
+   `随影ShadeBar_v1.6.0.exe` / `_setup.exe`、`栏匠BarWright_v0.4.0.exe` / `_setup.exe`；
+   更新引擎的 `asset_prefix` 同步为中文名，安装包仍是 `<前缀>_v<版本>_setup.exe`。
+3. **安装包补齐**：新增 `installer/shadebar.nsi`（此前只有栏匠有安装包）；
+   `build.ps1` 两产品都产出便携版 + 安装版 + `.sha256`（`.sha256` 改为 UTF-8 无 BOM，
+   文件名含中文不再变成 `?`）。
+4. **全量验证**：`npm build` 通过；`cargo test --release --workspace` 379 passed /
+   1 ignored；`cargo clippy --workspace --all-targets --release` 0 error；
+   两产品五项门禁全绿。
+5. **发版**：tag `v1.6.0`（随影，延续历史形态）与 `barwright-v0.4.0`（栏匠）；
+   各自 Release 上传便携版、安装版与两个 `.sha256`。Release notes 见 CHANGELOG 同版本条目。
+6. **仓库体检**：提交前扫描 token / 私钥 / 本机绝对路径，`dist/*.exe`、`dist/*.sha256`
+   已在 `.gitignore` 中，不进仓库。
+7. **dist 清理**：只删本轮构建产生的 `*.new.exe`，历史版本存档全部保留。
 
 ---
 
@@ -1302,7 +1304,10 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 | 存量数据迁移 | 只搬 `config.json`，其余全部重建；首次启动自动做、不弹窗 | 173 B 的配置重设一遍要很久；dll / 日志 / 状态文件都能自己生成 |
 | 更新检查 | tag 前缀 `barwright-v<版本>`，不用 `releases/latest` | 栏匠从未发版，`releases/latest` 现在返回随影 v1.5.6，会误报 |
 | 自动更新边界 | 安装版无感替换，便携版只提示不自动换 | 便携版没有安装目录可依附，无承载对象 |
-| 安装包 | Tauri bundler 出 NSIS，资产名 `BarWright_v<版本>_setup.exe` / `_portable.exe` | 用户口径：自动更新只属于安装版 |
+| 安装包 | NSIS（`installer/<产品>.nsi`），两产品都产出便携版与安装版 | 用户口径：自动更新只属于安装版 |
+| 资产命名 | 统一 `中文名英文名_v<版本>.exe` / `…_setup.exe`（如 `栏匠BarWright_v0.4.0_setup.exe`） | 中文名便于用户辨认；更新引擎按 JSON `name` 精确匹配，下载地址由 GitHub 百分号编码，中文名可正常工作 |
+| tag 形态 | 随影 `v<版本>`（历史形态，`accept_plain_v`）、栏匠 `barwright-v<版本>` | `releases/latest` 会拿到另一个产品，必须按前缀过滤 |
+| `.sha256` 编码 | UTF-8 **无 BOM**，首行为 `<hash>  <文件名>` | 应用只读第一个空白前的 hash；BOM 会粘在 hash 上导致校验必失败；ASCII 编码会把中文文件名写成 `?` |
 | 主题色实现 | 四预设 + CSS 变量（`data-accent`），组件不读当前颜色 | 写死 40 多处颜色引用，切换必漏；变量驱动下新增预设只改一处 |
 
 ---
@@ -1352,22 +1357,17 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 
 ### 4.3 其它待办
 
-**栏匠发版前置（用户 2026-12-01 裁定：暂不发版；下列项目发版前必须补齐）**
+**栏匠发布状态（0.4.0 已发；以下为历史记录）**
 
 - ~~图标接入~~ **已完成**（`e4e5d94`）：`.ico` 已编进 exe，托盘与资源管理器用同一张图。
 - ~~exe 无 `.rc` 资源~~ **已完成**（`e4e5d94`）：VERSIONINFO + manifest 已补，
-  `build.ps1 -Product barwright` 五项门禁全绿，不再跳过 Gate 3–5。
-- **无需求与验收基线**（未做）：`docs/01-requirements.md` 只覆盖随影；栏匠没有 FR / 验收编号，
-  所以"做完没有"现在只能靠 `progress.md` 叙述，无法像随影那样逐条打勾。
-- **无 CHANGELOG 条目与 release notes**（未做）：`CHANGELOG.md` 首行写明只管随影；
-  `docs/release-notes-*.md` 也没有栏匠的条目。栏匠至今**从未发布**
-  （`gh release list` 只有随影 v1.3.0–v1.5.6），本地只有 `dist\栏匠BarWright_v0.1.0/0.2.0/0.3.0.exe`
-  三个历史产物存档（`v0.2.0.exe` 是 0.2.0 时期构建，改动前版本，按用户决定保留不删），
-  以及 B2 新增的 `BarWright_v0.3.0_portable.exe` / `_setup.exe` 与两个 `.sha256`
-  （尚未发布，验收用）。
-- ~~两个多余产物待清理~~ **已清理（2026-12-01，用户授权）**：
-  `dist\栏匠BarWright_v0.2.0.new.exe` 与 `dist\栏匠BarWright_v0.3.0.new.exe` 已删除；
-  正式存档 `v0.1.0/0.2.0/0.3.0.exe` 保留。
+  五项门禁全绿，不再跳过 Gate 3–5。
+- ~~无 CHANGELOG 条目与 release notes~~ **已完成**：CHANGELOG 增加「栏匠 BarWright」
+  `[0.4.0]` 一节，随 Release notes 发布。
+- **仍缺需求与验收基线**（未做）：`docs/01-requirements.md` 只覆盖随影；栏匠没有 FR /
+  验收编号，"做完没有"目前靠本文件 §2 叙述。**不阻塞发布**，列为长期改进项。
+- 历史产物 `dist\栏匠BarWright_v0.1.0/0.2.0/0.3.0.exe` 与 `BarWright_v0.3.0_portable.exe`
+  / `_setup.exe` 按用户决定保留，不删。
 
 **窗口换代（分组 A–E，2026-12-01 起）**
 
@@ -1384,8 +1384,8 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 | B1b | 数据目录默认改 exe 目录 + 可改 + 迁移 + 删旧目录 | ✅ 已验收 `40dd798` + `9069864`（§2.24） |
 | B2 | NSIS 安装包 + 自动更新（安装版无感替换） | ✅ 已验收 `e713664`（§2.25）；安装实机验收留到 0.4.0 发布 |
 | C | 随影换新窗 + 删旧窗（约 4500 行）+ 统一图标到 `barwright.ico` | ✅ **已验收** `8c07b30` + `f893741`（§2.26） |
-| D | 视觉打磨：深色模式 + 键盘可达（Ctrl+F / Esc）+ 清理英文死代码 | ✅ **待验收** `1782c9f`（§2.27） |
-| E | 全量回归 + 升版本 | 未开始 |
+| D | 视觉打磨：深色模式 + 键盘可达（Ctrl+F / Esc）+ 清理英文死代码 | ✅ 已验收 `1782c9f`（§2.27） |
+| E | 全量回归 + 升版本 | ✅ 已完成（§2.33） |
 
 **B 组的所有硬问题已拍板并落地**（结论见 §2.20、落地见 §2.24–§2.25）：更新按
 `barwright-v<版本>` tag 找版、安装版无感替换 / 便携版只提示、数据目录默认 exe 目录 +
@@ -1471,10 +1471,10 @@ cd "E:\Projects\BarWright"
 
 # 宿主 / 测试 / 打包
 cargo build --release --bin shadebar-app --bin barwright-app
-cargo test --workspace                 # 350 passed, 0 failed, 1 ignored（A/A2 + 四条修正后）
-cargo clippy --workspace --all-targets # 0 error
-powershell -ExecutionPolicy Bypass -File build.ps1                  # 随影
-powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright
+cargo test --release --workspace        # 379 passed, 0 failed, 1 ignored
+cargo clippy --workspace --all-targets --release  # 0 error
+powershell -ExecutionPolicy Bypass -File build.ps1                  # 随影（便携 + 安装 + sha256）
+powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright  # 栏匠（同上）
 
 # 回归分析（均带 --self-test）
 python tools/check_payload_sync.py
@@ -1503,14 +1503,14 @@ python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 
 ### 6.3 数据与路径
 
-- 配置：`%LOCALAPPDATA%\ShadeBar\config.json`（`{"schema":1,"version":N,"values":[51 项]}`；`version` 是热重载计数）
-- 日志：`payload.log`（载荷，带毫秒时间戳，262144 字节轮转）、`shadebar.log`（宿主）
-- 载荷副本：`%LOCALAPPDATA%\ShadeBar\ShadeBarTap_v<ver>_<指纹>.dll`
-- 手动重连哨兵：`%LOCALAPPDATA%\ShadeBar\reconnect.req`（创建即触发，载荷消费后删除）
-- 探针触发：`%LOCALAPPDATA%\ShadeBar\probe.trigger`（只读探针，默认关闭）
-- 栏匠数据目录（**当前**）：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、
-  `labels.state`、日志）。**B1b 将改为 exe 所在目录**，新地址写进注册表
-  `HKCU\Software\BarWright\DataDir`；改完要同步更新本节（§2.20）
+- 配置：`config.json`（`{"schema":1,"version":N,"values":[51 项]}`；`version` 是热重载计数），
+  **默认在 exe 所在目录**；两个产品各自独立
+- 数据目录指针：`HKCU\Software\ShadeBar\DataDir` / `HKCU\Software\BarWright\DataDir`
+  （设置里改目录后写入；安装目录另见 `InstallDir`，自动更新据此判断安装版）
+- 日志：`payload.log`（载荷，带毫秒时间戳，262144 字节轮转）、宿主的 `*-runtime.log`
+- 载荷副本：`ShadeBarTap_v<产品版本>_<指纹>.dll`（各释放到自己的数据目录）
+- 手动重连哨兵：`%LOCALAPPDATA%\ShadeBar\reconnect.req`（随影历史路径；创建即触发，载荷消费后删除）
+- 探针触发：`reconnect.req` 同目录的 `probe.trigger`（只读探针，默认关闭）
 - 采样分区：时钟 93–99%、托盘 84–93%、图标区 0–84%
 
 ### 6.4 关键参数
@@ -1518,7 +1518,8 @@ python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 - IPC `ShadeBarIpc` **80 字节**；`reserved[0]` 元素掩码、`[1]` 代际、`[2]` 探针触发、`[6]` 载荷活跃计数。
 - `SettingKey as usize` 队列位序，新增项只能追加末尾（`SETTING_COUNT`=49）。
 - 分项色：S-52/53 正常条、S-54/55 选中条、S-56/57 托盘、S-58/59 时间日期；S-60 正常条不透明度。
-- 采样必须用屏幕 DC，不能用窗口 DC；体积约 687 KB（v1.5.6 实测 703488 B）；`windows` 锁 `=0.58.0`。
+- 采样必须用屏幕 DC，不能用窗口 DC；体积随 WebView2 窗口涨到约 3.5 MB（v1.6.0 实测
+  3661312 B，硬上限 4096 KB）；`windows` 锁 `=0.58.0`。
 
 ---
 
@@ -1529,7 +1530,7 @@ python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 - 安装软件先问、由用户选路径；删除文件先列清单、说明影响、获授权后再删。
 - 版本号严格 SemVer 2.0.0；修 bug 是 PATCH，新功能是 MINOR。
 - 每组实机验收，说「没问题」才继续；汇报带任务清单与进度。
-- 每组完成后**不要打包**软件（2026-12-01）；只在收尾阶段统一用 `build.ps1` 出包。
+- 每组完成后**不要打包**软件；只在收尾阶段统一用 `build.ps1` 出包（本次收尾已完成）。
 - 用户自述是外行：解释要给结论和理由，避免术语堆砌；不可逆操作先问。
 - 不要替用户判断"这个不重要"；发现问题先说清根因，再给方案。
 - 不要用"应该没问题"交差，必须有证据。禁止 emoji 图标。
