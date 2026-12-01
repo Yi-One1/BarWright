@@ -7,11 +7,12 @@
 > 工作区干净；`stash` 为空。
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
-> **状态一句话**：仓库含两个产品——随影 ShadeBar **v1.6.0** 与栏匠 BarWright **v0.4.0**，
-> 均已发布（Release：`v1.6.0` / `barwright-v0.4.0`），便携版 + 安装版 + `.sha256` 齐全。
+> **状态一句话**：仓库含两个产品——随影 ShadeBar 与栏匠 BarWright，**自 v1.7.0 起共用
+> 同一个版本号、同一个 tag 与同一个 Release**（8 个资产：各产品便携版 + 安装版 + 两个
+> `.sha256`）。
 > 两个产品共用 `crates/wb-ui` 的同一套窗口与设置项，代码只有一份。
 > **窗口换代八组（A / A2 / 四条修正 / B1a / S1 / B1b / B2 / C）与 D、G1–G5 全部已验收**；
-> G5 的 403 回退与关于页按钮修正见 §2.32，收尾事项见 §2.33。
+> G5 的 403 回退与关于页按钮修正见 §2.32，收尾见 §2.33，版本统一见 §2.34。
 > 栏匠现在功能页两节（任务栏图标 / 颜色自适应），设置页三节（通用 / 外观 / 关于）。
 > 随影现在与栏匠共用 `crates/wb-ui`，只有一个两页窗口；旧窗口已物理删除，
 > 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
@@ -28,12 +29,12 @@
 ## 0. 新对话先做这几件事
 
 1. `git log -5 --oneline` —— 顶部应为收尾提交（文档 + 版本 + 发版）。历史全貌用
-   `git log --oneline`；每组结论见 §2。`git tag --list` 应含 `v1.6.0` 与 `barwright-v0.4.0`。
+   `git log --oneline`；每组结论见 §2。`git tag --list` 应含 `v1.7.0`（两产品共用）。
 2. `git status` 应干净；`git stash list` 应为空；本地与 `origin/main` 一致。
    `cargo test --release --workspace` 应全绿：**379 passed / 0 failed / 1 ignored**
    （shadebar-app 82 + wb-core 108 + wb-shell 54 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
    barwright-app 55 + doc 3 + 集成 1）。`cargo clippy --workspace --all-targets` 应 0 error。
-   **先读 §2.33（收尾）与 §4.3（剩余待办）。**
+   **先读 §2.34（版本统一）与 §4.3（剩余待办）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
@@ -53,13 +54,13 @@
 | 项 | 值 |
 |---|---|
 | 家族品牌 | 栏匠 BarWright（`wright` = 匠，与中文「木匠·铁匠·栏匠」同一构词法；中英文各自用本地后缀） |
-| 随影版本 | **1.6.0**（`crates/shadebar-app/Cargo.toml` → `[package] version`，产品版本唯一来源） |
-| 栏匠版本 | **0.4.0**（`crates/barwright-app/Cargo.toml`，显式版本；0.4.0 是栏匠第一个 GitHub Release） |
-| 内部库版本 | workspace `[workspace.package] version = 1.6.0`，**只管内部 crate**，不参与产品版本 |
+| 家族版本 | **1.7.0**：随影与栏匠同号（各自 `[package] version`），同一个 tag、同一个 Release |
+| 升版规则 | 任一产品有变更，两产品一起按最高影响级别升版（SemVer 2.0.0）；栏匠 0.x 时期例外已结束 |
+| 内部库版本 | workspace `[workspace.package] version = 1.7.0`，随家族版本同步；只管内部 crate |
 | GitHub 仓库 | `Yi-One1/BarWright`（原名 `Yi-One1/ShadeBar`，2026-11-30 改名，旧地址自动跳转，历史 Release 与下载链接全部保留） |
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
-| 最新发布 | 随影 `v1.6.0`：`随影ShadeBar_v1.6.0.exe`（3661312 B）+ `_setup.exe`（1461101 B）。栏匠 `barwright-v0.4.0`：`栏匠BarWright_v0.4.0.exe`（3671040 B）+ `_setup.exe`（1464401 B）。四个资产各带 `.sha256`；GitHub 上资产名不含中文（`ShadeBar_v1.6.0.exe` 等） |
-| 历史发布 | 随影 v1.3.0 ~ v1.5.6 全部完好（v1.5.6 及更早资产是旧 ASCII 名）；栏匠 0.1.0 ~ 0.3.0 从未发布，只在 `dist/` 存档 |
+| 最新发布 | `v1.7.0`（两产品共用）：随影 `3661312 B` + `_setup` `1462496 B`，栏匠 `3671040 B` + `_setup` `1464981 B`；共 8 个资产（含 4 个 `.sha256`）。GitHub 上资产名不含中文（`ShadeBar_v1.7.0_setup.exe` 等） |
+| 历史发布 | 随影 v1.3.0 ~ v1.6.0、栏匠 `barwright-v0.4.0` 全部完好；栏匠 0.1.0 ~ 0.3.0 从未发布，只在 `dist/` 存档 |
 | 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 未处理（见 §4.3） |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
 | 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。随影 **3575.5 KB（3661312 B）**、栏匠 **3585 KB（3671040 B）**（换 WebView2 之前分别约 687 KB / 526 KB）。两者硬上限都是 4096 KB；随影的 400 KB 软目标自 C 组起只作提示——WebView2 结构下不可能满足 |
@@ -1256,6 +1257,18 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
    已在 `.gitignore` 中，不进仓库。
 7. **dist 清理**：只删本轮构建产生的 `*.new.exe`，历史版本存档全部保留。
 
+### 2.34 版本线统一（2026-12-02）
+
+1. **决定**：两产品共用同一个版本号、同一个 tag、同一个 Release；本次基线 **1.7.0**
+   （高于两产品现有版本，保证更新比较成立）。版本统一属发行体系变更，不对应兼容性变化。
+2. **代码**：两个 `Cargo.toml` 与 workspace 同步为 1.7.0；栏匠 `POLICY.accept_plain_v`
+   改为 `true`，因此同时认 `v1.7.0` 与历史 `barwright-v*`；随影原本就接受 `v<版本>`。
+3. **打包与发布**：`build.ps1` 逻辑不变（各读自己的 manifest，版本同号）；一个 tag
+   `v1.7.0`，一个 Release，8 个资产（两产品各 便携版 / 安装版 / 两个 `.sha256`）。
+4. **升版规则**：此后任一产品有变更，两个产品一起按最高影响级别升版（SemVer 2.0.0）。
+5. **迁移**：随影 1.6.0 可自动升级；**栏匠 0.4.0 的旧二进制只认 `barwright-v*`，需手动
+   安装一次 1.7.0**，从 1.7.0 起可自动更新。
+
 ---
 
 ## 3. 关键决策（含理由，勿重新发明）
@@ -1308,7 +1321,8 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 | 自动更新边界 | 安装版无感替换，便携版只提示不自动换 | 便携版没有安装目录可依附，无承载对象 |
 | 安装包 | NSIS（`installer/<产品>.nsi`），两产品都产出便携版与安装版 | 用户口径：自动更新只属于安装版 |
 | 资产命名 | 本地/发布说明用 `中文名英文名_v<版本>.exe` / `…_setup.exe`；**GitHub 上的实际资产名会被滤掉中文**（`ShadeBar_v1.6.0_setup.exe`）。更新引擎的 `asset_prefix` 因此只写英文名 `ShadeBar` / `BarWright` | 用户明确说明 GitHub 过滤中文名是正常现象；若按中文名精确匹配，自动更新将永远找不到安装包 |
-| tag 形态 | 随影 `v<版本>`（历史形态，`accept_plain_v`）、栏匠 `barwright-v<版本>` | `releases/latest` 会拿到另一个产品，必须按前缀过滤 |
+| tag 形态 | 统一后一律 `v<版本>`（两产品同 tag、同 Release）；历史 tag 保留：随影 `v1.3.0`~`v1.6.0`、栏匠 `barwright-v0.4.0` | 一个 Release 同时含两个产品资产，必须按资产前缀（`ShadeBar` / `BarWright`）区分，`releases/latest` 不可用 |
+| 版本线 | 两产品共用家族版本；任一产品变更，两边一起按最高影响级别升版 | 用户 2026-12-02 决定：便于统一 tag 与统一 Release |
 | `.sha256` 编码 | UTF-8 **无 BOM**，首行为 `<hash>  <文件名>` | 应用只读第一个空白前的 hash；BOM 会粘在 hash 上导致校验必失败；ASCII 编码会把中文文件名写成 `?` |
 | 主题色实现 | 四预设 + CSS 变量（`data-accent`），组件不读当前颜色 | 写死 40 多处颜色引用，切换必漏；变量驱动下新增预设只改一处 |
 
@@ -1368,6 +1382,8 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
   `[0.4.0]` 一节，随 Release notes 发布。
 - **仍缺需求与验收基线**（未做）：`docs/01-requirements.md` 只覆盖随影；栏匠没有 FR /
   验收编号，"做完没有"目前靠本文件 §2 叙述。**不阻塞发布**，列为长期改进项。
+- **一次性迁移待办**：栏匠 0.4.0 用户需手动安装 1.7.0（旧二进制不认 `v1.7.0`）；
+  安装完成后无需再处理。
 - 历史产物 `dist\栏匠BarWright_v0.1.0/0.2.0/0.3.0.exe` 与 `BarWright_v0.3.0_portable.exe`
   / `_setup.exe` 按用户决定保留，不删。
 

@@ -1,12 +1,28 @@
 # Changelog
 
 All notable changes to 随影 ShadeBar and 栏匠 BarWright are documented here.
-Each product's version is a single source of truth in its own crate manifest
-(`crates/shadebar-app/Cargo.toml` / `crates/barwright-app/Cargo.toml`,
-`[package] version`), also used for the artifact filename, the About page and the
-exe VERSIONINFO (FR-16 / A-16). The workspace-level version only covers the internal
-libraries (`wb-core` / `wb-shell` / `wb-recolor` / `wb-glom` / `wb-ui`).
-栏匠 BarWright 的条目见文末「栏匠 BarWright」一节。
+**自 1.7.0 起两个产品共用同一个版本号**：同一个 tag、同一个 Release，一起出包。
+版本号仍写在各产品自己的 crate manifest（`crates/shadebar-app/Cargo.toml` /
+`crates/barwright-app/Cargo.toml` 的 `[package] version`），也用于资产文件名、关于页与
+exe VERSIONINFO。任一产品有变更，两个产品一起按最高影响级别升版（SemVer 2.0.0）。
+workspace 版本只覆盖内部库，同样随家族版本同步。
+1.7.0 之前的栏匠条目见文末「栏匠 BarWright」一节。
+
+## [1.7.0] - 2026-12-02
+
+### Changed
+
+- **版本线统一**：随影与栏匠改用同一个版本号（1.7.0），发布在同一个 tag 与一个 Release
+  下（8 个资产：两产品各 4 个）。这是发行体系变更，不对应功能或兼容性变化。
+- 栏匠的更新检查开始接受不带前缀的 `v<版本>` tag（历史 `barwright-v<版本>` 继续有效），
+  因此能发现统一后的 Release。
+- 升版规则：任一产品有变更，两个产品一起按最高影响级别升版。
+
+### Upgrade notes
+
+- 随影 1.6.0 可自动升级到 1.7.0。
+- **栏匠 0.4.0 需要手动安装一次**：0.4.0 的旧程序只认 `barwright-v*` tag，看不到
+  `v1.7.0`；从 1.7.0 起可自动更新。
 
 ## [1.6.0] - 2026-12-01
 

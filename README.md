@@ -1,8 +1,9 @@
 # 栏匠 BarWright 家族仓库
 
-> 本仓库同时容纳两个产品，共用 `wb-core` 等内部 crate，各自单独出包、单独发版：
-> **随影 ShadeBar**（v1.6.0，任务栏文字/图标自适应着色）与
-> **栏匠 BarWright**（v0.4.0，常驻托盘的任务栏工具：不合并任务栏按钮、隐藏任务栏标签）。
+> 本仓库同时容纳两个产品，共用 `wb-core` 等内部 crate：
+> **随影 ShadeBar**（任务栏文字/图标自适应着色）与
+> **栏匠 BarWright**（常驻托盘的任务栏工具：不合并任务栏按钮、隐藏任务栏标签）。
+> 自 v1.7.0 起两个产品**共用同一个版本号、同一个 tag 与同一个 Release**，一起出包。
 > 两个产品共用同一套窗口与设置项，各自提供**便携版与安装版**。目录划分、依赖方向与
 > 新增功能的落位规则见 [`docs/00-repo-layout.md`](docs/00-repo-layout.md)，当前进度与
 > 续接说明见 [`progress.md`](progress.md)。
@@ -16,17 +17,17 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 配合 TranslucentTB 使用：任务栏透明/模糊后，时钟、日期、托盘图标在浅色壁纸上
 容易糊成一片，在深色壁纸上又会发灰；随影按**当前这块背景**自动决定深浅。
 
-> **最新已发布版本：v1.6.0**（MINOR：两产品共用同一套 Tauri 窗口（`crates/wb-ui`）、
-> 主题体系、设置项默认值与共享设置卡片、可改数据目录；同批修复检查更新的 HTTP 403
-> 回退与关于页「检查更新」按钮被挤到下一行）。冷开机指示条问题的自动重连机制见
+> **最新已发布版本：v1.7.0**（两产品版本线统一：同一个 tag、同一个 Release、8 个资产）。
+> v1.6.0 的功能变更（共用 Tauri 窗口、主题体系、可改数据目录、更新 403 回退等）见
 > [`CHANGELOG.md`](CHANGELOG.md)。
 >
-> **下载**：随影 [v1.6.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.6.0)，
-> 栏匠 [barwright-v0.4.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/barwright-v0.4.0)。
-> 每个版本提供便携版（`随影ShadeBar_v<版本>.exe` / `栏匠BarWright_v<版本>.exe`）与
+> **下载**：[v1.7.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.7.0)
+> 同时提供两个产品：便携版（`随影ShadeBar_v<版本>.exe` / `栏匠BarWright_v<版本>.exe`）与
 > 安装版（`…_setup.exe`），并各带 `.sha256`；`dist/` 不随仓库分发二进制。
-> **注意**：GitHub 发布页会滤掉文件名里的中文（例如显示为 `ShadeBar_v1.6.0.exe`），
+> **注意**：GitHub 发布页会滤掉文件名里的中文（例如显示为 `ShadeBar_v1.7.0.exe`），
 > 文件内容与本地中文名版本完全一致；自动更新按去掉中文后的英文名查找资产。
+> **升级提示**：栏匠 0.4.0 的旧版程序只认 `barwright-v*` tag，需要手动安装一次 1.7.0；
+> 从 1.7.0 起两产品都能自动更新。
 >
 > **验收 / 预览**：双击根目录的 `2. 随影ShadeBar一键启动预览.bat`，它会先关掉已经运行的
 > 栏匠 / 随影，再重新编译并启动 `target\` 里的最新版，不会覆盖 `dist\` 里的打包 exe。
@@ -91,7 +92,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 | 项 | 要求 |
 |---|---|
-| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 1.6.0 / 栏匠 0.4.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
+| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 / 栏匠 1.7.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
 | 架构 | x86_64 |
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户（Medium IL），`asInvoker`，**全生命周期 UAC = 0** |
@@ -123,7 +124,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | `--settings` | 直接打开设置窗口（已开着则叫到前面；与栏匠同名） |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.6.0` |
+| `--version` | 打印 `随影 ShadeBar v1.7.0` |
 | `--help` | 打印用法 |
 
 窗口与栏匠共用同一套界面（`crates/wb-ui`，Tauri 2 + React），**只有一个窗口**，
@@ -163,7 +164,7 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：不弹 UAC、
 不生成额外文件，可在任务管理器「启动」页停用。
 
-## 栏匠 BarWright（v0.4.0）
+## 栏匠 BarWright（v1.7.0）
 
 常驻托盘的任务栏工具。左键点托盘图标打开主界面（单击或双击，可在设置里选；
 默认单击）；右键打开菜单：主窗口 / 设置 / 版本号（只读）/ 退出。
@@ -236,10 +237,10 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   XAML 实时消费者**，所以隐藏标签与着色共用一个载荷；与随影的着色载荷同时开启仍会互抢
   事件流，建议只开其中一个。
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
-  `栏匠 BarWright` / `0.4.0.0` / `OriginalFilename=栏匠BarWright_v0.4.0.exe`；
+  `栏匠 BarWright` / `1.7.0.0` / `OriginalFilename=栏匠BarWright_v1.7.0.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
 * 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--check-update` 查一次更新
-  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v0.4.0`；
+  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v1.7.0`；
   `--main` 启动并直接打开功能页；`--settings` 启动并直接打开设置窗口。
 * 体积 3585 KB（3671040 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
   `docs/adr/0001-adopt-tauri-webview2.md`。

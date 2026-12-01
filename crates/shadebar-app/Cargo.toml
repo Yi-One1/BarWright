@@ -1,11 +1,11 @@
 [package]
 name = "shadebar-app"
 description = "随影 ShadeBar 主程序（Windows 11 任务栏自适应着色）"
-# 显式版本，不继承 workspace：随影对外版本（FR-16 / A-16 的单一来源）。
-# 家族内其他 crate 升版本不得带动本产品版本。
-# 1.6.0（MINOR）：向下兼容的新能力——主题体系、设置项默认值与共享设置卡片、
-# 可改数据目录；同批的更新检查 403 回退是缺陷修正（PATCH 级），被这一档覆盖。
-version = "1.6.0"
+# 家族统一版本（2026-12-02 起）：与栏匠 BarWright 共用同一个版本号、同一个 tag 与 Release。
+# 仍显式声明、不继承 workspace：内部库版本可以独立演进。
+# 此后任一产品有变更，两个产品一起按其中最高影响级别升版（SemVer 2.0.0）。
+# 1.7.0：版本线统一（发行体系变更，不对应兼容性变化）。
+version = "1.7.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

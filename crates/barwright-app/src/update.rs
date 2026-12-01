@@ -5,8 +5,9 @@
 //!
 //! # 边界
 //!
-//! * 只认自己的 tag（前缀 `barwright-v`）。仓库里还有随影的 Release，
-//!   用 `releases/latest` 会拿到随影的版本，所以**必须**按前缀过滤。
+//! * 只认家族版本 tag：统一后是 `v<版本>`，历史发布是 `barwright-v<版本>`。
+//!   仓库里同一个 Release 还带着随影的资产，所以**必须**按资产前缀区分，
+//!   不能用 `releases/latest`。
 //! * **只有安装版能自动替换**。便携版没有可依附的安装目录，只提示、
 //!   并把用户送到发布页。
 //! * 安装包必须配 `.sha256` 校验文件；缺校验文件时不自动安装。
@@ -25,7 +26,8 @@ pub use wb_shell::update::{
 pub const POLICY: Policy = Policy {
     registry_subkey: "Software\\BarWright",
     tag_prefix: "barwright-v",
-    accept_plain_v: false,
+    // 统一版本线后使用不带前缀的 `v1.7.0`；历史 tag（barwright-v*）继续认。
+    accept_plain_v: true,
     // GitHub 会滤掉 Release 资产名里的中文（本地/发布说明仍用中文名），
     // 因此匹配名只保留英文部分。
     asset_prefix: "BarWright",
