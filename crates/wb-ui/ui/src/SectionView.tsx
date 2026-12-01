@@ -92,7 +92,7 @@ function RowView({ row, busy, onToggle, onCommand, shown, enabled }: RowProps): 
       <ToggleRow
         toggle={row}
         busy={busy === row.id}
-        disabled={!enabled(row.enabledWhen)}
+        disabled={!enabled(row.enabledWhen, row.choiceWhen)}
         onChange={(next) => onToggle(row.id, next)}
       />
     );

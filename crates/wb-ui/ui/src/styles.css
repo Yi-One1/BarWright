@@ -615,6 +615,35 @@ body {
   min-width: 0;
 }
 
+/* 路径行改成两行：说明不再被右侧地址挤成窄条，地址也能占满整行。
+   第一行 = 标签 + 说明，第二行 = 路径 + 「打开 / 更改…」。 */
+.row-path {
+  flex-wrap: wrap;
+  row-gap: var(--s2);
+}
+
+.row-path .row-main,
+.row-path .row-ctl {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.row-path .row-ctl {
+  justify-content: flex-end;
+}
+
+/* 两行式下路径占满卡片可用宽度，不再限制 440px。
+   路径本身必须吃掉剩余空间，否则按钮会紧跟文字、右侧留下空白，
+   与上方各行的控件右边缘对不齐。 */
+.row-path .path-ctl {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.row-path .path-val {
+  flex: 1 1 auto;
+}
+
 .row-label {
   font-size: 13.5px;
   font-weight: 500;

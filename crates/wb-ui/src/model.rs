@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::field::Field;
+use crate::field::{ChoiceCondition, Field};
 
 /// 产品信息。窗口标题与关于节读它。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +178,11 @@ pub struct Toggle {
     /// 本字段是"总开关关着"这类联动禁用，界面只灰显、不解释原因。
     /// 用列表是因为存在"总开关 **且** 所属分区都打开才可调"的组合（图标区参数）。
     pub enabled_when: Vec<ItemId>,
+    /// 只有这些下拉**当前值都等于指定值**时才可操作（灰显但保持可见）。
+    ///
+    /// 与 [`Self::enabled_when`] 互补，语义同 [`crate::field::Field::choice_when`]。
+    /// 用在"判定粒度选了全任务栏统一，分区开关就没有意义"这类联动上。
+    pub choice_when: Vec<ChoiceCondition>,
 }
 
 impl Toggle {
@@ -192,6 +197,7 @@ impl Toggle {
             available: true,
             unavailable_reason: None,
             enabled_when: Vec::new(),
+            choice_when: Vec::new(),
         }
     }
 
@@ -211,6 +217,7 @@ impl Toggle {
             available: false,
             unavailable_reason: Some(reason.into()),
             enabled_when: Vec::new(),
+            choice_when: Vec::new(),
         }
     }
 
@@ -225,6 +232,18 @@ impl Toggle {
     #[must_use]
     pub fn enabled_when(mut self, toggle: impl Into<ItemId>) -> Self {
         self.enabled_when.push(toggle.into());
+        self
+    }
+
+    /// 指定"只有这个下拉等于这个值时才可操作"（灰显但保持可见）。可多次调用叠加条件。
+    #[must_use]
+    pub fn enabled_when_choice(
+        mut self,
+        choice: impl Into<ItemId>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.choice_when
+            .push(ChoiceCondition::new(choice, value));
         self
     }
 }
@@ -875,6 +894,16 @@ mod tests {
         );
         // `choiceWhen` 只属于非布尔控件，形状在 `field.rs` 的测试里锁定。
         assert_eq!(row["label"], "合并任务栏图标");
+    }
+
+    /// 开关也支持 `choiceWhen` 联动（灰显但不隐藏），字段名与 Field 一致。
+    #[test]
+    fn toggle_choice_when_serializes() {
+        let toggle = Toggle::new(id("region-icons"), "图标区", true)
+            .enabled_when_choice("color.mode", "per-region");
+        let value = serde_json::to_value(&toggle).expect("开关必须可序列化");
+        assert_eq!(value["choiceWhen"][0]["id"], "color.mode");
+        assert_eq!(value["choiceWhen"][0]["value"], "per-region");
     }
 
     /// 命令的 JSON 形状：`{"kind":"setToggle","id":"unmerge","on":false}`。

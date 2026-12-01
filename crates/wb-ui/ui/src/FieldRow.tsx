@@ -17,8 +17,17 @@ interface Props {
  */
 export function FieldRow({ field, disabled = false, onCommand }: Props): ReactElement {
   const locked = !field.available || disabled;
+  // 路径行独占两行：标签与说明占第一行，路径与按钮占第二行。
+  // 单行时说明会被路径控件挤成窄条，地址也显示不全（用户 2026-12-02 反馈）。
+  const classes = ["row"];
+  if (disabled) {
+    classes.push("row-disabled");
+  }
+  if (field.control.kind === "path") {
+    classes.push("row-path");
+  }
   return (
-    <div className={disabled ? "row row-disabled" : "row"}>
+    <div className={classes.join(" ")}>
       <div className="row-main">
         <div className="row-label">{field.label}</div>
         {field.hint !== null && <div className="row-hint">{field.hint}</div>}
@@ -160,9 +169,9 @@ export function ColorSwatch({
 }
 
 /**
- * 路径：只读展示 + 「打开」/「更改…」。
+ * 路径：只读展示 + 「打开」/「更改」。
  *
- * 打开的是产品自己的数据目录（`ui_open_data_dir`）；「更改…」只发 `pickPath`，
+ * 打开的是产品自己的数据目录（`ui_open_data_dir`）；「更改」只发 `pickPath`，
  * 具体弹框与搬家由后端负责——前端不知道"路径项"背后是什么。
  */
 function PathControl({ field, disabled = false, onCommand }: Props): ReactElement {
@@ -193,7 +202,7 @@ function PathControl({ field, disabled = false, onCommand }: Props): ReactElemen
         disabled={locked}
         onClick={() => onCommand({ kind: "pickPath", id: field.id })}
       >
-        更改…
+        更改
       </button>
     </div>
   );

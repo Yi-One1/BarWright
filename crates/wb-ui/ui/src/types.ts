@@ -25,6 +25,8 @@ export interface Toggle {
   unavailableReason: string | null;
   /** 只有这些开关全部打开时才可操作（灰显但保持可见）；空数组 = 不受影响。 */
   enabledWhen: ToggleId[];
+  /** 只有这些下拉都等于指定值时才可操作（灰显但保持可见）。 */
+  choiceWhen: ChoiceCondition[];
 }
 
 export type Control =
@@ -70,7 +72,7 @@ export interface ColorPair {
 
 /** 卡片里的一行。顺序即显示顺序。 */
 export type Row =
-  | { kind: "toggle"; id: string; label: string; hint: string | null; on: boolean; available: boolean; unavailableReason: string | null; enabledWhen: string[] }
+  | { kind: "toggle"; id: string; label: string; hint: string | null; on: boolean; available: boolean; unavailableReason: string | null; enabledWhen: string[]; choiceWhen: ChoiceCondition[] }
   | ({ kind: "field" } & Field)
   | ({ kind: "colors" } & ColorPair);
 

@@ -668,23 +668,31 @@ pub fn build_model(rt: &Runtime) -> Model {
         vec![
             Row::Field(choice(rt, "color.mode").enabled_when("color.enabled")),
             Row::Toggle(
-                color_toggle(rt, ColorSwitch::RegionIcons).enabled_when("color.enabled"),
+                color_toggle(rt, ColorSwitch::RegionIcons)
+                    .enabled_when("color.enabled")
+                    .enabled_when_choice("color.mode", "per-region"),
             ),
             Row::Field(
                 slider(rt, "color.region-width")
                     .enabled_when("color.enabled")
-                    .enabled_when("color.region-icons"),
+                    .enabled_when("color.region-icons")
+                    .enabled_when_choice("color.mode", "per-region"),
             ),
             Row::Field(
                 choice(rt, "color.region-anchor")
                     .enabled_when("color.enabled")
-                    .enabled_when("color.region-icons"),
+                    .enabled_when("color.region-icons")
+                    .enabled_when_choice("color.mode", "per-region"),
             ),
             Row::Toggle(
-                color_toggle(rt, ColorSwitch::RegionTray).enabled_when("color.enabled"),
+                color_toggle(rt, ColorSwitch::RegionTray)
+                    .enabled_when("color.enabled")
+                    .enabled_when_choice("color.mode", "per-region"),
             ),
             Row::Toggle(
-                color_toggle(rt, ColorSwitch::RegionClock).enabled_when("color.enabled"),
+                color_toggle(rt, ColorSwitch::RegionClock)
+                    .enabled_when("color.enabled")
+                    .enabled_when_choice("color.mode", "per-region"),
             ),
         ],
     );
@@ -963,6 +971,20 @@ mod tests {
                     assert_eq!(f.visible_when, None, "{} 不得再折叠", f.id);
                 }
             }
+        }
+
+        // 全任务栏统一时，粒度下方的所有分区设置都必须灰显（choiceWhen）。
+        for row in &group.rows {
+            let (id, conditions) = match row {
+                Row::Field(f) if f.id.as_str() != "color.mode" => {
+                    (f.id.as_str(), &f.choice_when)
+                }
+                Row::Toggle(t) => (t.id.as_str(), &t.choice_when),
+                _ => continue,
+            };
+            assert_eq!(conditions.len(), 1, "{id} 必须受判定粒度约束");
+            assert_eq!(conditions[0].id.as_str(), "color.mode");
+            assert_eq!(conditions[0].value, "per-region");
         }
     }
 
