@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 51;
+pub const SETTING_COUNT: usize = 52;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,10 +100,13 @@ pub enum SettingKey {
     S61,
     // 7.1 窗口明暗（1，S-62）——追加在末尾，缺项取默认（跟随系统）。
     S62,
+    // 7.2 托盘左键动作（1，S-63）——追加在末尾，缺项取默认（单击打开主界面）。
+    // S-40 / S-51 是旧的「单击动作 / 双击动作」，保留槽位不参与，避免下标错位。
+    S63,
 }
 
 impl SettingKey {
-    /// 全部 51 项，按落盘顺序。
+    /// 全部 52 项，按落盘顺序。
     pub const ALL: [Self; SETTING_COUNT] = [
         Self::S01, Self::S02, Self::S03, Self::S04, Self::S05, Self::S06,
         Self::S10, Self::S11, Self::S12, Self::S13, Self::S14, Self::S15, Self::S16,
@@ -118,6 +121,7 @@ impl SettingKey {
         Self::S58, Self::S59, Self::S60,
         Self::S61,
         Self::S62,
+        Self::S63,
     ];
 
     /// 值表下标。
@@ -150,6 +154,7 @@ impl SettingKey {
             Self::S58 => "S-58", Self::S59 => "S-59", Self::S60 => "S-60",
             Self::S61 => "S-61",
             Self::S62 => "S-62",
+            Self::S63 => "S-63",
         }
     }
 
@@ -210,6 +215,8 @@ impl SettingKey {
             Self::S61 => SettingMeta::dropdown(0, 4),
             // 0 跟随系统 / 1 浅色 / 2 深色。
             Self::S62 => SettingMeta::dropdown(0, 3),
+            // 0 单击打开主界面 / 1 双击打开主界面。
+            Self::S63 => SettingMeta::dropdown(0, 2),
         }
     }
 
@@ -458,7 +465,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exactly_51_settings_with_unique_indices() {
+    fn exactly_52_settings_with_unique_indices() {
         assert_eq!(SettingKey::ALL.len(), SETTING_COUNT);
         let mut seen = [false; SETTING_COUNT];
         for k in SettingKey::ALL {
@@ -487,6 +494,7 @@ mod tests {
         assert_eq!(c.get(SettingKey::S37), 0x38FF_FFFF);
         assert_eq!(c.get(SettingKey::S61), 0, "主题色默认橙");
         assert_eq!(c.get(SettingKey::S62), 0, "明暗默认跟随系统");
+        assert_eq!(c.get(SettingKey::S63), 0, "托盘左键默认单击打开主界面");
     }
 
     #[test]

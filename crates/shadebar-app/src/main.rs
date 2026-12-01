@@ -40,21 +40,17 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 
 use wb_core::identity::{self, ProductIdentity, SHADEBAR};
 use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
-use wb_shell::tray::{TRAY_LBUTTONDBLCLK, TRAY_RBUTTONUP};
+use wb_shell::tray::{is_left_click, is_left_double_click, TRAY_RBUTTONUP};
 use wb_shell::{config_store, logging};
 use wb_ui::{ItemId, Window, WindowSpec};
 
 use crate::config::SettingKey;
 use crate::ipc_server::MAIN_WINDOW_CLASS;
-use crate::tray::{
-    click_plan, is_left_click, ClickPlan, TrayIcon, MENU_AUTOSTART, MENU_EXIT, MENU_OPEN,
-    MENU_VERSION,
-};
+use crate::tray::{TrayIcon, MENU_EXIT, MENU_MAIN, MENU_OPEN, MENU_VERSION};
 
 /// 随影产品版本。**唯一来源是本 crate 的 `Cargo.toml` 的 `[package] version`**。
 ///
@@ -66,14 +62,6 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 窗口线程的 `request_quit` 也投递这条命令（见 `ui::WindowHost`），
 /// 所以它对 crate 内可见。
 pub(crate) const CMD_QUIT: u32 = MENU_EXIT;
-
-/// 挂起的单击到点后投递的命令基址。
-///
-/// 命令号只有低 16 位有效，所以基址取 `0x5200`，用低 12 位携带令牌；
-/// 令牌用来让"上一轮双击之后才到点的旧定时器"自动作废。
-const CMD_TRAY_SINGLE_BASE: u32 = 0x5200;
-/// 令牌掩码。
-const TRAY_TOKEN_MASK: u32 = 0x0FFF;
 
 /// 正常退出。
 const EXIT_OK: u8 = 0;
@@ -157,10 +145,6 @@ struct App {
     runtime: Arc<Mutex<ui::Runtime>>,
     /// 窗口。第一次打开时创建，之后复用（关窗只是隐藏）。
     window: Option<Window>,
-    /// 挂起待执行的单击动作（仅当双击动作不是「无操作」时使用）。
-    pending_single: Option<i64>,
-    /// 每次单击 / 双击都递增，用来作废旧定时器。
-    pending_token: u32,
 }
 
 impl App {
@@ -173,8 +157,6 @@ impl App {
             tray: None,
             runtime: Arc::new(Mutex::new(ui::Runtime::new(id, cfg))),
             window: None,
-            pending_single: None,
-            pending_token: 0,
         };
         if let config_store::LoadOutcome::Corrupt { backup } = outcome {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
@@ -208,20 +190,16 @@ impl App {
 
     fn on_command(&mut self, cmd: u32) -> HostAction {
         match cmd {
+            MENU_MAIN => {
+                self.open_view(ui::WindowView::Main);
+                HostAction::Continue
+            }
             MENU_OPEN => {
                 self.open_view(ui::WindowView::Settings);
                 HostAction::Continue
             }
-            MENU_AUTOSTART => {
-                self.flip_autostart();
-                HostAction::Continue
-            }
             MENU_EXIT => self.quit(),
             MENU_VERSION => HostAction::Continue,
-            other if (CMD_TRAY_SINGLE_BASE..CMD_TRAY_SINGLE_BASE + TRAY_TOKEN_MASK + 1).contains(&other) => {
-                self.fire_pending_single((other - CMD_TRAY_SINGLE_BASE) & TRAY_TOKEN_MASK);
-                HostAction::Continue
-            }
             other => {
                 self.note("菜单", &format!("未知命令 {other}，已忽略"));
                 HostAction::Continue
@@ -242,69 +220,25 @@ impl App {
         HostAction::Exit
     }
 
-    /// 托盘左键事件：按 S-40 / S-51 决定立即执行、挂起等双击，还是执行双击。
+    /// 托盘左键事件：按 S-63 决定是单击还是双击打开主界面。
+    ///
+    /// legacy 托盘消息在一次双击里会先送一次 `LBUTTONUP`：
+    /// * 单击模式：第一次 `LBUTTONUP` 就打开，随后的 `DBLCLK` 不再处理；
+    /// * 双击模式：`LBUTTONUP` 不处理，等 `DBLCLK` 才打开。
     fn on_tray(&mut self, event: u32) {
         if event == TRAY_RBUTTONUP {
             self.show_menu();
             return;
         }
-        if !(is_left_click(event) || event == TRAY_LBUTTONDBLCLK) {
-            return;
-        }
-        let (single, double) = {
-            let runtime = self.lock();
-            (runtime.tray_click_action(), runtime.tray_double_action())
+        let double_mode = self.lock().tray_open_on_double();
+        let hit = if double_mode {
+            is_left_double_click(event)
+        } else {
+            is_left_click(event)
         };
-        match click_plan(single, double, event) {
-            ClickPlan::Immediate(action) => self.left_action(action),
-            ClickPlan::DeferSingle => {
-                self.pending_single = Some(single);
-                self.pending_token = self.pending_token.wrapping_add(1);
-                self.schedule_single(self.pending_token);
-            }
-            ClickPlan::Double(action) => {
-                // 双击命中：取消挂起的单击，旧定时器靠令牌作废。
-                self.pending_single = None;
-                self.pending_token = self.pending_token.wrapping_add(1);
-                self.left_action(action);
-            }
+        if hit {
+            self.open_view(ui::WindowView::Main);
         }
-    }
-
-    /// 安排一次"双击窗口过去之后"的单击投递。
-    fn schedule_single(&self, token: u32) {
-        let Some(hwnd) = self.hwnd else {
-            return;
-        };
-        let raw = hwnd.0 as isize;
-        let cmd = CMD_TRAY_SINGLE_BASE | (token & TRAY_TOKEN_MASK);
-        // SAFETY: 无参数；返回系统双击间隔（毫秒）。
-        let delay = unsafe { GetDoubleClickTime() };
-        let _ = std::thread::Builder::new()
-            .name(String::from("shadebar-tray-single"))
-            .spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(u64::from(delay) + 30));
-                host::post_command_raw(raw, cmd);
-            });
-    }
-
-    /// 定时器到点：只有令牌仍是最新的那一轮才执行。
-    fn fire_pending_single(&mut self, token: u32) {
-        if token != (self.pending_token & TRAY_TOKEN_MASK) {
-            return;
-        }
-        if let Some(action) = self.pending_single.take() {
-            self.left_action(action);
-        }
-    }
-
-    /// 执行一次左键动作：0 打开设置，1 打开托盘菜单，2 无操作。
-    fn left_action(&mut self, action: i64) {
-        let Some(hwnd) = self.hwnd else {
-            return;
-        };
-        let cfg = self.lock().settings.clone();
-        tray::handle_left_action(HWND(hwnd.0), action, &cfg);
     }
 
     /// 弹出托盘右键菜单。
@@ -312,21 +246,7 @@ impl App {
         let Some(hwnd) = self.hwnd else {
             return;
         };
-        let cfg = self.lock().settings.clone();
-        TrayIcon::show_menu(HWND(hwnd.0), &cfg);
-    }
-
-    /// 托盘「开机自启动」取反。走与窗口命令同一条路径。
-    fn flip_autostart(&mut self) {
-        let current = self.lock().settings.get(SettingKey::S02) != 0;
-        {
-            let mut runtime = self.lock();
-            if let Err(e) = runtime.set_toggle(&ItemId::new("autostart"), !current) {
-                runtime.note("自启", &e);
-                return;
-            }
-        }
-        self.publish_model();
+        TrayIcon::show_menu(HWND(hwnd.0));
     }
 
     /// 打开窗口。只有一个窗口：已开就只叫到前面，并按需切页。
@@ -510,12 +430,11 @@ mod tests {
         assert_ne!(SHADEBAR.data_dir, BARWRIGHT.data_dir);
     }
 
-    /// 挂起单击的令牌必须落在命令号低 16 位内，且不与菜单命令重叠。
+    /// 托盘命令必须落在低 16 位，且退出项与菜单 ID 对齐。
     #[test]
-    fn tray_single_command_range_is_valid() {
-        let last = crate::tray::MENU_ID_BASE + 3;
-        assert!(last < CMD_TRAY_SINGLE_BASE, "菜单命令不得与定时器命令重叠");
-        assert!(CMD_TRAY_SINGLE_BASE + TRAY_TOKEN_MASK <= 0xFFFF, "必须落在低 16 位");
+    fn tray_menu_commands_are_valid() {
+        assert_eq!(MENU_MAIN, crate::tray::MENU_ID_BASE);
+        assert!(MENU_VERSION < 0xFFFF);
         assert_eq!(CMD_QUIT, MENU_EXIT);
     }
 }

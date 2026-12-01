@@ -13,14 +13,13 @@
     resources/barwright-icon.png     1024×1024 主图
     scratch/icon-design/final-preview.png  各尺寸在浅底/深底上的实拍预览
 
-小尺寸单独处理：卡片间距加大、去掉描边与阴影、**卡内改纯色**，
-保证 16/24px 仍能看出"三张不同颜色的卡斜向叠放"。
+小尺寸单独处理：卡片间距加大、去掉描边与阴影，但**卡内同样使用渐变**。
 
-为什么 ≤32px 不画渐变（用户问过，记下来免得再猜）：16px 时一张卡只有 ~7px 见方，
-渐变在里面只会变成噪点；更要命的是三张卡在渐变里是**相邻的两段颜色**，
-铺满后彼此几乎同色，卡与卡的边界就消失了。纯色是"各取渐变里最中间那一色"，
-既保住同一套配色，又把卡与卡的色差拉到最大。48px 起才画渐变。
-换配色只需改 CARD_STOPS，三组颜色分别对应左、中、右三张卡。
+为什么所有尺寸都画渐变（2026-12-01 用户验收要求）：
+早先 16–32px 用纯色，理由是"渐变在小尺寸里会变噪点"，但实际效果是任务栏、
+托盘里的小图标与窗口左上角的大图标**不是同一个观感**——小图标看着像三块纯色。
+现在统一从同一条彩虹里裁卡片，缩到 16px 仍是渐变色块，与主图标一致；
+白色描边保留，卡片边界仍然清楚。
 
 用法：python resources/gen_barwright_ico.py
 """
@@ -127,8 +126,6 @@ def render(
     """按目标尺寸渲染一张完整图标（含白底板），返回 RGBA 图。"""
     ss = 4 if size <= 256 else 2
     s = size * ss
-    tiny = size <= 32
-    detailed = size >= 48
 
     canvas = Image.new("RGBA", (s, s), (0, 0, 0, 0))
 
@@ -185,13 +182,10 @@ def render(
     gradient_inset = border_w + round(radius * (1 - 0.5**0.5))
     rainbow = diagonal_gradient(span, [hex_rgb(c) + (255,) for c in stops], inset=gradient_inset)
     for i, (x, y) in enumerate(positions):
-        if not detailed:
-            color = rainbow.getpixel((i * step + side // 2, i * step + side // 2))
-            fill = Image.new("RGBA", (side, side), color)
-            bw = max(2, ss)  # 小尺寸也保留 1 物理像素白边，卡片之间不粘连
-        else:
-            fill = rainbow.crop((i * step, i * step, i * step + side, i * step + side))
-            bw = border_w
+        # 所有尺寸都从同一条彩虹里裁：小图标也要是渐变（用户验收要求）。
+        fill = rainbow.crop((i * step, i * step, i * step + side, i * step + side))
+        # 小尺寸的描边按物理像素给，缩放后仍是 1px；大尺寸用比例宽度。
+        bw = max(2, ss) if size <= 64 else border_w
 
         mask = Image.new("L", (side, side), 0)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, side - 1, side - 1), radius=radius, fill=255)

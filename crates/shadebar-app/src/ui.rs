@@ -49,10 +49,8 @@ const THEME_KEY: &str = "appearance.theme";
 const CLOSE_ACTION_KEY: &str = "app.close-action";
 /// 「启动时最小化」。
 const START_MINIMIZED_KEY: &str = "app.start-minimized";
-/// 「托盘左键单击」。
+/// 「托盘左键动作」：单击还是双击打开主界面。
 const TRAY_CLICK_KEY: &str = "app.tray-click";
-/// 「托盘左键双击」。
-const TRAY_DOUBLE_CLICK_KEY: &str = "app.tray-double-click";
 /// 「开机自启」。
 const AUTOSTART_KEY: &str = "autostart";
 
@@ -74,11 +72,12 @@ const THEME_OPTIONS: [(&str, &str); 3] = [
     ("dark", "深色"),
 ];
 
-/// 托盘左键动作。下标即 S-40 / S-51 的值。
-const TRAY_CLICK_OPTIONS: [(&str, &str); 3] = [
-    ("settings", "打开设置"),
-    ("menu", "打开托盘菜单"),
-    ("none", "无操作"),
+/// 托盘左键动作。下标即 S-63 的值：0 = 单击打开，1 = 双击打开。
+///
+/// S-40 / S-51 是旧的「单击动作 / 双击动作」，槽位保留但不参与（旧配置仍能读回）。
+const TRAY_CLICK_OPTIONS: [(&str, &str); 2] = [
+    ("single", "单击打开主界面"),
+    ("double", "双击打开主界面"),
 ];
 
 /// 颜色项在落盘表里的下标（S-52 ~ S-59），顺序与 `COLOR_FIELDS` 一致。
@@ -127,12 +126,11 @@ const COLOR_SECTION_KEYS: [SettingKey; 26] = [
 ];
 
 /// 「通用」节拥有的配置项。
-const APP_SECTION_KEYS: [SettingKey; 5] = [
+const APP_SECTION_KEYS: [SettingKey; 4] = [
     SettingKey::S02,
     SettingKey::S03,
-    SettingKey::S40,
     SettingKey::S41,
-    SettingKey::S51,
+    SettingKey::S63,
 ];
 
 /// 随影认识的全部开关。
@@ -307,16 +305,10 @@ impl Runtime {
                 "关窗行为",
             ),
             TRAY_CLICK_KEY => (
-                SettingKey::S40,
+                SettingKey::S63,
                 indexed_index(choice, &TRAY_CLICK_OPTIONS)
-                    .ok_or_else(|| format!("未知托盘单击动作：{choice}"))?,
-                "托盘单击动作",
-            ),
-            TRAY_DOUBLE_CLICK_KEY => (
-                SettingKey::S51,
-                indexed_index(choice, &TRAY_CLICK_OPTIONS)
-                    .ok_or_else(|| format!("未知托盘双击动作：{choice}"))?,
-                "托盘双击动作",
+                    .ok_or_else(|| format!("未知托盘左键动作：{choice}"))?,
+                "托盘左键动作",
             ),
             "color.mode" => (
                 SettingKey::S47,
@@ -363,16 +355,10 @@ impl Runtime {
         self.settings.get(SettingKey::S03) != 0
     }
 
-    /// 托盘左键单击动作（S-40）。
+    /// 托盘左键是否需要双击才打开主界面（S-63 == 1）。
     #[must_use]
-    pub fn tray_click_action(&self) -> i64 {
-        self.settings.get(SettingKey::S40)
-    }
-
-    /// 托盘左键双击动作（S-51）。
-    #[must_use]
-    pub fn tray_double_action(&self) -> i64 {
-        self.settings.get(SettingKey::S51)
+    pub fn tray_open_on_double(&self) -> bool {
+        self.settings.get(SettingKey::S63) == 1
     }
 
     /// 把某一节恢复出厂默认值。其它节一个字节都不动。
@@ -626,13 +612,8 @@ pub fn build_model(rt: &Runtime) -> Model {
             Row::Field(close_action_field(rt)),
             Row::Field(tray_click_field(
                 TRAY_CLICK_KEY,
-                "左键单击",
-                rt.settings.get(SettingKey::S40),
-            )),
-            Row::Field(tray_click_field(
-                TRAY_DOUBLE_CLICK_KEY,
-                "左键双击",
-                rt.settings.get(SettingKey::S51),
+                "托盘左键动作",
+                rt.settings.get(SettingKey::S63),
             )),
         ],
     )];
@@ -707,7 +688,7 @@ fn close_action_field(rt: &Runtime) -> Field {
 fn tray_click_field(key: &str, label: &str, value: i64) -> Field {
     let current = TRAY_CLICK_OPTIONS
         .get(usize::try_from(value).unwrap_or(0))
-        .map_or("settings", |(v, _)| *v);
+        .map_or("single", |(v, _)| *v);
     Field::choice(
         ItemId::new(key),
         label,
@@ -975,7 +956,6 @@ mod tests {
                                     | THEME_KEY
                                     | CLOSE_ACTION_KEY
                                     | TRAY_CLICK_KEY
-                                    | TRAY_DOUBLE_CLICK_KEY
                             )
                     }
                     Control::Path { .. } => false,
@@ -986,8 +966,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 5,
-            "三个滑块 + 八个分项色 + 三个着色下拉 + 关窗/单击/双击/主题色/明暗模式"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 4,
+            "三个滑块 + 八个分项色 + 三个着色下拉 + 关窗/托盘左键/主题色/明暗模式"
         );
     }
 
@@ -1122,7 +1102,6 @@ mod tests {
                 START_MINIMIZED_KEY,
                 CLOSE_ACTION_KEY,
                 TRAY_CLICK_KEY,
-                TRAY_DOUBLE_CLICK_KEY,
             ]
         );
         assert_eq!(on(&model, AUTOSTART_KEY), Some(false), "自启默认关");
@@ -1210,17 +1189,18 @@ mod tests {
         assert_eq!(rt.settings.get(SettingKey::S41), 1);
     }
 
-    /// 托盘单击 / 双击动作与旧配置值一一对应。
+    /// 托盘左键动作：默认单击，切成双击后落盘为 S-63 = 1。
     #[test]
     fn tray_click_actions_map_to_settings() {
         let mut rt = runtime();
-        assert_eq!(rt.tray_click_action(), 0);
-        assert_eq!(rt.tray_double_action(), 2);
-        rt.set_choice(&ItemId::new(TRAY_CLICK_KEY), "menu").expect("菜单");
-        assert_eq!(rt.settings.get(SettingKey::S40), 1);
-        rt.set_choice(&ItemId::new(TRAY_DOUBLE_CLICK_KEY), "settings")
-            .expect("设置");
-        assert_eq!(rt.settings.get(SettingKey::S51), 0);
+        assert!(!rt.tray_open_on_double(), "默认单击打开主界面");
+        rt.set_choice(&ItemId::new(TRAY_CLICK_KEY), "double")
+            .expect("双击");
+        assert_eq!(rt.settings.get(SettingKey::S63), 1);
+        assert!(rt.tray_open_on_double());
+        rt.set_choice(&ItemId::new(TRAY_CLICK_KEY), "single")
+            .expect("单击");
+        assert_eq!(rt.settings.get(SettingKey::S63), 0);
         assert!(rt
             .set_choice(&ItemId::new(TRAY_CLICK_KEY), "bogus")
             .is_err());

@@ -53,9 +53,12 @@ use wb_core::identity::{self, ProductIdentity, BARWRIGHT};
 use wb_glom::GlomFeature;
 use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
-use wb_shell::tray::{IconPixels, MenuItem, TrayIcon, TrayOutcome, TrayRequest, TRAY_LBUTTONUP};
+use wb_shell::tray::{
+    is_left_click, is_left_double_click, IconPixels, MenuItem, TrayIcon, TrayOutcome, TrayRequest,
+    TRAY_RBUTTONUP,
+};
 use wb_shell::{config_store, logging};
-use wb_ui::{ItemId, Window, WindowSpec};
+use wb_ui::{Window, WindowSpec};
 
 /// 本 exe 的版本。**唯一来源是本 crate 的 `Cargo.toml`**，不读 workspace，
 /// 也不读 `wb_core::VERSION`（那是家族共享库的版本，与产品版本不同）。
@@ -67,14 +70,12 @@ const WINDOW_CLASS: &str = "BarWright.MainWindow";
 /// 托盘图标 ID（单窗口内唯一）。
 const TRAY_UID: u32 = 1;
 
-/// 菜单命令：切换「不合并」。
-const CMD_TOGGLE_UNMERGE: u32 = 1;
-/// 菜单命令：切换「隐藏标签」。
-const CMD_TOGGLE_HIDE_LABELS: u32 = 2;
-/// 菜单命令：打开功能窗口。
+/// 菜单命令：打开功能窗口（主界面）。
 const CMD_OPEN_WINDOW: u32 = 4;
-/// 菜单命令：打开设置窗口。
+/// 菜单命令：打开设置页。
 const CMD_SETTINGS: u32 = 5;
+/// 菜单命令：版本号（灰显只读项，正常不会收到命令）。
+const CMD_VERSION: u32 = 6;
 /// 菜单命令：退出。
 ///
 /// 新命令**只能追加编号**，不要重排既有的：编号会随日志与验收记录对账，
@@ -249,9 +250,7 @@ impl App {
         match message {
             HostMessage::Command(cmd) => self.on_command(cmd),
             HostMessage::Tray(event) => {
-                if event == TRAY_LBUTTONUP {
-                    self.show_menu();
-                }
+                self.on_tray(event);
                 HostAction::Continue
             }
             HostMessage::Activate => {
@@ -270,14 +269,6 @@ impl App {
 
     fn on_command(&mut self, cmd: u32) -> HostAction {
         match cmd {
-            CMD_TOGGLE_UNMERGE => {
-                self.flip_toggle(ui::Key::Merge);
-                HostAction::Continue
-            }
-            CMD_TOGGLE_HIDE_LABELS => {
-                self.flip_toggle(ui::Key::HideLabels);
-                HostAction::Continue
-            }
             CMD_OPEN_WINDOW => {
                 self.open_view(ui::WindowView::Main);
                 HostAction::Continue
@@ -286,6 +277,7 @@ impl App {
                 self.open_view(ui::WindowView::Settings);
                 HostAction::Continue
             }
+            CMD_VERSION => HostAction::Continue,
             CMD_QUIT => {
                 if let Some(hwnd) = self.hwnd {
                     self.tray.remove(hwnd, TRAY_UID);
@@ -305,74 +297,60 @@ impl App {
         }
     }
 
-    /// 弹出右键菜单。不可用的功能项灰显（点了也不会产生 `WM_COMMAND`）。
+    /// 托盘左键事件：按「托盘左键动作」设置决定单击还是双击打开主界面。
+    ///
+    /// legacy 托盘消息在一次双击里会先送一次 `LBUTTONUP`：
+    /// * 单击模式：第一次 `LBUTTONUP` 就打开，随后的 `DBLCLK` 不再处理；
+    /// * 双击模式：`LBUTTONUP` 不处理，等 `DBLCLK` 才打开。
+    fn on_tray(&mut self, event: u32) {
+        if event == TRAY_RBUTTONUP {
+            self.show_menu();
+            return;
+        }
+        let double_mode = self.lock().settings.tray_click == 1;
+        let hit = if double_mode {
+            is_left_double_click(event)
+        } else {
+            is_left_click(event)
+        };
+        if hit {
+            self.open_view(ui::WindowView::Main);
+        }
+    }
+
+    /// 弹出右键菜单：主窗口 / 设置 / 版本号（灰显）/ 退出。
     fn show_menu(&mut self) {
         let Some(hwnd) = self.hwnd else {
             return;
         };
-        let ready = self.lock().ready();
-        let settings = self.lock().settings;
-        let unmerge_label = String::from("合并任务栏图标");
-        let hide_label = String::from("隐藏标签");
-        let window_label = String::from("打开功能窗口…");
-        let settings_label = String::from("设置…");
-        let quit_label = String::from("退出");
-        let (checked, grayed) = menu_flags(&settings, ready);
+        let version = format!("版本 v{VERSION}");
         let items = [
             MenuItem {
-                id: CMD_TOGGLE_UNMERGE,
-                text: &unmerge_label,
-                checked: checked[0],
-                grayed: grayed[0],
-            },
-            MenuItem {
-                id: CMD_TOGGLE_HIDE_LABELS,
-                text: &hide_label,
-                checked: checked[1],
-                grayed: grayed[1],
-            },
-            MenuItem {
                 id: CMD_OPEN_WINDOW,
-                text: &window_label,
+                text: "主窗口",
                 checked: false,
                 grayed: false,
             },
             MenuItem {
                 id: CMD_SETTINGS,
-                text: &settings_label,
+                text: "设置",
                 checked: false,
                 grayed: false,
             },
             MenuItem {
+                id: CMD_VERSION,
+                text: &version,
+                checked: false,
+                grayed: true,
+            },
+            MenuItem {
                 id: CMD_QUIT,
-                text: &quit_label,
+                text: "退出",
                 checked: false,
                 grayed: false,
             },
         ];
         TrayIcon::show_menu(hwnd, &items);
-    }
-
-    /// 托盘上把开关取反。**走的是与窗口命令同一条路径**（[`ui::Runtime::set_toggle`]），
-    /// 两个入口不会各写一套逻辑。
-    fn flip_toggle(&mut self, key: ui::Key) {
-        {
-            let mut runtime = self.lock();
-            let current = match key {
-                // 界面上的「合并」是落盘位的反：勾选状态 = !unmerge。
-                ui::Key::Merge => !runtime.settings.unmerge,
-                ui::Key::HideLabels => runtime.settings.hide_labels,
-                // 托盘菜单没有「开机自启」项；这里只为穷尽匹配。
-                ui::Key::Autostart => runtime.settings.autostart,
-                ui::Key::Color(switch) => runtime.settings.color.get(switch),
-            };
-            if let Err(e) = runtime.set_toggle(&ItemId::new(key.id()), !current) {
-                runtime.note("功能", &e);
-                return;
-            }
-        }
-        // 系统状态变了，窗口上显示的值得跟着变。
-        self.publish_model();
     }
 
     /// 打开窗口。只有一个窗口：已开就只叫到前面，并按需切到功能页或设置页。
@@ -500,15 +478,6 @@ fn view_name(view: ui::WindowView) -> &'static str {
     }
 }
 
-/// 菜单项状态：`(勾选, 灰显)`，下标与菜单顺序一致。
-///
-/// 功能不可用时不隐藏开关（用户要知道有这个功能），但一律灰显——
-/// 灰显项不会产生 `WM_COMMAND`，避免"点了没反应"。
-fn menu_flags(cfg: &settings::Settings, ready: bool) -> ([bool; 2], [bool; 2]) {
-    // 菜单勾选状态与界面同一口径：「合并」= 落盘位的反。
-    ([!cfg.unmerge, cfg.hide_labels], [!ready, !ready])
-}
-
 /// `--version` 的一行输出：`<全名> v<版本>`，例如 `栏匠 BarWright v0.3.0`。
 ///
 /// 纯函数：不碰 stdout，便于单测锁死格式（版本号变了、名字拼错了都要能被测出来）。
@@ -590,7 +559,7 @@ fn help_text(id: &ProductIdentity) -> String {
     format!(
         "{name} v{version}\n\
          \n\
-         Windows 11 任务栏综合工具（常驻托盘：左键图标打开菜单，菜单里可打开窗口并切到功能页或设置页）。\n\
+         Windows 11 任务栏综合工具（常驻托盘：左键单击或双击打开主界面，可在设置里选择；右键打开菜单）。\n\
          \n\
          用法:\n\
          \x20 barwright-app             启动并常驻托盘\n\
@@ -624,11 +593,10 @@ mod tests {
     /// 托盘菜单命令号只能追加，不能重排：日志与历史验收记录都按它对账。
     #[test]
     fn tray_menu_commands_are_stable() {
-        assert_eq!(CMD_TOGGLE_UNMERGE, 1);
-        assert_eq!(CMD_TOGGLE_HIDE_LABELS, 2);
         assert_eq!(CMD_QUIT, 3);
         assert_eq!(CMD_OPEN_WINDOW, 4);
         assert_eq!(CMD_SETTINGS, 5);
+        assert_eq!(CMD_VERSION, 6);
     }
 
     #[test]
@@ -728,27 +696,6 @@ mod tests {
         assert!(text.contains(&format!("当前版本    : v{VERSION}")), "{text}");
         assert!(text.contains("安装版      : 否"), "{text}");
         assert!(text.contains("可一键安装  : 否"), "{text}");
-    }
-
-    /// 功能不可用时两个开关都必须灰显；可用时灰显解除、勾选跟随配置。
-    ///
-    /// 勾选必须与窗口里一致：「合并」勾上 = 落盘位 `unmerge` 为 `false`。
-    /// 托盘与窗口是同一状态的两个入口，两边口径反了就是最容易被忽略的那类 bug。
-    #[test]
-    fn menu_graying_follows_feature_availability() {
-        let cfg = sample_settings(); // unmerge = true（即「不合并」）
-        let (checked, grayed) = menu_flags(&cfg, true);
-        assert_eq!(checked, [false, false], "不合并时「合并」不得打勾");
-        assert_eq!(grayed, [false, false], "可用时不得灰显");
-
-        let merged = settings::Settings {
-            unmerge: false,
-            ..settings::Settings::default()
-        };
-        assert_eq!(menu_flags(&merged, true).0[0], true, "合并时「合并」必须打勾");
-
-        let (_, grayed) = menu_flags(&cfg, false);
-        assert_eq!(grayed, [true, true], "不可用时所有功能项都必须灰显");
     }
 
     /// 退出时一定走还原路径；"没记录过就什么都不做"由 `wb-glom` 的

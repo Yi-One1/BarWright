@@ -17,7 +17,7 @@ use wb_recolor::settings::ColorSettings;
 use wb_shell::config_store;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_THEME + 1;
+pub const ITEM_COUNT: usize = ITEM_TRAY_CLICK + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -45,6 +45,9 @@ pub const ITEM_CLOSE_ACTION: usize = ITEM_AUTOSTART + 1;
 
 /// 「窗口明暗模式」的下标。追加在尾部，缺项取默认（跟随系统）。
 pub const ITEM_THEME: usize = ITEM_CLOSE_ACTION + 1;
+
+/// 「托盘左键动作」的下标。追加在尾部，缺项取默认（单击打开主界面）。
+pub const ITEM_TRAY_CLICK: usize = ITEM_THEME + 1;
 
 /// 点功能窗口右上角关闭按钮时的行为。
 ///
@@ -123,6 +126,33 @@ pub const THEME_OPTIONS: [(&str, &str); 3] = [
 /// 默认明暗：跟随系统。
 pub const DEFAULT_THEME: i64 = 0;
 
+/// 托盘左键动作：`(落盘值用的键, 界面上的名字)`。下标即落盘值。
+pub const TRAY_CLICK_OPTIONS: [(&str, &str); 2] = [
+    ("single", "单击打开主界面"),
+    ("double", "双击打开主界面"),
+];
+
+/// 默认托盘左键动作：单击。
+pub const DEFAULT_TRAY_CLICK: i64 = 0;
+
+/// 由键反查托盘左键动作的下标；未知键返回 `None`。
+#[must_use]
+pub fn tray_click_index(key: &str) -> Option<i64> {
+    TRAY_CLICK_OPTIONS
+        .iter()
+        .position(|(k, _)| *k == key)
+        .map(|i| i as i64)
+}
+
+/// 由下标取托盘左键动作的键；越界返回默认（单击）。
+#[must_use]
+pub fn tray_click_key(index: i64) -> &'static str {
+    TRAY_CLICK_OPTIONS
+        .get(usize::try_from(index).unwrap_or(usize::MAX))
+        .unwrap_or(&TRAY_CLICK_OPTIONS[0])
+        .0
+}
+
 /// 由键反查明暗模式的下标；未知键返回 `None`。
 #[must_use]
 pub fn theme_index(key: &str) -> Option<i64> {
@@ -176,6 +206,8 @@ pub struct Settings {
     pub close_action: CloseAction,
     /// 窗口明暗模式下标（见 [`THEME_OPTIONS`]）。
     pub theme: i64,
+    /// 托盘左键动作下标（见 [`TRAY_CLICK_OPTIONS`]）：0 单击、1 双击。
+    pub tray_click: i64,
 }
 
 impl Settings {
@@ -207,6 +239,11 @@ impl Settings {
                 .copied()
                 .unwrap_or(DEFAULT_THEME)
                 .clamp(0, THEME_OPTIONS.len() as i64 - 1),
+            tray_click: values
+                .get(ITEM_TRAY_CLICK)
+                .copied()
+                .unwrap_or(DEFAULT_TRAY_CLICK)
+                .clamp(0, TRAY_CLICK_OPTIONS.len() as i64 - 1),
         }
     }
 
@@ -219,6 +256,7 @@ impl Settings {
         values.push(on_off(self.autostart));
         values.push(self.close_action.index());
         values.push(self.theme);
+        values.push(self.tray_click);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -296,6 +334,10 @@ mod tests {
             "关窗行为默认隐藏到托盘"
         );
         assert_eq!(values[ITEM_THEME], DEFAULT_THEME, "明暗默认跟随系统");
+        assert_eq!(
+            values[ITEM_TRAY_CLICK], DEFAULT_TRAY_CLICK,
+            "托盘左键默认单击打开主界面"
+        );
     }
 
     /// 开机自启与关窗行为必须能原样往返，且未知键不许被猜成某个值。
@@ -338,6 +380,29 @@ mod tests {
             "缺项时关窗行为默认隐藏到托盘"
         );
         assert_eq!(parsed.theme, DEFAULT_THEME, "缺项时明暗默认跟随系统");
+        assert_eq!(
+            parsed.tray_click, DEFAULT_TRAY_CLICK,
+            "缺项时托盘左键默认单击"
+        );
+    }
+
+    /// 托盘左键动作必须能原样往返，未知键不许被猜成某个值。
+    #[test]
+    fn tray_click_roundtrips_and_rejects_unknown() {
+        let settings = Settings {
+            tray_click: tray_click_index("double").expect("双击是合法选项"),
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_values(&settings.to_values()), settings);
+        assert_eq!(tray_click_key(settings.tray_click), "double");
+        assert_eq!(tray_click_index("triple"), None);
+        // 手工改坏的配置夹回合法范围。
+        let mut values = Settings::default().to_values();
+        values[ITEM_TRAY_CLICK] = 99;
+        assert_eq!(
+            Settings::from_values(&values).tray_click,
+            TRAY_CLICK_OPTIONS.len() as i64 - 1
+        );
     }
 
     /// 明暗模式必须能原样往返，未知键不许被猜成某个值。

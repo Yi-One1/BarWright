@@ -59,6 +59,9 @@ const THEME_KEY: &str = "appearance.theme";
 /// 「关闭窗口时怎么做」的稳定键。
 const CLOSE_ACTION_KEY: &str = "app.close-action";
 
+/// 「托盘左键动作」的稳定键：单击或双击打开主界面。
+const TRAY_CLICK_KEY: &str = "app.tray-click";
+
 /// 「数据目录」的稳定键。
 pub(crate) const DATA_DIR_KEY: &str = "app.data-dir";
 
@@ -307,6 +310,19 @@ impl Runtime {
             }
             return Ok(());
         }
+        // 托盘左键动作同样是产品自己的设置。
+        if key == TRAY_CLICK_KEY {
+            let index = settings::tray_click_index(choice)
+                .ok_or_else(|| format!("托盘左键动作没有「{choice}」这个选项"))?;
+            if self.settings.tray_click != index {
+                self.settings.tray_click = index;
+                let label = settings::TRAY_CLICK_OPTIONS[index as usize].1;
+                self.note("配置", &format!("托盘左键动作 → {label}，已保存"));
+                self.config_version = self.config_version.saturating_add(1);
+                self.save_quietly();
+            }
+            return Ok(());
+        }
         let options = choice_options(key).ok_or_else(|| format!("未知控件：{id}"))?;
         if !options.iter().any(|(v, _)| *v == choice) {
             return Err(format!("{} 没有「{choice}」这个选项", field_title(key).unwrap_or(key)));
@@ -410,6 +426,7 @@ impl Runtime {
                 }
                 self.settings.autostart = false;
                 self.settings.close_action = settings::CloseAction::HideToTray;
+                self.settings.tray_click = defaults.tray_click;
             }
             SectionId::About => {
                 return Err(String::from("「关于」没有可恢复的默认设置"));
@@ -878,6 +895,7 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         vec![
             Row::Toggle(autostart_toggle(rt)),
             Row::Field(close_action_field(rt)),
+            Row::Field(tray_click_field(rt)),
             Row::Field(data_dir_field()),
         ],
     )];
@@ -936,6 +954,20 @@ fn close_action_field(rt: &Runtime) -> Field {
         ItemId::new(CLOSE_ACTION_KEY),
         "关闭窗口时",
         rt.settings.close_action.key(),
+        options,
+    )
+}
+
+/// 托盘左键动作下拉。
+fn tray_click_field(rt: &Runtime) -> Field {
+    let options: Vec<ChoiceOption> = settings::TRAY_CLICK_OPTIONS
+        .iter()
+        .map(|(value, label)| ChoiceOption::new(*value, *label))
+        .collect();
+    Field::choice(
+        ItemId::new(TRAY_CLICK_KEY),
+        "托盘左键动作",
+        settings::tray_click_key(rt.settings.tray_click),
         options,
     )
 }
@@ -1148,9 +1180,13 @@ mod tests {
                 let known = match &field.control {
                     Control::Number { .. } => rt.settings.color.number(key).is_some(),
                     Control::Color { .. } => rt.settings.color.color(key).is_some(),
-                    // 主题色、明暗模式与关窗行为是产品自己的选项，不在着色功能里。
+                    // 主题色、明暗模式、关窗行为与托盘左键动作是产品自己的选项，
+                    // 不在着色功能里。
                     Control::Choice { .. }
-                        if key == ACCENT_KEY || key == THEME_KEY || key == CLOSE_ACTION_KEY =>
+                        if key == ACCENT_KEY
+                            || key == THEME_KEY
+                            || key == CLOSE_ACTION_KEY
+                            || key == TRAY_CLICK_KEY =>
                     {
                         true
                     }
@@ -1164,8 +1200,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 4,
-            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 明暗 + 关窗行为 + 数据目录"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 5,
+            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
         );
     }
 
@@ -1441,7 +1477,7 @@ mod tests {
                 Row::Colors(p) => p.id.as_str(),
             })
             .collect();
-        assert_eq!(ids, vec!["autostart", CLOSE_ACTION_KEY, DATA_DIR_KEY]);
+        assert_eq!(ids, vec!["autostart", CLOSE_ACTION_KEY, TRAY_CLICK_KEY, DATA_DIR_KEY]);
         assert_eq!(on(&model, "autostart"), Some(false), "开机自启默认关");
 
         // 数据目录以只读路径控件出现，值与后端解析出的目录一致。
@@ -1495,6 +1531,7 @@ mod tests {
         rt.settings.theme = 2;
         rt.settings.close_action = settings::CloseAction::Quit;
         rt.settings.autostart = true;
+        rt.settings.tray_click = 1;
 
         rt.reset_section(SectionId::Appearance).expect("外观可恢复默认");
         assert_eq!(rt.settings.accent, 0, "外观恢复成默认橙");
@@ -1512,6 +1549,7 @@ mod tests {
             "通用恢复默认关窗行为"
         );
         assert!(!rt.settings.autostart, "通用恢复默认关闭开机自启");
+        assert_eq!(rt.settings.tray_click, 0, "通用恢复默认单击打开主界面");
         assert!(!rt.settings.unmerge, "恢复通用不许碰任务栏");
         assert!(!rt.settings.hide_labels, "恢复通用不许碰任务栏");
     }

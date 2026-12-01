@@ -1,30 +1,27 @@
-//! 随影的托盘：统一图标、4 项菜单与左键动作。
+//! 随影的托盘：统一图标、4 项菜单与左键语义。
 //!
 //! 挂载/更新、图标位图生成、菜单弹出与单击/双击判别都在 `wb_shell::tray`；
-//! 本文件只保留**随影自己的**东西：托盘 ID、菜单命令 ID、文案与左键动作语义。
+//! 本文件只保留**随影自己的**东西：托盘 ID、菜单命令 ID 与文案。
 //!
 //! * 图标自 C 组起与栏匠统一：优先从本 exe 的 `1 ICON "barwright.ico"` 资源
 //!   取 16×16 像素；取不到时回退到程序生成的 A·对分图案，绝不挂空白图标。
-//! * 菜单 4 项：打开设置 / 开机自启动（勾选）/ 版本号（灰显）/ 退出。
-//! * S-40 左键单击、S-51 左键双击各三选一；双击动作非「无操作」时单击会等待
-//!   双击窗口（`click_plan`），由装配点负责挂起与取消。
+//! * 菜单固定 4 项：主窗口 / 设置 / 版本号（灰显）/ 退出。
+//! * 左键单击或双击打开主界面，由 S-63 选择；判定在装配点（`main.rs`）。
 //! * 权限模型：全程普通权限，无 `runas`、无提权入口（FR-20 / NFR-11）。
 
 use wb_core::PRODUCT_NAME;
 use windows::Win32::Foundation::HWND;
 
-use crate::config::{Config, SettingKey};
-
-pub use wb_shell::tray::{click_plan, is_left_click, ClickPlan, IconPixels};
+pub use wb_shell::tray::IconPixels;
 
 /// 托盘图标 ID（本进程唯一）。
 pub const TRAY_UID: u32 = 1;
 /// 托盘菜单命令 ID 基址。
 pub const MENU_ID_BASE: u32 = 0x5100;
-/// 打开设置。
-pub const MENU_OPEN: u32 = 0x5100;
-/// 开机自启动（勾选项）。
-pub const MENU_AUTOSTART: u32 = 0x5101;
+/// 打开功能页（主窗口）。
+pub const MENU_MAIN: u32 = 0x5100;
+/// 打开设置页。
+pub const MENU_OPEN: u32 = 0x5101;
 /// 版本号（灰显只读项，不发命令，仅展示）。
 pub const MENU_VERSION: u32 = 0x5102;
 /// 退出。
@@ -77,13 +74,12 @@ impl TrayIcon {
         );
     }
 
-    /// 弹出 4 项右键菜单：设置 / 开机启动 / 版本号（灰显）/ 退出。
-    pub fn show_menu(hwnd: HWND, cfg: &Config) {
-        let autostart = cfg.get(SettingKey::S02) != 0;
+    /// 弹出 4 项右键菜单：主窗口 / 设置 / 版本号（灰显）/ 退出。
+    pub fn show_menu(hwnd: HWND) {
         let version = format!("版本 v{}", env!("CARGO_PKG_VERSION"));
         let rows: [(u32, &str, bool, bool); 4] = [
-            (MENU_OPEN, "打开设置", false, false),
-            (MENU_AUTOSTART, "开机自启动", autostart, false),
+            (MENU_MAIN, "主窗口", false, false),
+            (MENU_OPEN, "设置", false, false),
             (MENU_VERSION, version.as_str(), false, true),
             (MENU_EXIT, "退出", false, false),
         ];
@@ -97,23 +93,6 @@ impl TrayIcon {
             })
             .collect();
         wb_shell::tray::TrayIcon::show_menu(hwnd, &items);
-    }
-}
-
-/// S-40 / S-51 左键动作：0=打开设置，1=打开托盘菜单，2=无操作。
-pub fn handle_left_action(hwnd: HWND, action: i64, cfg: &Config) {
-    match action {
-        0 => {
-            // 交给主窗口的激活消息，与单实例激活走同一条路径。
-            let _ = wb_shell::single_instance::post_to_main(
-                hwnd,
-                wb_shell::host::ACTIVATE_MSG,
-                0,
-                0,
-            );
-        }
-        1 => TrayIcon::show_menu(hwnd, cfg),
-        _ => {}
     }
 }
 
@@ -221,24 +200,12 @@ mod tests {
 
     #[test]
     fn four_menu_ids_are_sequential_and_unique() {
-        let ids = [MENU_OPEN, MENU_AUTOSTART, MENU_VERSION, MENU_EXIT];
+        let ids = [MENU_MAIN, MENU_OPEN, MENU_VERSION, MENU_EXIT];
         for (i, id) in ids.iter().enumerate() {
             assert_eq!(*id, MENU_ID_BASE + i as u32);
         }
         assert_eq!(ids[0], 0x5100);
         assert_eq!(ids[3], 0x5103);
-    }
-
-    /// 双击默认「无操作」，不改变单击手感。
-    #[test]
-    fn tray_click_defaults_are_documented() {
-        let cfg = Config::default();
-        assert_eq!(cfg.get(SettingKey::S40), 0, "左键单击默认打开设置");
-        assert_eq!(cfg.get(SettingKey::S51), 2, "左键双击默认无操作");
-        for key in [SettingKey::S40, SettingKey::S51] {
-            let m = key.meta();
-            assert_eq!((m.min, m.max), (0, 2));
-        }
     }
 
     /// 像素缓冲边长必须与壳一致，否则 `copy_from_slice` 会当场 panic。

@@ -8,7 +8,12 @@ rem It does not use build.ps1, so the dist\ release archives are left untouched.
 rem Why not just double-click the exe: the copy in release\ is whatever was
 rem compiled last time. This script guarantees "what you see is the current code".
 
-echo [1/3] Checking payload DLL ...
+echo [1/4] Stopping running BarWright / ShadeBar ...
+rem 两个产品会抢同一份任务栏 XAML，预览前一律关掉：
+rem 既避免旧进程占住 exe 导致 cargo 无法覆盖，也避免新旧载荷互相顶掉。
+powershell -NoProfile -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'barwright-app' -or $_.ProcessName -eq 'shadebar-app' -or $_.ProcessName -like '*BarWright*' -or $_.ProcessName -like '*ShadeBar*' } | Stop-Process -Force -ErrorAction SilentlyContinue"
+
+echo [2/4] Checking payload DLL ...
 if not exist "payload\build\ShadeBarTap.dll" (
     echo.
     echo   payload\build\ShadeBarTap.dll is missing.
@@ -19,7 +24,7 @@ if not exist "payload\build\ShadeBarTap.dll" (
     exit /b 1
 )
 
-echo [2/3] Building latest code (release) ...
+echo [3/4] Building latest code (release) ...
 cargo build --release --bin barwright-app
 if errorlevel 1 (
     echo.
@@ -30,11 +35,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [3/3] Stopping old instances and starting ...
-rem Single-instance mutex: a live old instance makes the new one exit at once.
-rem Clear both names: barwright-app.exe from target\, and the published copy in dist\.
-powershell -NoProfile -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'barwright-app' -or $_.ProcessName -like '*BarWright*' } | Stop-Process -Force -ErrorAction SilentlyContinue"
-
+echo [4/4] Starting ...
+rem 旧实例已在构建前停掉：单实例互斥体不会再让新进程立刻退出。
 start "" "%~dp0target\x86_64-pc-windows-msvc\release\barwright-app.exe" --settings
 
 echo.
