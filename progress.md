@@ -58,7 +58,7 @@
 | 内部库版本 | workspace `[workspace.package] version = 1.6.0`，**只管内部 crate**，不参与产品版本 |
 | GitHub 仓库 | `Yi-One1/BarWright`（原名 `Yi-One1/ShadeBar`，2026-11-30 改名，旧地址自动跳转，历史 Release 与下载链接全部保留） |
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
-| 最新发布 | 随影 `v1.6.0`：`随影ShadeBar_v1.6.0.exe`（3661312 B）+ `_setup.exe`（1461142 B）。栏匠 `barwright-v0.4.0`：`栏匠BarWright_v0.4.0.exe`（3671040 B）+ `_setup.exe`（1464919 B）。四个资产各带 `.sha256` |
+| 最新发布 | 随影 `v1.6.0`：`随影ShadeBar_v1.6.0.exe`（3661312 B）+ `_setup.exe`（1461101 B）。栏匠 `barwright-v0.4.0`：`栏匠BarWright_v0.4.0.exe`（3671040 B）+ `_setup.exe`（1464401 B）。四个资产各带 `.sha256`；GitHub 上资产名不含中文（`ShadeBar_v1.6.0.exe` 等） |
 | 历史发布 | 随影 v1.3.0 ~ v1.5.6 全部完好（v1.5.6 及更早资产是旧 ASCII 名）；栏匠 0.1.0 ~ 0.3.0 从未发布，只在 `dist/` 存档 |
 | 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 未处理（见 §4.3） |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
