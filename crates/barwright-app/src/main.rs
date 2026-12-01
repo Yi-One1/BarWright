@@ -1,13 +1,14 @@
-//! 栏匠 BarWright 进程入口 —— **阶段二 G1：设置窗口接上**。
+//! 栏匠 BarWright 进程入口 —— 常驻托盘 + 单窗口（功能页 / 设置页）。
 //!
 //! # 现在有什么
 //!
 //! * 双击 = 单实例常驻托盘；第二次双击只唤醒既有实例；
-//! * 托盘右键菜单：两个功能开关（不可用时灰显）+ 打开设置 + 退出；
-//! * **设置窗口**（本轮新增）：Tauri 窗口，跑在独立线程上，与随影共用同一套前端；
-//!   栏匠这一版只开「任务栏」与「关于」两节，写着色与程序的那几节在 G2/G3 接进来；
+//! * 托盘右键菜单：两个功能开关（不可用时灰显）+ 打开功能页 + 打开设置页 + 退出；
+//! * **一个 Tauri 窗口**，跑在独立线程上，与随影共用同一套前端；窗口内分两页：
+//!   功能页（任务栏图标 / 颜色自适应）与设置页（通用 / 外观 / 关于），
+//!   左下角「设置」进入设置页，设置页同一位置「返回」；
 //! * 「不合并」= 写系统 `TaskbarGlomLevel=2` 并广播，关闭时还原用户原值；
-//! * 「隐藏标签」= 释放并注入独立载荷 `GlomTap`，状态经 `labels.state` 下发给载荷；
+//! * 「隐藏标签」= 与着色共用同一个载荷，状态经 IPC 下发；
 //! * 配置落 `%LOCALAPPDATA%\BarWright\config.json`，日志落同目录；
 //! * `--version` / `--status` / `--help` 保留，供脚本与验收使用。
 //!
@@ -19,7 +20,7 @@
 //! # 退出时的系统还原
 //!
 //! 两个开关都在退出时**把系统还给原状**，但**不动配置**——配置记的是用户意愿，
-//! 下次启动仍按它重新应用（与「设置窗口关掉不丢设置」是同一套语义）：
+//! 下次启动仍按它重新应用（与「窗口关掉不丢设置」是同一套语义）：
 //!
 //! * 「隐藏标签」随载荷一起还原：停服务时载荷先把 `Visibility` 写回 `Visible`，
 //!   再把画刷还原，然后待命。不留一个"按钮没有字"的状态给下一次启动之外的时机收拾；
@@ -52,7 +53,7 @@ use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
 use wb_shell::tray::{IconPixels, MenuItem, TrayIcon, TrayOutcome, TrayRequest, TRAY_LBUTTONUP};
 use wb_shell::{config_store, logging};
-use wb_ui::{ItemId, Window, WindowDef, WindowSpec};
+use wb_ui::{ItemId, Window, WindowSpec};
 
 /// 本 exe 的版本。**唯一来源是本 crate 的 `Cargo.toml`**，不读 workspace，
 /// 也不读 `wb_core::VERSION`（那是家族共享库的版本，与产品版本不同）。
@@ -180,7 +181,7 @@ struct App {
     tip: String,
     /// 与窗口线程共享的运行期状态。
     runtime: Arc<Mutex<ui::Runtime>>,
-    /// 设置窗口。第一次打开时创建，之后复用（关窗只是隐藏）。
+    /// 窗口。第一次打开时创建，之后复用（关窗只是隐藏）。
     window: Option<Window>,
 }
 
@@ -341,57 +342,38 @@ impl App {
         self.publish_model();
     }
 
-    /// 打开某个窗口。两个窗口共用一条 Tauri 线程，第一次打开时一起建好，
-    /// 之后只把用户要的那个叫到前面。
+    /// 打开窗口。只有一个窗口：已开就只叫到前面，并按需切到功能页或设置页。
     fn open_view(&mut self, view: ui::WindowView) {
         if let Some(window) = &self.window {
-            window.show_window(view.label());
+            window.show();
+            // 已经开着时前端已加载，直接让它切页。
+            window.notify("navigate", String::from(view.as_str()));
             return;
         }
-        let hwnd = self.hwnd.map(|h| h.0 as isize);
-        let main_host = Arc::new(ui::WindowHost::new(
+        let host = Arc::new(ui::WindowHost::new(
             Arc::clone(&self.runtime),
-            ui::WindowView::Main,
-            hwnd,
+            self.hwnd.map(|h| h.0 as isize),
         ));
-        let settings_host = Arc::new(ui::WindowHost::new(
-            Arc::clone(&self.runtime),
-            ui::WindowView::Settings,
-            hwnd,
-        ));
-        let main_spec = WindowSpec::new(self.id.full_name());
-        let settings_spec = WindowSpec::new(format!("{} 设置", self.id.full_name()))
-            .with_label(ui::WindowView::Settings.label())
-            .with_size(920.0, 660.0);
-        let mut defs = vec![
-            WindowDef::new(main_spec, main_host),
-            WindowDef::new(settings_spec, settings_host),
-        ];
-        // 只显示用户要的那个，另一个建好但先藏着——省的以后再建一次 WebView2。
-        for def in &mut defs {
-            def.visible = def.spec.label == view.label();
-        }
-        match Window::open_many(defs) {
+        // 刚建窗口时前端还没加载，事件会丢；先把页面存进装配点，由前端主动取。
+        host.set_initial_page(view);
+        let host_dyn: Arc<dyn wb_ui::UiHost> = host;
+        match Window::open(host_dyn, WindowSpec::new(self.id.full_name())) {
             Ok(window) => {
                 self.window = Some(window);
-                self.note("窗口", &format!("{}已打开", view_name(view)));
+                self.note("窗口", &format!("窗口已打开（{}）", view_name(view)));
             }
-            Err(e) => self.note("窗口", &format!("{}打不开：{e}", view_name(view))),
+            Err(e) => self.note("窗口", &format!("窗口打不开：{e}")),
         }
     }
 
-    /// 把当前状态推给两个窗口（窗口没开着时是空操作）。
+    /// 把当前状态推给窗口（窗口没开着时是空操作）。
     fn publish_model(&self) {
-        let (main, settings) = {
+        let model = {
             let runtime = self.lock();
-            (
-                ui::build_model(&runtime),
-                ui::build_settings_model(&runtime),
-            )
+            ui::build_model(&runtime)
         };
         if let Some(window) = &self.window {
-            window.publish_to(wb_ui::MAIN_LABEL, &main);
-            window.publish_to(wb_ui::SETTINGS_LABEL, &settings);
+            window.publish(&model);
         }
     }
 
@@ -477,11 +459,11 @@ impl App {
     }
 }
 
-/// 窗口的中文名，只用于日志。
+/// 页面的中文名，只用于日志。
 fn view_name(view: ui::WindowView) -> &'static str {
     match view {
-        ui::WindowView::Main => "功能窗口",
-        ui::WindowView::Settings => "设置窗口",
+        ui::WindowView::Main => "功能页",
+        ui::WindowView::Settings => "设置页",
     }
 }
 
@@ -520,7 +502,7 @@ fn status_lines(
     vec![
         format!("产品        : {}", id.full_name()),
         format!("版本        : v{VERSION}"),
-        String::from("启动形态    : 常驻托盘 + 功能窗口 / 设置窗口"),
+        String::from("启动形态    : 常驻托盘 + 单窗口（功能页 / 设置页）"),
         format!("数据目录    : {data_dir}"),
         format!("单实例互斥体: {}", id.mutex),
         format!("激活管道    : {}", id.activate_pipe),
@@ -551,11 +533,11 @@ fn help_text(id: &ProductIdentity) -> String {
     format!(
         "{name} v{version}\n\
          \n\
-         Windows 11 任务栏综合工具（常驻托盘：左键图标打开菜单，菜单里可打开功能窗口与设置窗口）。\n\
+         Windows 11 任务栏综合工具（常驻托盘：左键图标打开菜单，菜单里可打开窗口并切到功能页或设置页）。\n\
          \n\
          用法:\n\
          \x20 barwright-app             启动并常驻托盘\n\
-         \x20 barwright-app --settings  启动并直接打开设置窗口（适合做快捷方式）\n\
+         \x20 barwright-app --settings  启动并直接进入设置页（适合做快捷方式）\n\
          \x20 barwright-app --version   打印产品名与版本\n\
          \x20 barwright-app --status    打印数据目录 / 互斥体 / 管道名 / 功能可用性\n\
          \x20 barwright-app --help      打印本说明\n\

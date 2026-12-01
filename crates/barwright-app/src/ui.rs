@@ -52,7 +52,7 @@ use crate::VERSION;
 /// 由本产品自己解释。
 const ACCENT_KEY: &str = "appearance.accent";
 
-/// 「关闭功能窗口时怎么做」的稳定键。
+/// 「关闭窗口时怎么做」的稳定键。
 const CLOSE_ACTION_KEY: &str = "app.close-action";
 
 /// 内嵌的着色载荷。与随影是**同一个 DLL**，但释放到栏匠自己的数据目录，
@@ -265,7 +265,7 @@ impl Runtime {
                     .iter()
                     .find(|(value, _, _)| *value == next.key())
                     .map_or(next.key(), |(_, label, _)| *label);
-                self.note("配置", &format!("关闭功能窗口时 → {label}，已保存"));
+                self.note("配置", &format!("关闭窗口时 → {label}，已保存"));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
             }
@@ -303,7 +303,7 @@ impl Runtime {
         Ok(())
     }
 
-    /// 功能窗口点关闭按钮时该怎么做。设置窗口永远隐藏自己，不读这个值。
+    /// 窗口点关闭按钮时该怎么做。
     #[must_use]
     pub fn close_action(&self) -> WindowClose {
         match self.settings.close_action {
@@ -564,22 +564,22 @@ fn ensure_tap_dll(_id: &ProductIdentity) -> Option<PathBuf> {
     wb_shell::payload::ensure_embedded(&name, TAP_DLL)
 }
 
-/// 一个窗口看到的视图。两个窗口共用同一份运行期状态，但模型不同。
+/// 窗口里的两个页面。**同一个窗口**，只是切换内容。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowView {
-    /// 功能窗口：任务栏图标 + 颜色自适应。
+    /// 功能页：任务栏图标 + 颜色自适应。
     Main,
-    /// 设置窗口：通用 + 外观 + 关于。
+    /// 设置页：通用 + 外观 + 关于。
     Settings,
 }
 
 impl WindowView {
-    /// 窗口标签。与 `wb_ui` 里的常量保持一致（那边是唯一来源）。
+    /// 传给前端的页面名（`navigate` 事件与首次页面提示都用它）。
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Main => wb_ui::MAIN_LABEL,
-            Self::Settings => wb_ui::SETTINGS_LABEL,
+            Self::Main => "main",
+            Self::Settings => "settings",
         }
     }
 }
@@ -590,15 +590,15 @@ impl WindowView {
 /// 与托盘共用同一份实现——**两条入口不会各写一套逻辑**。
 pub struct WindowHost {
     runtime: Arc<Mutex<Runtime>>,
-    /// 这个装配点服务哪个窗口。
-    view: WindowView,
-    /// 宿主窗口句柄（整数形态）。功能窗口的「关闭时退出」要靠它把退出消息送回主线程。
+    /// 宿主窗口句柄（整数形态）。「关闭时退出」要靠它把退出消息送回主线程。
     ///
     /// 存 `isize` 而不是 `HWND`：`HWND` 是裸指针、不满足 `Send`，而窗口线程的
     /// 装配点必须 `Send + Sync`。
     hwnd: Option<isize>,
+    /// 窗口首次打开时要先切到哪一页。前端启动后取走一次即清空。
+    initial_page: Mutex<Option<String>>,
     /// 前端第一次取模型时置位。用来把"窗口开出来了"和"页面真的渲染了"分开记：
-    /// 只有前者成功时日志会停在「设置窗口已打开」，之后再没有下文——
+    /// 只有前者成功时日志会停在「窗口已打开」，之后再没有下文——
     /// 那正是白屏的样子，排查时没有这一行会走很多弯路。
     frontend_ready: AtomicBool,
 }
@@ -606,17 +606,19 @@ pub struct WindowHost {
 impl WindowHost {
     /// 用共享状态造一个装配点。
     #[must_use]
-    pub fn new(
-        runtime: Arc<Mutex<Runtime>>,
-        view: WindowView,
-        hwnd: Option<isize>,
-    ) -> Self {
+    pub fn new(runtime: Arc<Mutex<Runtime>>, hwnd: Option<isize>) -> Self {
         Self {
             runtime,
-            view,
             hwnd,
+            initial_page: Mutex::new(None),
             frontend_ready: AtomicBool::new(false),
         }
+    }
+
+    /// 指定窗口首次打开时要先切到哪一页。
+    pub fn set_initial_page(&self, page: WindowView) {
+        *self.initial_page.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(String::from(page.as_str()));
     }
 
     /// 取一次锁。锁被毒化（某条线程 panic 时持有锁）不该让窗口整个废掉，
@@ -632,11 +634,7 @@ impl UiHost for WindowHost {
         if !self.frontend_ready.swap(true, Ordering::Relaxed) {
             self.lock().note("窗口", "前端已就绪（读到了模型）");
         }
-        let runtime = self.lock();
-        match self.view {
-            WindowView::Main => build_model(&runtime),
-            WindowView::Settings => build_settings_model(&runtime),
-        }
+        build_model(&self.lock())
     }
 
     fn command(&self, cmd: UiCommand) -> Result<(), String> {
@@ -655,20 +653,21 @@ impl UiHost for WindowHost {
     }
 
     fn close_action(&self) -> WindowClose {
-        match self.view {
-            // 关窗行为只管功能窗口；设置窗口关闭永远只是关掉自己。
-            WindowView::Main => self.lock().close_action(),
-            WindowView::Settings => WindowClose::Hide,
-        }
+        self.lock().close_action()
+    }
+
+    fn take_initial_page(&self) -> Option<String> {
+        self.initial_page
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 
     fn request_quit(&self) {
         // 窗口线程不能自己退出：托盘图标与系统还原都在主线程上。
         // 投递一条"托盘退出"命令，让主线程走与菜单完全相同的路径。
-        if self.view == WindowView::Main {
-            if let Some(hwnd) = self.hwnd {
-                host::post_command_raw(hwnd, crate::CMD_QUIT);
-            }
+        if let Some(hwnd) = self.hwnd {
+            host::post_command_raw(hwnd, crate::CMD_QUIT);
         }
     }
 }
@@ -737,28 +736,8 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
 
     let color = vec![basic, palette, regions];
 
-    assemble(
-        product_info(rt),
-        Capabilities {
-            taskbar: true,
-            color: true,
-            about: false,
-            ..Capabilities::none()
-        },
-        vec![
-            SectionContent::new(SectionId::Taskbar, taskbar),
-            SectionContent::new(SectionId::Color, color),
-        ],
-    )
-    .with_accent(settings::accent_key(rt.settings.accent))
-}
-
-/// 设置窗口的模型：通用 / 外观 / 关于。
-///
-/// 功能开关（任务栏、颜色）不在这里——它们属于功能窗口。同一个产品开两个窗口，
-/// 各自看到自己的那份，互不干扰。
-#[must_use]
-pub fn build_settings_model(rt: &Runtime) -> Model {
+    // 软件设置：通用（启动与关闭）与外观（主题色）。它们与功能开关在同一个
+    // 模型里，由前端按页面分组显示——同一个窗口，不另开进程/窗口。
     let app = vec![Group::new(
         "app-behaviour",
         "启动与关闭",
@@ -767,8 +746,6 @@ pub fn build_settings_model(rt: &Runtime) -> Model {
             Row::Field(close_action_field(rt)),
         ],
     )];
-
-    // 外观：只有主题色一项。深色模式与语言将来也落在这一节。
     let appearance = vec![Group::new(
         "appearance-theme",
         "主题色",
@@ -778,11 +755,15 @@ pub fn build_settings_model(rt: &Runtime) -> Model {
     assemble(
         product_info(rt),
         Capabilities {
-            app: true,
+            taskbar: true,
+            color: true,
             appearance: true,
+            app: true,
             ..Capabilities::none()
         },
         vec![
+            SectionContent::new(SectionId::Taskbar, taskbar),
+            SectionContent::new(SectionId::Color, color),
             SectionContent::new(SectionId::App, app),
             SectionContent::new(SectionId::Appearance, appearance),
         ],
@@ -790,7 +771,7 @@ pub fn build_settings_model(rt: &Runtime) -> Model {
     .with_accent(settings::accent_key(rt.settings.accent))
 }
 
-/// 两个窗口共用的产品信息。
+/// 窗口唯一的一份产品信息。
 fn product_info(rt: &Runtime) -> ProductInfo {
     ProductInfo {
         name: rt.id.full_name().to_string(),
@@ -817,7 +798,7 @@ fn close_action_field(rt: &Runtime) -> Field {
         .collect();
     Field::choice(
         ItemId::new(CLOSE_ACTION_KEY),
-        "关闭功能窗口时",
+        "关闭窗口时",
         rt.settings.close_action.key(),
         options,
     )
@@ -980,13 +961,13 @@ mod tests {
             );
             seen += 1;
         }
-        // 界面上只有 2 个任务栏项 + 总开关 + 三个判定区。
+        // 界面上只有 2 个任务栏项 + 总开关 + 三个判定区 + 开机自启。
         // 元素开关（时间/日期/托盘/指示条）与「持续跟随壁纸」已不再显示，
         // 但 `Key` 仍认它们（旧配置文件里还在），所以这里是"至少"。
         assert_eq!(
             seen,
-            2 + 1 + 3,
-            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区"
+            2 + 1 + 3 + 1,
+            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区 + 开机自启"
         );
     }
 
@@ -1007,8 +988,8 @@ mod tests {
                 let known = match &field.control {
                     Control::Number { .. } => rt.settings.color.number(key).is_some(),
                     Control::Color { .. } => rt.settings.color.color(key).is_some(),
-                    // 主题色是产品自己的选项，不在着色功能里。
-                    Control::Choice { .. } if key == ACCENT_KEY => true,
+                    // 主题色与关窗行为是产品自己的选项，不在着色功能里。
+                    Control::Choice { .. } if key == ACCENT_KEY || key == CLOSE_ACTION_KEY => true,
                     Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
                 };
                 assert!(known, "字段 {key} 在功能 crate 里不存在");
@@ -1017,8 +998,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3,
-            "字段数量 = 三个滑块 + 八个分项色 + 三个下拉"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 2,
+            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 关窗行为"
         );
     }
 
@@ -1141,7 +1122,7 @@ mod tests {
             );
             seen += 1;
         }
-        assert_eq!(seen, 4, "功能窗口：任务栏一张 + 颜色三张");
+        assert_eq!(seen, 6, "任务栏一张 + 颜色三张 + 通用一张 + 外观一张");
     }
 
     /// 「外观」节：主题色默认橙，四个选项齐全，改完能落盘再读回来。
@@ -1151,7 +1132,7 @@ mod tests {
     #[test]
     fn accent_theme_defaults_to_orange_and_roundtrips() {
         let rt = runtime(false, false);
-        let model = build_settings_model(&rt);
+        let model = build_model(&rt);
         assert_eq!(model.accent, "orange", "默认橙");
 
         let field = model
@@ -1200,45 +1181,51 @@ mod tests {
         assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
     }
 
-    /// 功能窗口只要功能：任务栏 + 颜色；设置与关于都不在这里。
+    /// 一个窗口、一份模型：功能页两节 + 设置页三节，顺序固定。
     #[test]
-    fn main_model_exposes_only_function_sections() {
+    fn model_has_function_and_settings_sections_in_order() {
         let model = build_model(&runtime(false, false));
-        let ids: Vec<SectionId> = model.sections.iter().map(|s| s.id).collect();
-        assert_eq!(ids, vec![SectionId::Taskbar, SectionId::Color]);
-        for hidden in [
-            SectionId::App,
-            SectionId::Appearance,
-            SectionId::About,
-        ] {
-            assert!(
-                !model.has_section(hidden),
-                "{} 应该只出现在设置窗口",
-                hidden.title()
-            );
-        }
-    }
-
-    /// 设置窗口：通用 + 外观 + 关于，顺序固定。
-    #[test]
-    fn settings_model_has_general_appearance_and_about() {
-        let model = build_settings_model(&runtime(false, false));
         let ids: Vec<SectionId> = model.sections.iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
-            vec![SectionId::App, SectionId::Appearance, SectionId::About]
+            vec![
+                SectionId::Taskbar,
+                SectionId::Color,
+                SectionId::App,
+                SectionId::Appearance,
+                SectionId::About,
+            ]
         );
-        assert!(
-            !model.has_section(SectionId::Taskbar) && !model.has_section(SectionId::Color),
-            "功能开关不该出现在设置窗口"
-        );
-        assert_eq!(model.sections[0].title, "通用");
     }
 
-    /// 「通用」节的两行：开机自启、关闭功能窗口时。顺序即界面顺序。
+    /// 设置页看到的三节：通用 + 外观 + 关于，顺序固定。
+    #[test]
+    fn settings_page_sections_are_general_appearance_and_about() {
+        let model = build_model(&runtime(false, false));
+        let settings: Vec<SectionId> = model
+            .sections
+            .iter()
+            .map(|s| s.id)
+            .filter(|id| {
+                matches!(id, SectionId::App | SectionId::Appearance | SectionId::About)
+            })
+            .collect();
+        assert_eq!(
+            settings,
+            vec![SectionId::App, SectionId::Appearance, SectionId::About]
+        );
+        let general = model
+            .sections
+            .iter()
+            .find(|s| s.id == SectionId::App)
+            .expect("通用节必须存在");
+        assert_eq!(general.title, "通用");
+    }
+
+    /// 「通用」节的两行：开机自启、关闭窗口时。顺序即界面顺序。
     #[test]
     fn settings_general_group_lists_startup_then_close_behaviour() {
-        let model = build_settings_model(&runtime(false, false));
+        let model = build_model(&runtime(false, false));
         let group = model
             .sections
             .iter()
@@ -1274,6 +1261,20 @@ mod tests {
             .expect_err("未知行为必须被拒绝");
         assert!(err.contains("关窗行为"), "错误要说清楚：{err}");
         assert_eq!(rt.settings.close_action, settings::CloseAction::Quit);
+    }
+
+    /// 首次页面提示取一次就清空：之后前端再怎么刷新都不会被拉回设置页。
+    #[test]
+    fn initial_page_is_taken_once() {
+        let host = WindowHost::new(Arc::new(Mutex::new(runtime(false, false))), None);
+        assert_eq!(host.take_initial_page(), None, "没指定时没有初始页");
+        host.set_initial_page(WindowView::Settings);
+        assert_eq!(
+            host.take_initial_page().as_deref(),
+            Some("settings"),
+            "托盘「设置…」要先落到设置页"
+        );
+        assert_eq!(host.take_initial_page(), None, "取走即清空");
     }
 
     /// 恢复默认只动自己那一节：外观变回橙，通用变回默认，任务栏配置不受影响。

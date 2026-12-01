@@ -217,28 +217,33 @@ body {
 
 .rail-foot {
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
   padding: var(--s2);
+}
+
+.rail-foot-name {
   font-size: 11px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------------------------------------------------------------- 设置窗口
+/* ---------------------------------------------------------------- 设置入口
  *
- * 「返回应用」与搜索只在设置窗口出现（前端按窗口标签判断）。它们放在
- * 品牌下方、导航上方：用户先用返回离开，或先缩小范围，再选节。
+ * 功能页左下角「设置」→ 设置页；设置页同一位置变「返回」。
+ * 搜索只在设置页出现，放在导航上方。
  */
 
-.settings-back {
+.settings-entry {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  height: 30px;
-  margin: 0 var(--s2) var(--s1);
+  height: 32px;
   padding: 0 var(--s2);
-  border: 0;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-ctl);
-  background: transparent;
+  background: var(--card);
   color: var(--ink-2);
   font: inherit;
   font-size: 13px;
@@ -247,12 +252,12 @@ body {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.settings-back:hover {
-  background: rgba(32, 29, 25, 0.045);
+.settings-entry:hover {
+  background: #f7f4ef;
   color: var(--ink);
 }
 
-.settings-back svg {
+.settings-entry svg {
   flex: none;
 }
 

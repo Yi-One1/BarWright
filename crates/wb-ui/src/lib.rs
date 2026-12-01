@@ -44,4 +44,4 @@ pub use model::{
     assemble, Capabilities, ColorPair, Group, ItemId, Model, ProductInfo, Row, Section,
     SectionContent, SectionId, Toggle, UiCommand,
 };
-pub use window::{Window, WindowDef, MAIN_LABEL, SETTINGS_LABEL};
+pub use window::Window;

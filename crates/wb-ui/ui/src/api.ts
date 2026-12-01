@@ -21,7 +21,7 @@ export function hideWindow(): Promise<void> {
   return invoke<void>("ui_close");
 }
 
-/** 设置窗口的「返回应用」：收起设置窗口，显示功能窗口。 */
-export function backToApp(): Promise<void> {
-  return invoke<void>("ui_back_to_app");
+/** 窗口首次打开时要先切到哪一页；取走即清空。 */
+export function takeInitialPage(): Promise<string | null> {
+  return invoke<string | null>("ui_take_initial_page");
 }

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import logo from "./assets/logo.png";
-import { backToApp, fetchModel, sendCommand } from "./api";
+import { fetchModel, sendCommand, takeInitialPage } from "./api";
 import { AboutView } from "./AboutView";
 import { SectionView } from "./SectionView";
-import { BackIcon, SECTION_ICON, SearchIcon } from "./icons";
+import { BackIcon, GearIcon, SECTION_ICON, SearchIcon } from "./icons";
 import type { Model, Row, Section, SectionId, ToggleId, UiCommand } from "./types";
 import "./styles.css";
 
@@ -21,22 +20,14 @@ function describeError(e: unknown): string {
   return String(e);
 }
 
-/**
- * 当前窗口是不是设置窗口。
- *
- * 两个窗口共用同一套前端与同一份模型结构，只有"返回应用"和"搜索/恢复默认"
- * 这类软件级操作只在设置窗口出现。用 Tauri 的窗口标签判断，后端不用多传一个字段。
- */
-function currentWindowLabel(): string {
-  try {
-    return getCurrentWindow().label;
-  } catch {
-    // 非 Tauri 环境（纯浏览器预览）按功能窗口处理。
-    return "main";
-  }
-}
+/** 同一个窗口里的两个页面。 */
+type Page = "main" | "settings";
 
-const IS_SETTINGS = currentWindowLabel() === "settings";
+/** 每个页面显示哪些节。顺序由后端的 `SectionId::ALL` 决定。 */
+const PAGE_SECTIONS: Record<Page, SectionId[]> = {
+  main: ["taskbar", "color"],
+  settings: ["app", "appearance", "about"],
+};
 
 /** 关窗行为下拉的稳定 ID（与 Rust 侧 `CLOSE_ACTION_KEY` 一致）。 */
 const CLOSE_ACTION_ID = "app.close-action";
@@ -74,7 +65,8 @@ interface Confirm {
 
 export default function App(): ReactElement {
   const [model, setModel] = useState<Model | null>(null);
-  /** `null` = 还没点过导航，跟随第一节。 */
+  const [page, setPage] = useState<Page>("main");
+  /** `null` = 还没点过导航，跟随当前页第一节。 */
   const [active, setActive] = useState<SectionId | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<ToggleId | null>(null);
@@ -94,9 +86,18 @@ export default function App(): ReactElement {
     }
   }, []);
 
-  // 首屏读一次。
+  // 首屏读一次，并把"托盘要求先落到哪一页"取走（取走即清空）。
   useEffect(() => {
     void refresh();
+    void takeInitialPage()
+      .then((initial) => {
+        if (initial === "settings" || initial === "main") {
+          setPage(initial);
+        }
+      })
+      .catch(() => {
+        // 取不到就停在功能页；这不该影响任何设置。
+      });
   }, [refresh]);
 
   // 托盘菜单改了开关时，后端推一份新的过来。
@@ -120,7 +121,30 @@ export default function App(): ReactElement {
     };
   }, []);
 
-  // 窗口每次被叫到前面都重读一次：托盘改过、或另一个窗口改过，都会在这里对齐。
+  // 托盘菜单要求切页（窗口已经开着时走这条路）。
+  useEffect(() => {
+    let alive = true;
+    let unlisten: (() => void) | undefined;
+    void listen<string>("navigate", (event) => {
+      if (alive && (event.payload === "main" || event.payload === "settings")) {
+        switchPage(event.payload);
+      }
+    }).then((fn) => {
+      if (alive) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+    // switchPage 只用到稳定的 setState，不需要进依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 窗口每次被叫到前面都重读一次：托盘改过、或另一个页面改过，都会在这里对齐。
   useEffect(() => {
     const onFocus = (): void => {
       void refresh();
@@ -128,6 +152,13 @@ export default function App(): ReactElement {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
+
+  /** 切页时清掉上一页的搜索与选中项，避免"设置页的搜索词带到功能页"。 */
+  function switchPage(next: Page): void {
+    setPage(next);
+    setActive(null);
+    setQuery("");
+  }
 
   /** 所有命令走同一条路：发出去、拿回新模型、把错误显示出来。 */
   async function runCommand(command: UiCommand, busyId: ToggleId | null): Promise<void> {
@@ -151,7 +182,7 @@ export default function App(): ReactElement {
   /**
    * 从下拉/按钮发来的命令。只有两处需要二次确认：
    *
-   * 1. 把「关闭功能窗口时」改成「退出程序」——之后点 × 会直接退程序；
+   * 1. 把「关闭窗口时」改成「退出程序」——之后点 × 会直接退程序；
    * 2. 恢复某一节的默认值——会覆盖用户这一节的设置。
    */
   function onCommand(command: UiCommand): void {
@@ -161,8 +192,8 @@ export default function App(): ReactElement {
       command.choice === "quit"
     ) {
       setConfirm({
-        title: "关闭功能窗口时退出程序？",
-        message: "设置后点功能窗口右上角的 × 会直接退出程序，托盘图标也会消失。",
+        title: "关闭窗口时退出程序？",
+        message: "设置后点窗口右上角的 × 会直接退出程序，托盘图标也会消失。",
         confirmText: "仍然退出",
         run: () => void runCommand(command, null),
       });
@@ -188,38 +219,33 @@ export default function App(): ReactElement {
     );
   }
 
+  const pageSections = model.sections.filter((section) =>
+    PAGE_SECTIONS[page].includes(section.id),
+  );
   const q = query.trim().toLowerCase();
-  const sections = q
-    ? model.sections.filter((section) => sectionText(section).includes(q))
-    : model.sections;
-  // 选中的节可能因为搜索或能力集变化而不存在了，兜底回第一节。
+  const sections =
+    page === "settings" && q
+      ? pageSections.filter((section) => sectionText(section).includes(q))
+      : pageSections;
+  // 选中的节可能因为切页或搜索而不存在了，兜底回当前页第一节。
   const section = sections.find((s) => s.id === active) ?? sections[0];
   const canReset =
-    IS_SETTINGS && section !== undefined && (section.id === "app" || section.id === "appearance");
+    page === "settings" &&
+    section !== undefined &&
+    (section.id === "app" || section.id === "appearance");
 
   return (
     <div className="shell" data-accent={model.accent}>
-      <nav className="rail" aria-label="功能分区">
+      <nav className="rail" aria-label={page === "main" ? "功能分区" : "设置分区"}>
         <div className="brand">
           <img src={logo} alt="" width={26} height={26} />
           <div className="brand-text">
             <div className="brand-name">{model.product.name}</div>
-            <div className="brand-sub">v{model.product.version}</div>
+            <div className="brand-sub">{page === "main" ? "v" + model.product.version : "软件设置"}</div>
           </div>
         </div>
 
-        {IS_SETTINGS && (
-          <button
-            type="button"
-            className="settings-back"
-            onClick={() => void backToApp()}
-          >
-            <BackIcon />
-            <span>返回应用</span>
-          </button>
-        )}
-
-        {IS_SETTINGS && (
+        {page === "settings" && (
           <label className="settings-search">
             <SearchIcon />
             <input
@@ -252,7 +278,17 @@ export default function App(): ReactElement {
           {sections.length === 0 && <div className="nav-empty">没有匹配的设置</div>}
         </div>
 
-        <div className="rail-foot">{model.product.name}</div>
+        <div className="rail-foot">
+          <button
+            type="button"
+            className="settings-entry"
+            onClick={() => switchPage(page === "main" ? "settings" : "main")}
+          >
+            {page === "main" ? <GearIcon /> : <BackIcon />}
+            <span>{page === "main" ? "设置" : "返回"}</span>
+          </button>
+          <div className="rail-foot-name">{model.product.name}</div>
+        </div>
       </nav>
 
       <main className="main">

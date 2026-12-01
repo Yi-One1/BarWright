@@ -12,10 +12,6 @@ use crate::model::{ItemId, Model, Row, UiCommand};
 /// 窗口的尺寸与标题。产品自己决定，本 crate 不猜。
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSpec {
-    /// 窗口标签。Tauri 用它区分窗口，前端也靠它判断自己是谁。
-    ///
-    /// 默认 `main`；需要第二个窗口时用 [`WindowSpec::with_label`] 换一个。
-    pub label: String,
     /// 窗口标题，通常就是产品全名。
     pub title: String,
     /// 初始宽（逻辑像素）。
@@ -29,32 +25,16 @@ pub struct WindowSpec {
 }
 
 impl WindowSpec {
-    /// 按产品名造一份默认尺寸（880×620，最小 720×520），标签为 `main`。
+    /// 按产品名造一份默认尺寸（880×620，最小 720×520）。
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
         Self {
-            label: String::from("main"),
             title: title.into(),
             width: 880.0,
             height: 620.0,
             min_width: 720.0,
             min_height: 520.0,
         }
-    }
-
-    /// 换一个窗口标签。
-    #[must_use]
-    pub fn with_label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// 改初始尺寸（逻辑像素）。
-    #[must_use]
-    pub fn with_size(mut self, width: f64, height: f64) -> Self {
-        self.width = width;
-        self.height = height;
-        self
     }
 }
 
@@ -84,9 +64,17 @@ pub trait UiHost: Send + Sync + 'static {
     /// 数据目录。窗口里的"打开数据目录"按钮用。
     fn data_dir(&self) -> Option<PathBuf>;
 
-    /// 点关闭按钮时怎么做。默认隐藏——设置窗口始终用默认值。
+    /// 点关闭按钮时怎么做。默认隐藏。
     fn close_action(&self) -> CloseAction {
         CloseAction::Hide
+    }
+
+    /// 取走"窗口首次打开时要先切到哪一页"。默认没有。
+    ///
+    /// 托盘菜单「设置…」刚把窗口建出来时，前端还没加载完，事件会丢；
+    /// 所以这一页先存在装配点里，由前端启动后主动取一次（取走即清空）。
+    fn take_initial_page(&self) -> Option<String> {
+        None
     }
 
     /// 用户要求退出程序时调用。默认什么都不做。
