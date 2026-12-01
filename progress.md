@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（G3 已验收；G4–G5 未开始）
+> **最后更新**：2026-12-01（G3 已验收；G4 已实现待验收；G5 未开始）
 > 提交链：G1 `9da6ab4` → G2 `025062a` → G3 `a653684` → G4 `dbfa488` → G5a `5299150` →
 > G5b `9b8f646` + 实机修复 `be20cc8` → 文档收尾 `107f843` → 图标设计 `38bdaa3` →
 > `9b26121`（退出即还原）+ `2aba741`（文档对齐）→ `e4e5d94`（图标接入 / 升 0.3.0）→
@@ -27,7 +27,8 @@
 > （见 §2.17–§2.19、§2.22–§2.26）；
 > **D 组（深色 + 键盘可达 + 清理英文死代码）已验收**；**G1 组（自绘标题栏 + 左栏）
 > 已验收（含品牌区修正）**；**G2 组（托盘与图标）已验收**；**G3 组（颜色自适应，条目 4–8）
-> 已验收**（§2.27–§2.30）；G4–G5 未开始。
+> 已验收**（§2.27–§2.30）；**G4 组（设置内容调整 + 两产品设置统一）已实现，待验收**
+> （§2.31）；G5 未开始。
 > 栏匠现在功能页两节（任务栏图标 / 颜色自适应），设置页三节（通用 / 外观 / 关于）。
 > 随影现在与栏匠共用 `crates/wb-ui`，只有一个两页窗口；旧窗口已物理删除，
 > 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
@@ -47,10 +48,10 @@
    `b81883d`（B2 修正）、`e713664`（B2 代码）。完整提交链见文件头。
 2. `git status` 应干净；`git stash list` 应为空。本地领先
    `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
-   `cargo test --release --workspace` 应全绿：**360 passed / 0 failed / 1 ignored**
-   （shadebar-app 78 + wb-core 108 + wb-shell 36 + wb-recolor 25 + wb-glom 15 + wb-ui 29 +
-   barwright-app 65 + doc 3 + 集成 1）。`cargo clippy --workspace --all-targets` 应 0 error。
-   **G3 已验收，下一组 G4 未开始（需求待用户确认）；先读 §2.30（G3）/ §2.29（G2）/ §2.27（D 组）。**
+   `cargo test --release --workspace` 应全绿：**370 passed / 0 failed / 1 ignored**
+   （shadebar-app 78 + wb-core 108 + wb-shell 43 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
+   barwright-app 61 + doc 3 + 集成 1）。`cargo clippy --workspace --all-targets` 应 0 error。
+   **G4 已实现待验收，先读 §2.31（G4）/ §2.30（G3）/ §2.29（G2）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
@@ -1111,6 +1112,64 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 **版本判定：不升版本**（G3 内实现；全部组完成后统一按 SemVer 判定）。
 
 **验收结果**：2026-12-01 用户回复「没问题」，条目 4–8 与补充项全部通过。
+
+### 2.31 G4 组：设置内容调整 + 两产品设置统一（2026-12-01，**已实现待验收**）
+
+用户 G4 六条：① 关于页删除数据目录（与通用页重复），子标题「版本与路径」改名；
+② 外观「窗口配色」改为「主题」（跟随系统 / 浅色模式 / 深色模式 / 自定义），原「强调色」
+并入自定义且只在自定义时可编辑，自定义五色橙 / 粉 / 绿 / 蓝 / 紫；③「开机自启」改名
+「开机自启动」并默认开启；④「源码」→「GitHub 仓库」，「反馈」→「问题反馈」；
+⑤ 作者改为「毅One」；⑥ 两产品设置项统一，今后设置必须共用同一份代码。
+
+实现前用户确认：栏匠也增加「启动时最小化」；数据目录两产品都展示、都可更改，默认 =
+exe 所在目录；自定义主题固定浅色底，不随系统明暗；自启只改默认值，存量显式为「关」的保持关。
+
+| 条目 | 做法 |
+|---|---|
+| 1 | `AboutView.tsx` 删数据目录行与「打开数据目录」按钮；子标题改「版本与作者」；`SectionId::About.subtitle` 改「版本、作者与许可。」 |
+| 2 | `SectionId::Appearance.subtitle` 改「主题与强调色。」；通用卡片改名「主题」：第一行主题四选一，第二行强调色五选一；`Field` 新增 `choiceWhen`（按另一个下拉的当前值灰显），强调色行在 `theme != custom` 时灰显；前端 `custom` 固定 `data-theme=light`、非自定义 `data-accent=system` |
+| 3 | 共享默认 `DEFAULT_AUTOSTART = true`；栏匠缺项取开、显式 0 保持关；随影 S-02 默认改 1 |
+| 4/5 | 关于页文案「GitHub 仓库」「问题反馈」，作者 `毅One` |
+| 6 | 新增 `crates/wb-ui/src/app_settings.rs`：键常量、`CloseAction / TrayClick / ThemeChoice / Accent`、选项构造函数、默认值与 `app_group / appearance_group` 卡片构建器；两产品的通用 / 外观卡片与选项表全部改为复用 |
+| 附 | 栏匠新增「启动时最小化」（`ITEM_START_MINIMIZED` 追加在尾部）；数据目录策略迁到 `crates/wb-shell/src/storage.rs`，两个产品只传 `Policy { registry_subkey, log_file }`；随影首次启动会把 `%LOCALAPPDATA%\ShadeBar` 的配置迁到 exe 目录 |
+
+**兼容与细节**
+
+- 强调色**落盘下标保持旧映射**（0 橙 / 1 蓝 / 2 绿 / 3 紫），粉色只追加下标 4；
+  下拉展示顺序（橙 / 粉 / 绿 / 蓝 / 紫）与落盘顺序分离，老配置不会变义。
+- 栏匠位置数组 `ITEM_START_MINIMIZED` 追加在尾部；老配置缺项取新默认，不迁移。
+- 随影数据目录默认从 `%LOCALAPPDATA%\ShadeBar` 变为 exe 目录：启动时统一走共享
+  `storage::prepare()`，旧目录只迁 `config.json` 并尽力清理；注册表指针
+  `HKCU\Software\ShadeBar\DataDir` 与栏匠 `...\BarWright\DataDir` 互不覆盖。
+- 系统风格配色改为 Win11 中性色（浅色底 `#f3f3f3`、白卡、强调蓝 `#0067c0`；
+  深色底 `#202020` / 卡 `#2b2b2b`），删除原暖橙底色与 `[dark][accent]` 组合。
+- 前端构建产物 `crates/wb-ui/ui/dist/` 已同步更新并入库。
+
+**验证（按用户要求：本组未打包）**
+
+- `npm --prefix crates/wb-ui/ui run build`：成功（tsc + vite）。
+- `cargo test --release --workspace`：**370 passed / 0 failed / 1 ignored**
+  （wb-shell 36 → 43：迁入共享存储测试并补自有文件判据；
+   wb-ui 29 → 36：共享设置定义 + `choiceWhen`；barwright-app 65 → 61、
+   shadebar-app 79 → 78：卡片与默认值断言合并/改写）。
+- `cargo clippy --workspace --all-targets`：0 error。
+- 未运行 `build.ps1`、未截图、未启动 GUI：由用户双击预览 bat 验收。
+
+**验收步骤**
+
+1. 两个预览 bat 启动后第一页是主界面；设置 →「通用」有 5 行，开机自启动与启动时最小化
+   默认都是开。
+2. 设置 →「外观」：主题四选一；选跟随系统 / 浅色模式 / 深色模式时是系统中性风格
+   （不再是橙底）；选「自定义」后强调色可选橙 / 粉 / 绿 / 蓝 / 紫，底色随之变化；
+   主题不是自定义时强调色行灰显但仍在。
+3. 设置 →「关于」：没有数据目录行；子标题「版本与作者」；作者「毅One」；
+   「GitHub 仓库」「问题反馈」。
+4. 「通用」→「数据目录」：两产品默认显示 exe 所在目录；点「更改…」可迁移，
+   重启后沿用；随影旧配置（`%LOCALAPPDATA%\ShadeBar`）会自动搬过来。
+
+**版本判定：不升版本**（G4 内实现；全部组完成后统一按 SemVer 判定）。
+
+**验收结果**：待用户验收。
 
 ---
 
