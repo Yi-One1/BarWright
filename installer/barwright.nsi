@@ -23,6 +23,8 @@ Unicode true
 !endif
 
 !define APP_NAME "栏匠 BarWright"
+; 桌面快捷方式名：中文名 + 英文名，中间不留空格（用户指定）。
+!define SHORTCUT_NAME "栏匠BarWright"
 !define APP_EXE "barwright-app.exe"
 !define REG_KEY "Software\BarWright"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BarWright"
@@ -53,12 +55,27 @@ VIAddVersionKey "LegalCopyright" "MIT"
 !define MUI_UNICON "${ICON}"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+!define MUI_FINISHPAGE_RUN_TEXT "运行 ${SHORTCUT_NAME}"
+; 桌面快捷方式与「运行」放在同一页（完成页），默认勾选。
+!define MUI_FINISHPAGE_SHOWREADME ""
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "创建桌面快捷方式"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateDesktopShortcut
+!insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
-Section "Install"
+Section "安装 ${APP_NAME}" SecInstall
+  SectionIn RO
+  ; 覆盖安装前先关闭正在运行的旧版本：exe 被占用时 File 写入会失败，
+  ; 表现就是"更新失败/装完还是旧版"。
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "${APP_EXE}" /T'
+  Sleep 400
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXE}" /T'
+  Sleep 600
+
   SetOutPath "$INSTDIR"
   File /oname=${APP_EXE} "${SRCEXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -78,11 +95,34 @@ Section "Install"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+
+  ; 静默安装（自动更新）不显示完成页：保持用户原来的选择，
+  ; 桌面快捷方式只在原本就存在时重建，不新增。
+  ${If} ${Silent}
+    ${If} ${FileExists} "$DESKTOP\${SHORTCUT_NAME}.lnk"
+      CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+    ${EndIf}
+  ${EndIf}
 SectionEnd
 
+; 完成页的「创建桌面快捷方式」复选框勾选时执行。
+Function CreateDesktopShortcut
+  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+FunctionEnd
+
 Section "Uninstall"
+  ; 卸载前先结束正在运行的程序：exe 被占用时删除会静默失败，留下残留。
+  ; 先尝试正常关闭，再强制结束，最后留一点时间给文件句柄释放。
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "${APP_EXE}" /T'
+  Sleep 400
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXE}" /T'
+  Sleep 800
+
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
+  Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  ; 自启动项一并清掉，否则卸载后还会尝试拉起一个不存在的程序。
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BarWright"
 
   Delete "$INSTDIR\uninstall.exe"
   Delete "$INSTDIR\${APP_EXE}"

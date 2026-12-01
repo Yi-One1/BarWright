@@ -6,10 +6,8 @@
 ; 两个输出与更新的契约（自动更新靠它们，别改名）：
 ;   * 安装目录写 HKCU\Software\ShadeBar\InstallDir —— 程序据此判断自己是安装版；
 ;   * 程序文件名固定 shadebar-app.exe；
-;   * 安装包资产名由 build.ps1 统一为 随影ShadeBar_v<版本>_setup.exe。
-;
-; 与 barwright.nsi 的差异只有产品名、注册表子键、程序文件名与安装目录；
-; 其余结构保持一致，便于两产品对照维护。
+;   * 安装包资产名由 build.ps1 统一为 随影ShadeBar_v<版本>_setup.exe
+;     （上传 GitHub 后中文会被滤掉，剩下 ShadeBar_v<版本>_setup.exe）。
 
 Unicode true
 !include "MUI2.nsh"
@@ -26,9 +24,12 @@ Unicode true
 !endif
 
 !define APP_NAME "随影 ShadeBar"
+; 桌面快捷方式名：中文名 + 英文名，中间不留空格（用户指定）。
+!define SHORTCUT_NAME "随影ShadeBar"
 !define APP_EXE "shadebar-app.exe"
 !define REG_KEY "Software\ShadeBar"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ShadeBar"
+; 安装包图标与栏匠统一（exe 内嵌的也是这一份）。
 !define ICON "${__FILEDIR__}\..\resources\barwright.ico"
 
 Name "${APP_NAME} v${VERSION}"
@@ -56,12 +57,27 @@ VIAddVersionKey "LegalCopyright" "MIT"
 !define MUI_UNICON "${ICON}"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+!define MUI_FINISHPAGE_RUN_TEXT "运行 ${SHORTCUT_NAME}"
+; 桌面快捷方式与「运行」放在同一页（完成页），默认勾选。
+!define MUI_FINISHPAGE_SHOWREADME ""
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "创建桌面快捷方式"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateDesktopShortcut
+!insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
-Section "Install"
+Section "安装 ${APP_NAME}" SecInstall
+  SectionIn RO
+  ; 覆盖安装前先关闭正在运行的旧版本：exe 被占用时 File 写入会失败，
+  ; 表现就是"更新失败/装完还是旧版"。
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "${APP_EXE}" /T'
+  Sleep 400
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXE}" /T'
+  Sleep 600
+
   SetOutPath "$INSTDIR"
   File /oname=${APP_EXE} "${SRCEXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -81,21 +97,42 @@ Section "Install"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+
+  ; 静默安装（自动更新）不显示完成页：保持用户原来的选择，
+  ; 桌面快捷方式只在原本就存在时重建，不新增。
+  ${If} ${Silent}
+    ${If} ${FileExists} "$DESKTOP\${SHORTCUT_NAME}.lnk"
+      CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+    ${EndIf}
+  ${EndIf}
 SectionEnd
 
+; 完成页的「创建桌面快捷方式」复选框勾选时执行。
+Function CreateDesktopShortcut
+  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+FunctionEnd
+
 Section "Uninstall"
+  ; 卸载前先结束正在运行的程序：exe 被占用时删除会静默失败，留下残留。
+  ; 先尝试正常关闭，再强制结束，最后留一点时间给文件句柄释放。
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "${APP_EXE}" /T'
+  Sleep 400
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXE}" /T'
+  Sleep 800
+
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
+  Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  ; 自启动项一并清掉，否则卸载后还会尝试拉起一个不存在的程序。
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ShadeBar"
 
   Delete "$INSTDIR\uninstall.exe"
   Delete "$INSTDIR\${APP_EXE}"
   ; 数据目录默认就是安装目录：配置、日志、载荷都在这里，卸载时一并清掉。
-  ; 用户若把数据目录改到别处，Uninstall 不碰那个目录。
   Delete "$INSTDIR\config.json"
   Delete "$INSTDIR\config.json.bak"
   Delete "$INSTDIR\config.json.tmp"
   Delete "$INSTDIR\config-export.json"
-  Delete "$INSTDIR\glom-unmerge.state"
   Delete "$INSTDIR\*.log"
   Delete "$INSTDIR\ShadeBarTap_*.dll"
   Delete "$INSTDIR\.wb-write-probe-*"
