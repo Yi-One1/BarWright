@@ -37,12 +37,13 @@ use wb_shell::host;
 use wb_shell::{config_store, logging};
 use wb_ui::{
     assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
-    SectionContent, SectionId, Toggle, UiCommand, UiHost,
+    SectionContent, SectionId, Toggle, UiCommand, UiHost, UpdateInfo,
 };
 use wb_ui::CloseAction as WindowClose;
 
 use crate::autostart;
 use crate::settings::{self, ACCENT_OPTIONS, CLOSE_OPTIONS};
+use crate::update;
 
 use crate::VERSION;
 
@@ -123,6 +124,8 @@ pub struct Runtime {
     service: Option<RecolorService>,
     /// 配置落盘路径。`None` = 不落盘（单测用：绝不能改用户真实配置）。
     config_path: Option<PathBuf>,
+    /// 自动更新状态。启动时后台检查一次，设置页「关于」读它。
+    update: update::Status,
 }
 
 impl Runtime {
@@ -136,6 +139,7 @@ impl Runtime {
             config_version: 1,
             service: None,
             config_path: Some(config_store::config_path()),
+            update: update::Status::idle(VERSION, update::is_installed()),
         }
     }
 
@@ -313,6 +317,20 @@ impl Runtime {
             settings::CloseAction::HideToTray => WindowClose::Hide,
             settings::CloseAction::Quit => WindowClose::Quit,
         }
+    }
+
+    /// 更新状态的窗口形态。
+    #[must_use]
+    pub fn update_info(&self) -> UpdateInfo {
+        self.update.to_info()
+    }
+
+    /// 存下一次检查/下载的结果，并把一行结论写进日志。
+    pub fn set_update(&mut self, status: update::Status) {
+        if let Some(line) = status.note.clone() {
+            self.note("更新", &line);
+        }
+        self.update = status;
     }
 
     /// 把数据目录整体搬到 `target`：复制全部文件 → 写注册表指针 → 切换 → 清理旧目录。
@@ -711,6 +729,63 @@ impl UiHost for WindowHost {
         if let Some(hwnd) = self.hwnd {
             host::post_command_raw(hwnd, crate::CMD_QUIT);
         }
+    }
+
+    fn update_info(&self) -> Option<UpdateInfo> {
+        Some(self.lock().update_info())
+    }
+
+    fn check_update(&self) -> Result<UpdateInfo, String> {
+        // 联网放在锁外面：最慢要等几秒，持锁会卡住托盘线程。
+        let status = update::check(VERSION, update::is_installed());
+        let info = status.to_info();
+        self.lock().set_update(status);
+        Ok(info)
+    }
+
+    fn apply_update(&self) -> Result<(), String> {
+        let status = self.lock().update.clone();
+        if status.state != update::State::Available {
+            return Err(String::from("当前没有可用的更新"));
+        }
+        // 便携版（或发布里缺安装包/校验文件）只把用户送到发布页，绝不替换文件。
+        if !status.can_install() {
+            return update::open_release_page(&status.page_url);
+        }
+
+        {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Downloading;
+            runtime.update.note = Some(String::from("正在下载更新…"));
+        }
+        let setup = update::stage(&status).map_err(|e| {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Error;
+            runtime.update.note = Some(format!("下载更新失败：{e}"));
+            e
+        })?;
+
+        let current = std::env::current_exe().map_err(|e| format!("取当前 exe 失败：{e}"))?;
+        let target = update::installed_exe(&current);
+        update::spawn_helper(&setup, &target).map_err(|e| {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Error;
+            runtime.update.note = Some(format!("启动更新失败：{e}"));
+            e
+        })?;
+
+        {
+            let mut runtime = self.lock();
+            runtime.update.state = update::State::Downloading;
+            runtime.update.note = Some(String::from("更新已下载，正在安装并重启…"));
+            runtime.note("更新", "已启动更新助手，本进程即将退出");
+        }
+        // 安装包要覆盖正在运行的 exe，所以必须让主线程走正常的退出路径：
+        // 它会把任务栏与标签还原，再结束进程。
+        if let Some(hwnd) = self.hwnd {
+            host::post_command_raw(hwnd, crate::CMD_QUIT);
+        }
+        Ok(())
     }
 }
 
@@ -1378,6 +1453,32 @@ mod tests {
             .expect_err("关于没有可恢复的默认值");
         assert!(err.contains("关于"), "错误要说清楚：{err}");
         assert_eq!(rt.config_version, 1, "被拒绝的恢复不得落盘");
+    }
+
+    /// 更新状态默认是"尚未检查"，且能原样交给窗口；便携版不允许一键安装。
+    #[test]
+    fn update_status_is_exposed_to_the_window() {
+        let mut rt = runtime(false, false);
+        let info = rt.update_info();
+        assert_eq!(info.state, "idle");
+        assert_eq!(info.current, VERSION);
+        assert!(info.latest.is_none());
+        assert!(!info.can_install);
+
+        let mut status = update::Status::idle(VERSION, true);
+        status.state = update::State::Available;
+        status.latest = Some(String::from("0.4.0"));
+        status.setup_url = Some(String::from("https://example/setup"));
+        status.sha_url = Some(String::from("https://example/sha"));
+        status.note = Some(String::from("发现新版本 v0.4.0。"));
+        rt.set_update(status);
+
+        let info = rt.update_info();
+        assert_eq!(info.state, "available");
+        assert_eq!(info.latest.as_deref(), Some("0.4.0"));
+        assert!(info.installed, "安装版才允许一键更新");
+        assert!(info.can_install);
+        assert_eq!(info.note.as_deref(), Some("发现新版本 v0.4.0。"));
     }
 
     /// 窗口上看到的开关状态必须就是配置里的值，不能各存一份。

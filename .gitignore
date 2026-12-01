@@ -11,6 +11,8 @@
 
 # 发布产物走 GitHub Releases，不提交 exe
 /dist/*.exe
+# 更新校验文件与 exe 一起发布，同样不入库
+/dist/*.sha256
 # build.ps1 每次打包都会重新生成的门禁对照产物
 /dist/verify/
 /dist/compare/

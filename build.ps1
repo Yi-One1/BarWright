@@ -46,6 +46,7 @@
 #   -Clean        run cargo clean first
 #   -SkipChecks   skip gates (local quick runs only; never for a release)
 #   -SkipVerify   skip the verify / no-en comparison artifacts
+#   -SkipInstaller  barwright only: do not build the NSIS setup exe
 #   -SoftLimitKb  soft size warning, default 400
 #
 # ---------------------------------------------------------------------------
@@ -66,6 +67,7 @@ param(
     [switch]$Clean,
     [switch]$SkipChecks,
     [switch]$SkipVerify,
+    [switch]$SkipInstaller,
     [int]$SoftLimitKb = 400
 )
 
@@ -164,7 +166,16 @@ $productEn = $enNames[$Product]
 # Artifact name: <cn product name><en product name>_v<version>.exe
 # No underscore between the Chinese and English halves, so it matches the
 # already-published v1.3.0 asset name and the documented download name.
-$productBase = "${productCn}${productEn}_v$version"
+#
+# barwright follows the B2 asset naming (progress.md section 2.20):
+#   BarWright_v<version>_portable.exe  (the exe itself)
+#   BarWright_v<version>_setup.exe     (NSIS installer, built below)
+# Both get a .sha256 sidecar; the updater refuses to install without one.
+if ($isShadebar) {
+    $productBase = "${productCn}${productEn}_v$version"
+} else {
+    $productBase = "${productEn}_v${version}_portable"
+}
 
 $distDir = Join-Path $Root 'dist'
 $distExe = Join-Path $distDir "$productBase.exe"
@@ -406,6 +417,70 @@ if ($SkipChecks) {
 foreach ($f in (Invoke-Gates $gatedExe 'formal' $isShadebar)) { $allFailures.Add($f) }
 
 # ---------------------------------------------------------------------------
+# 6b. NSIS installer + SHA256 sidecars (barwright only)
+#
+# The updater (crates/barwright-app/src/update.rs) looks for
+#   BarWright_v<ver>_setup.exe  and  BarWright_v<ver>_setup.exe.sha256
+# on the matching GitHub release (tag prefix barwright-v). Both must be
+# produced here; without the sidecar the app deliberately refuses to install.
+#
+# makensis ships inside Tauri's NSIS cache on this machine; no download is
+# needed. Falling back to a system NSIS install keeps CI usable.
+# ---------------------------------------------------------------------------
+function Write-Checksum([string]$File) {
+    $side = "$File.sha256"
+    if (Test-Path $side) {
+        Write-Host "    [keep] checksum already exists: $side"
+        return
+    }
+    $hash = (Get-FileHash -Algorithm SHA256 -Path $File).Hash.ToLower()
+    $name = Split-Path -Leaf $File
+    Set-Content -Path $side -Value "$hash  $name" -Encoding Ascii
+    Write-Host "    $side"
+}
+
+if (-not $isShadebar) {
+    Write-Checksum $distExe
+    if (-not $SkipInstaller) {
+        Write-Step 'NSIS installer (barwright)'
+        $makensisCandidates = @(
+            (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\makensis.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'),
+            (Join-Path $env:ProgramFiles 'NSIS\makensis.exe')
+        )
+        $makensis = $makensisCandidates |
+            Where-Object { $_ -and (Test-Path $_) } |
+            Select-Object -First 1
+        if (-not $makensis) {
+            Fail 'makensis.exe not found. Install NSIS 3 (or let Tauri download it).'
+        }
+        Write-Host "    makensis: $makensis"
+
+        # Build into target\ (ASCII path, gitignored), then apply the dist
+        # archive rule: never overwrite an existing published setup.
+        $setupDir = Join-Path $Root 'target\nsis'
+        if (-not (Test-Path $setupDir)) { New-Item -ItemType Directory -Path $setupDir | Out-Null }
+        $nsi = Join-Path $Root 'installer\barwright.nsi'
+        & $makensis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSRCEXE=$built" "/DOUTDIR=$setupDir" $nsi
+        if ($LASTEXITCODE -ne 0) { Fail 'NSIS installer build failed' }
+        $setupNew = Join-Path $setupDir "BarWright_v${version}_setup.exe"
+        if (-not (Test-Path $setupNew)) { Fail "installer not produced: $setupNew" }
+
+        $setupDist = Join-Path $distDir "BarWright_v${version}_setup.exe"
+        if (Test-Path $setupDist) {
+            $setupKept = Join-Path $distDir "BarWright_v${version}_setup.new.exe"
+            Copy-Item $setupNew $setupKept -Force
+            Write-Host "    [keep] same-version installer already exists: $setupDist"
+            Write-Host "    [new ] this build was saved as: $setupKept"
+        } else {
+            Copy-Item $setupNew $setupDist -Force
+            Write-Host "    $setupDist"
+        }
+        Write-Checksum $setupDist
+    }
+}
+
+# ---------------------------------------------------------------------------
 # 7. VERIFY artifact (task #9: second profile, same gates) - shadebar only
 # ---------------------------------------------------------------------------
 if (-not $isShadebar) {
@@ -464,6 +539,10 @@ if ($isShadebar) {
     Write-Host ("    version  : {0}" -f "$version.0")
 } else {
     Write-Host ("    version  : {0}" -f $version)
+    if (Get-Variable setupDist -ErrorAction SilentlyContinue) {
+        Write-Host ("    setup    : {0}" -f $setupDist)
+    }
+    Write-Host ("    checksum : {0}.sha256" -f $distExe)
 }
 if ($SkipVerify -or (-not $isShadebar)) {
     Write-Host '    variants : skipped'

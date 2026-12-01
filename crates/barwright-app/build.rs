@@ -168,7 +168,7 @@ fn env_or_panic(key: &str) -> String {
 fn render_version_header(version: &str) -> String {
     let csv = version_csv(version);
     let quad = version_quad(version);
-    let original_filename = format!("栏匠BarWright_v{version}.exe");
+    let original_filename = format!("BarWright_v{version}_portable.exe");
 
     let mut s = String::new();
     s.push_str("// 由 crates/barwright-app/build.rs 自动生成，请勿手工编辑。\n");

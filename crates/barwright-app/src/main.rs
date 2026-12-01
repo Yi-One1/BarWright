@@ -43,6 +43,7 @@ mod icon;
 mod settings;
 mod storage;
 mod ui;
+mod update;
 
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -91,6 +92,13 @@ const EXIT_USAGE: u8 = 2;
 const EXIT_RUNTIME: u8 = 3;
 
 fn main() -> ExitCode {
+    // 更新助手分支必须在身份与单实例之前：助手与主进程是同一个产品，
+    // 先抢互斥体会被当成"第二个实例"直接退出，安装包就永远等不到文件解锁。
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = update::run_helper_if_requested(&raw) {
+        return code;
+    }
+
     // 身份是第一件事：它决定互斥体与数据目录，晚于任何窗口做都不安全。
     if let Err(e) = identity::init(&BARWRIGHT) {
         eprintln!("{e}");
@@ -98,7 +106,7 @@ fn main() -> ExitCode {
     }
     let id = identity::current();
 
-    let mut args = std::env::args().skip(1);
+    let mut args = raw.into_iter();
     match args.next().as_deref() {
         // 无参数 = 常驻托盘（双击 exe 的默认形态）。
         None => run_app(id, None),
@@ -119,6 +127,14 @@ fn main() -> ExitCode {
             let (cfg, _) = settings::load(&config_store::config_path());
             let shown = with_trailing_separator(&dir.display().to_string());
             for line in status_lines(id, &shown, &cfg) {
+                println!("{line}");
+            }
+            ExitCode::SUCCESS
+        }
+        // 验收/排障用：不打开窗口，直接查一次更新（会联网）。
+        Some("--check-update") => {
+            let status = update::check(VERSION, update::is_installed());
+            for line in update_lines(&status) {
                 println!("{line}");
             }
             ExitCode::SUCCESS
@@ -208,7 +224,22 @@ impl App {
         app.note("图标", &format!("托盘图标来源：{}", icon_source.describe()));
         let line = format!("{}，常驻托盘", app.tip);
         app.note("启动", &line);
+        app.start_update_check();
         app
+    }
+
+    /// 启动时在后台查一次更新。失败静默写进状态，不打断启动、不弹窗。
+    ///
+    /// 放在独立线程：网络最慢时要等几秒，主线程在这期间要挂托盘、开窗口。
+    fn start_update_check(&self) {
+        let runtime = Arc::clone(&self.runtime);
+        let _ = std::thread::Builder::new()
+            .name(String::from("bw-update-check"))
+            .spawn(move || {
+                let status = update::check(VERSION, update::is_installed());
+                let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
+                rt.set_update(status);
+            });
     }
 
     /// 处理一条窗口消息。
@@ -514,6 +545,29 @@ fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &settings::Settings) 
     ]
 }
 
+/// `--check-update` 的输出行。纯函数，不联网的部分可单测。
+fn update_lines(status: &update::Status) -> Vec<String> {
+    let info = status.to_info();
+    let latest = info
+        .latest
+        .map_or_else(|| String::from("—"), |v| format!("v{v}"));
+    let installed = if info.installed { "是" } else { "否" };
+    let mut lines = vec![
+        format!("更新状态    : {}", info.state),
+        format!("当前版本    : v{}", info.current),
+        format!("最新版本    : {latest}"),
+        format!("安装版      : {installed}"),
+        format!(
+            "可一键安装  : {}",
+            if info.can_install { "是" } else { "否" }
+        ),
+    ];
+    if let Some(note) = info.note {
+        lines.push(format!("说明        : {note}"));
+    }
+    lines
+}
+
 /// 目录展示形态：统一以 `\` 结尾，`--status` 与窗口里的写法不会分叉。
 fn with_trailing_separator(dir: &str) -> String {
     if dir.ends_with('\\') {
@@ -543,6 +597,7 @@ fn help_text(id: &ProductIdentity) -> String {
          \x20 barwright-app --settings  启动并直接进入设置页（适合做快捷方式）\n\
          \x20 barwright-app --version   打印产品名与版本\n\
          \x20 barwright-app --status    打印数据目录 / 互斥体 / 管道名 / 功能可用性\n\
+         \x20 barwright-app --check-update  查一次更新（联网，不打开窗口）\n\
          \x20 barwright-app --help      打印本说明\n\
          \n\
          当前身份: {full}（数据目录 {data_dir}）",
@@ -655,7 +710,7 @@ mod tests {
     #[test]
     fn help_text_lists_every_supported_flag() {
         let help = help_text(&BARWRIGHT);
-        for flag in ["--version", "--status", "--help"] {
+        for flag in ["--version", "--status", "--check-update", "--help"] {
             assert!(help.contains(flag), "用法里缺少 {flag}：{help}");
         }
         assert!(
@@ -663,6 +718,16 @@ mod tests {
             "用法里缺少当前身份：{help}"
         );
         assert!(help.contains("常驻托盘"), "用法里缺少启动形态：{help}");
+    }
+
+    /// `--check-update` 的输出必须能回答"现在是什么状态、能不能一键装"。
+    #[test]
+    fn update_lines_describe_the_current_state() {
+        let text = update_lines(&update::Status::idle(VERSION, false)).join("\n");
+        assert!(text.contains("更新状态    : idle"), "{text}");
+        assert!(text.contains(&format!("当前版本    : v{VERSION}")), "{text}");
+        assert!(text.contains("安装版      : 否"), "{text}");
+        assert!(text.contains("可一键安装  : 否"), "{text}");
     }
 
     /// 功能不可用时两个开关都必须灰显；可用时灰显解除、勾选跟随配置。

@@ -27,6 +27,27 @@ pub struct ProductInfo {
     pub data_dir: String,
 }
 
+/// 自动更新状态。
+///
+/// 这是**可选**能力：产品没有更新器时窗口拿到的就是 `None`，前端据此
+/// 不渲染更新卡片。窗口层只认识这几个字段，不认识"GitHub / tag / 安装包"。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    /// 状态：`idle` / `checking` / `up-to-date` / `available` / `downloading` / `error`。
+    pub state: String,
+    /// 当前版本。
+    pub current: String,
+    /// 可用新版本（没有时为 `None`）。
+    pub latest: Option<String>,
+    /// 当前运行的是不是安装版（只有安装版能自动替换）。
+    pub installed: bool,
+    /// 给用户看的一行说明（失败原因、已是最新等）。
+    pub note: Option<String>,
+    /// 能不能直接点按钮完成安装。
+    pub can_install: bool,
+}
+
 /// 这个产品带哪些节。
 ///
 /// 「关于」不受控制——每个产品都有，否则用户连版本号都看不到。
@@ -831,6 +852,38 @@ mod tests {
 
         let back: UiCommand = serde_json::from_value(value).expect("命令必须可反序列化");
         assert_eq!(back, cmd);
+    }
+
+    /// 更新状态的字段名就是前端读的名字；可选字段也必须出现（值为 null）。
+    #[test]
+    fn update_info_json_shape_is_stable() {
+        let info = UpdateInfo {
+            state: String::from("available"),
+            current: String::from("0.3.0"),
+            latest: Some(String::from("0.4.0")),
+            installed: true,
+            note: Some(String::from("发现新版本 v0.4.0。")),
+            can_install: true,
+        };
+        let value = serde_json::to_value(&info).expect("更新状态必须可序列化");
+        assert_eq!(value["state"], "available");
+        assert_eq!(value["current"], "0.3.0");
+        assert_eq!(value["latest"], "0.4.0");
+        assert_eq!(value["installed"], true);
+        assert_eq!(value["canInstall"], true);
+        assert!(value.get("note").is_some(), "note 键必须存在");
+
+        let idle = UpdateInfo {
+            state: String::from("idle"),
+            current: String::from("0.3.0"),
+            latest: None,
+            installed: false,
+            note: None,
+            can_install: false,
+        };
+        let value = serde_json::to_value(&idle).expect("序列化");
+        assert!(value["latest"].is_null(), "没有新版时 latest 为 null");
+        assert!(value["note"].is_null(), "没有说明时 note 为 null");
     }
 
     /// 选路径的命令形状：`{"kind":"pickPath","id":"app.data-dir"}`。

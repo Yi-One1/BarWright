@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use crate::field::{Control, Field};
-use crate::model::{ItemId, Model, Row, UiCommand};
+use crate::model::{ItemId, Model, Row, UiCommand, UpdateInfo};
 
 /// 窗口的尺寸与标题。产品自己决定，本 crate 不猜。
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +82,29 @@ pub trait UiHost: Send + Sync + 'static {
     /// 窗口层不直接退出进程：托盘图标、系统还原都在产品主线程上，
     /// 必须由装配点把"退出"送回那条线程。
     fn request_quit(&self) {}
+
+    /// 自动更新状态。默认 `None`（这个产品没有更新器，前端不显示更新卡片）。
+    fn update_info(&self) -> Option<UpdateInfo> {
+        None
+    }
+
+    /// 立刻检查一次更新（可能联网）。默认不支持。
+    ///
+    /// # Errors
+    ///
+    /// 产品没有更新器，或检查失败。
+    fn check_update(&self) -> Result<UpdateInfo, String> {
+        Err(String::from("这个产品不支持更新检查"))
+    }
+
+    /// 执行更新（安装版静默替换并重启；便携版打开下载页）。默认不支持。
+    ///
+    /// # Errors
+    ///
+    /// 产品没有更新器，或下载/启动失败。
+    fn apply_update(&self) -> Result<(), String> {
+        Err(String::from("这个产品不支持自动更新"))
+    }
 }
 
 /// 命令的校验 + 执行 + 回新状态。窗口的 IPC 入口与单测走同一条路径。

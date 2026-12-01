@@ -29,3 +29,5 @@ wb-shell = { path = "../wb-shell" }
 wb-ui = { path = "../wb-ui" }
 # 着色功能本体。栏匠从 G2 起内嵌着色（套件），与随影共用功能代码、各跑一份载荷。
 wb-recolor = { path = "../wb-recolor" }
+# 解析 GitHub Release 的 JSON（更新检查）。
+serde_json = "1"

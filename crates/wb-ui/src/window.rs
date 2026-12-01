@@ -12,7 +12,7 @@
 //! 点关闭 = 隐藏（或按装配点的「关闭时退出」设置请求退出）。销毁再建会让
 //! WebView2 反复初始化，用户每次点开都要等一次冷启动。
 //!
-//! # 前端只认五个命令
+//! # 前端只认八个命令
 //!
 //! | 命令 | 用途 |
 //! |---|---|
@@ -21,6 +21,9 @@
 //! | `ui_open_data_dir` | 用资源管理器打开数据目录 |
 //! | `ui_close` | 隐藏窗口（不退出进程） |
 //! | `ui_take_initial_page` | 取走"首次打开先切到哪一页"（取走即清空） |
+//! | `ui_update_info` | 取自动更新状态（没有更新器时为 `null`） |
+//! | `ui_check_update` | 立刻检查一次更新 |
+//! | `ui_apply_update` | 下载并安装（便携版则打开发布页） |
 
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
@@ -29,7 +32,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Windo
 use serde::Serialize;
 
 use crate::host::{dispatch, CloseAction, UiHost, WindowSpec};
-use crate::model::{Model, UiCommand};
+use crate::model::{Model, UiCommand, UpdateInfo};
 
 /// 窗口标签。只有一个窗口，标签写成常量避免前后端各写一份字符串。
 const LABEL: &str = "main";
@@ -81,6 +84,22 @@ fn ui_take_initial_page(state: tauri::State<'_, UiState>) -> Option<String> {
     state.host.take_initial_page()
 }
 
+/// 自动更新状态。产品没有更新器时返回 `null`，前端不渲染更新卡片。
+#[tauri::command]
+fn ui_update_info(state: tauri::State<'_, UiState>) -> Option<UpdateInfo> {
+    state.host.update_info()
+}
+
+#[tauri::command]
+fn ui_check_update(state: tauri::State<'_, UiState>) -> Result<UpdateInfo, String> {
+    state.host.check_update()
+}
+
+#[tauri::command]
+fn ui_apply_update(state: tauri::State<'_, UiState>) -> Result<(), String> {
+    state.host.apply_update()
+}
+
 /// 打开着的窗口。持有它就能在不重启线程的前提下显示、隐藏、推送新状态。
 pub struct Window {
     app: AppHandle,
@@ -115,7 +134,10 @@ impl Window {
                         ui_command,
                         ui_open_data_dir,
                         ui_close,
-                        ui_take_initial_page
+                        ui_take_initial_page,
+                        ui_update_info,
+                        ui_check_update,
+                        ui_apply_update
                     ])
                     // 点关闭：隐藏，或按装配点的要求请求退出。**不销毁窗口**——
                     // 销毁后重建要重新初始化 WebView2，用户会看到一次白屏。

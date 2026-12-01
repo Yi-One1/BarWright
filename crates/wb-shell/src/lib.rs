@@ -6,7 +6,7 @@
 //! 已落地：配置落盘（[`config_store`]）、数据目录文件操作（[`data_dir`]）、
 //! 系统文件夹选择框（[`dialog`]）、单实例与激活投递（[`single_instance`]）、
 //! 托盘机制（[`tray`]）、隐藏宿主窗口与消息循环（[`host`]）、日志追加写（[`logging`]）、
-//! 内嵌载荷释放（[`payload`]）。
+//! 内嵌载荷释放（[`payload`]）、最小 HTTPS 客户端（[`net`]）与 SHA-256（[`sha256`]）。
 
 #![cfg_attr(
     not(test),
@@ -20,6 +20,8 @@ pub mod data_dir;
 pub mod dialog;
 pub mod host;
 pub mod logging;
+pub mod net;
 pub mod payload;
+pub mod sha256;
 pub mod single_instance;
 pub mod tray;

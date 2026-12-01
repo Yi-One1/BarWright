@@ -85,6 +85,19 @@ export interface ProductInfo {
   dataDir: string;
 }
 
+/** 自动更新状态。产品没有更新器时接口返回 null，不渲染更新卡片。 */
+export interface UpdateInfo {
+  /** `idle` / `checking` / `up-to-date` / `available` / `downloading` / `error` */
+  state: string;
+  current: string;
+  latest: string | null;
+  /** 当前是不是安装版；只有安装版能一键替换。 */
+  installed: boolean;
+  /** 给用户看的一行说明。 */
+  note: string | null;
+  canInstall: boolean;
+}
+
 export interface Model {
   product: ProductInfo;
   sections: Section[];
