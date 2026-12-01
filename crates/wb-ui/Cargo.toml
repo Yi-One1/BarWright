@@ -10,7 +10,7 @@ publish.workspace = true
 description = "栏匠家族共享窗口层：Tauri 窗口 + 节清单 + IPC（两个产品同一套代码）"
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

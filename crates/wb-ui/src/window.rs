@@ -38,6 +38,16 @@ use crate::model::{Model, UiCommand, UpdateInfo};
 /// 窗口标签。只有一个窗口，标签写成常量避免前后端各写一份字符串。
 const LABEL: &str = "main";
 
+/// 窗口图标。任务栏按钮用的是它（`WM_SETICON`），不是 exe 资源里的图标；
+/// 不显式设置时，部分环境会退回 Tauri 自带图标，任务栏就与左上角 logo 不一致。
+///
+/// 用 1024px 的渐变 PNG 而不是 ICO：PNG 解码后由系统按需缩放，
+/// 16/24/32px 都能拿到渐变，和 `resources/gen_barwright_ico.py` 是同一套颜色。
+const ICON_PNG: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../resources/barwright-icon.png"
+));
+
 /// 等窗口建好的上限。超过就认定窗口起不来，主线程不能无限等。
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -190,6 +200,18 @@ impl Window {
                         .build();
                         match built {
                             Ok(window) => {
+                                // 任务栏按钮读的是窗口图标；显式设成渐变 logo，
+                                // 避免某些环境退回 Tauri 默认图标（与左上角不一致）。
+                                match tauri::image::Image::from_bytes(ICON_PNG) {
+                                    Ok(icon) => {
+                                        if let Err(e) = window.set_icon(icon) {
+                                            eprintln!("窗口图标设置失败（继续用默认图标）：{e}");
+                                        }
+                                    }
+                                    Err(e) => {
+                                        eprintln!("窗口图标解码失败（继续用默认图标）：{e}");
+                                    }
+                                }
                                 let _ = window.set_focus();
                                 let _ = tx_in_setup.send(Ok(app.handle().clone()));
                                 Ok(())

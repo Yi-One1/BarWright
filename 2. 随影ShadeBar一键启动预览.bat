@@ -3,18 +3,19 @@ setlocal
 title ShadeBar - Preview
 cd /d "%~dp0"
 
-rem Preview launcher: build the latest target\ code and open the settings window.
-rem It does not use build.ps1, so the dist\ release archives are left untouched.
+rem Preview launcher: build the latest target code and open the settings window.
+rem It does not use build.ps1, so the dist release archives are left untouched.
 
 echo [1/3] Stopping running BarWright / ShadeBar ...
-rem 两个产品会抢同一份任务栏 XAML，预览前一律关掉：
-rem 既避免旧进程占住 exe 导致 cargo 无法覆盖，也避免新旧载荷互相顶掉。
+rem Both products share the same taskbar XAML. Stop them before building:
+rem a live process keeps the exe locked, and two payloads would fight each other.
 powershell -NoProfile -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'barwright-app' -or $_.ProcessName -eq 'shadebar-app' -or $_.ProcessName -like '*BarWright*' -or $_.ProcessName -like '*ShadeBar*' } | Stop-Process -Force -ErrorAction SilentlyContinue"
 
 echo [2/3] Building latest ShadeBar ...
 cargo build --release --bin shadebar-app
 if errorlevel 1 (
     echo Build FAILED. Preview not started.
+    pause
     exit /b 1
 )
 
