@@ -512,11 +512,13 @@ pub fn build_model(rt: &Runtime) -> Model {
 
 /// 按指定的可用性建模型。测试用它覆盖"功能不可用"这一支。
 pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
-    // 只有一个组：标题留空，界面就不画小标题，两张开关直接落在一张卡上。
-    let taskbar = vec![
-        Group::new("taskbar-toggles", "", glom_rows(rt, availability))
-            .with_note("改完立刻生效，不需要重启资源管理器。"),
-    ];
+    // 任务栏：一张卡片，子标题说清这张卡在管什么（节名已经叫「任务栏图标」，
+    // 所以子标题落到更具体的「图标与标签」上）。
+    let taskbar = vec![Group::new(
+        "taskbar-toggles",
+        "图标与标签",
+        glom_rows(rt, availability),
+    )];
 
     // 基本：一个总开关 + 采样间隔。阈值与平滑系数刻意不在这里（见
     // `wb_recolor::settings::SLIDER_FIELDS` 的注释）。
@@ -527,27 +529,27 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
             Row::Toggle(color_toggle(rt, ColorSwitch::Enabled)),
             Row::Field(slider(rt, "color.interval")),
         ],
-    )
-    .with_note("打开后按任务栏背后壁纸的明暗，自动给文字与图标选深色或浅色。");
+    );
 
-    // 配色：四组「暗底 / 亮底」并排一行，不透明度跟在两条指示条之后。
+    // 配色：四组「暗底 / 亮底」并排一行。
+    //
+    // 「正常态指示条不透明度」只作用于正常态那条指示条，所以紧跟它自己那一行，
+    // 不夹在四条指示条中间——夹在中间时读起来像"两条指示条共用的不透明度"。
     let palette = Group::new("color-palette", "配色", {
         let mut rows = Vec::new();
         for (id, label, dark, light) in COLOR_PAIRS {
-            // 顺序固定：正常态 → 选中态 →（不透明度）→ 托盘 → 时间日期。
-            if id == "tray" {
-                rows.push(Row::Field(slider(rt, "color.alpha")));
-            }
             rows.push(Row::Colors(ColorPair::new(
                 id,
                 label,
                 color_field(rt, dark),
                 color_field(rt, light),
             )));
+            if id == "normal" {
+                rows.push(Row::Field(slider(rt, "color.alpha")));
+            }
         }
         rows
-    })
-    .with_note("暗底与亮底各一个颜色：判定为暗背景时用暗底那一列，反之用亮底。");
+    });
 
     // 判定区域：先判定粒度，再按任务栏从左到右排三个区。
     // 图标区的起点与宽度只在该区打开时出现（`shown_when`）。
@@ -563,8 +565,7 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
             Row::Toggle(color_toggle(rt, ColorSwitch::RegionTray)),
             Row::Toggle(color_toggle(rt, ColorSwitch::RegionClock)),
         ],
-    )
-    .with_note("关掉的区不参与判定，该区的元素也一并停用。");
+    );
 
     let color = vec![basic, palette, regions];
 
@@ -816,7 +817,8 @@ mod tests {
         }
     }
 
-    /// 配色区：四组「暗底/亮底」并排，行标题按用户口径改名，不透明度夹在指示条之间。
+    /// 配色区：四组「暗底/亮底」并排，行标题按用户口径改名，
+    /// 「正常态指示条不透明度」紧跟正常态那一行。
     #[test]
     fn palette_rows_pair_dark_and_light() {
         let model = build_model_with(&runtime(false, false), Availability::Ready);
@@ -829,6 +831,7 @@ mod tests {
 
         let mut labels = Vec::new();
         let mut alpha_after = None;
+        let mut alpha_label = None;
         for (index, row) in group.rows.iter().enumerate() {
             match row {
                 Row::Colors(pair) => {
@@ -841,7 +844,10 @@ mod tests {
                         pair.label
                     );
                 }
-                Row::Field(f) if f.id.as_str() == "color.alpha" => alpha_after = Some(index),
+                Row::Field(f) if f.id.as_str() == "color.alpha" => {
+                    alpha_after = Some(index);
+                    alpha_label = Some(f.label.as_str());
+                }
                 _ => {}
             }
         }
@@ -852,9 +858,33 @@ mod tests {
         );
         assert_eq!(
             alpha_after,
-            Some(2),
-            "不透明度紧跟在两条指示条之后，而不是漂在最后"
+            Some(1),
+            "不透明度紧跟在「正常态指示条」那一行下面，不移到别处"
         );
+        assert_eq!(
+            alpha_label,
+            Some("正常态指示条不透明度"),
+            "它只管正常态那条指示条，名字要点明"
+        );
+    }
+
+    /// 每张卡片都要有子标题。
+    ///
+    /// 用户口径：子标题留下、小字说明删掉；卡片没有名字时用户只能靠内容猜这张卡
+    /// 在管什么。小字说明已经从 `Group` 结构里删掉了，那条由编译器保证。
+    #[test]
+    fn every_group_has_a_title() {
+        let model = build_model_with(&runtime(false, false), Availability::Ready);
+        let mut seen = 0;
+        for group in model.sections.iter().flat_map(|s| s.groups.iter()) {
+            assert!(
+                !group.title.trim().is_empty(),
+                "组 {} 没有子标题",
+                group.id
+            );
+            seen += 1;
+        }
+        assert_eq!(seen, 4, "任务栏一张卡 + 颜色三张卡");
     }
 
     /// 栏匠的窗口：任务栏 + 颜色 + 关于，没有「程序」。

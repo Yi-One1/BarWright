@@ -62,8 +62,8 @@ export type Row =
 
 export interface Group {
   id: string;
+  /** 卡片上方的子标题。**每张卡片都有**，没有名字的卡片只能靠猜。 */
   title: string;
-  note: string | null;
   rows: Row[];
 }
 

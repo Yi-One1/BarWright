@@ -175,9 +175,12 @@ pub struct NumberSpec {
 /// 值仍然落盘、仍然参与换算——隐藏的是入口，不是能力。
 ///
 /// 采样间隔留下：它对应一个用户能理解的问题——"多久看一次壁纸"。
+///
+/// 不透明度点明是**正常态**那条：`normal_alpha` 只作用于正常态指示条，
+/// 早先叫「指示条不透明度」容易被读成两条指示条共用。
 pub const SLIDER_FIELDS: [NumberSpec; 3] = [
     NumberSpec { key: "color.interval", title: "采样间隔", slot: N_INTERVAL, unit: "ms" },
-    NumberSpec { key: "color.alpha", title: "指示条不透明度", slot: N_ALPHA, unit: "%" },
+    NumberSpec { key: "color.alpha", title: "正常态指示条不透明度", slot: N_ALPHA, unit: "%" },
     NumberSpec { key: "color.region-width", title: "图标区宽度", slot: N_WIDTH, unit: "%" },
 ];
 

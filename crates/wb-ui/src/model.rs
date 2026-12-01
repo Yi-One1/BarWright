@@ -97,7 +97,7 @@ impl SectionId {
     #[must_use]
     pub const fn subtitle(self) -> &'static str {
         match self {
-            Self::Taskbar => "图标合并与标签显示。改完立刻在任务栏上生效。",
+            Self::Taskbar => "图标合并与标签显示。",
             Self::Color => "按壁纸明暗自动决定文字与图标的深浅，可微调判定区域。",
             Self::App => "启动方式、关窗行为与语言。",
             Self::About => "版本、数据目录与许可。",
@@ -171,10 +171,12 @@ impl Toggle {
 pub struct Group {
     /// 稳定 ID，仅用于前端渲染 key 与测试断言。
     pub id: String,
-    /// 卡片标题。
+    /// 卡片上方的子标题。**必须有**：一张没有名字的卡片，用户只能靠猜。
+    ///
+    /// 早先还允许一个 `note`（标题下面那行小字说明）。用户明确「子标题不应该有
+    /// 小字」，那行灰字一律删掉，于是能力本身也从模型里移除——留着字段只会让人
+    /// 下次又把它填上。
     pub title: String,
-    /// 卡片说明（可选）。
-    pub note: Option<String>,
     /// 卡片里的行，**顺序即显示顺序**。
     ///
     /// 早先是 `toggles` + `fields` 两个平行数组，字段永远排在开关之后。
@@ -239,22 +241,14 @@ impl Row {
 }
 
 impl Group {
-    /// 造一个组。`note` 用 [`Group::with_note`] 补。
+    /// 造一个组。
     #[must_use]
     pub fn new(id: impl Into<String>, title: impl Into<String>, rows: Vec<Row>) -> Self {
         Self {
             id: id.into(),
             title: title.into(),
-            note: None,
             rows,
         }
-    }
-
-    /// 补一行说明。
-    #[must_use]
-    pub fn with_note(mut self, note: impl Into<String>) -> Self {
-        self.note = Some(note.into());
-        self
     }
 }
 
@@ -714,6 +708,14 @@ mod tests {
             "每一节都要有非空副标题，否则页面标题下面会空一行"
         );
         assert_eq!(value["sections"][0]["groups"][0]["id"], "behaviour");
+        assert_eq!(
+            value["sections"][0]["groups"][0]["title"], "行为",
+            "每张卡片都要有子标题"
+        );
+        assert!(
+            value["sections"][0]["groups"][0].get("note").is_none(),
+            "小字说明已移除，模型里不该再有 note 字段"
+        );
         // 行是带标签的联合体：前端按 `kind` 分支渲染，所以 kind 必须在最外层。
         let row = &value["sections"][0]["groups"][0]["rows"][0];
         assert_eq!(row["kind"], "toggle");

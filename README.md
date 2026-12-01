@@ -139,29 +139,38 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 也可以打开**设置窗口**（也可以直接用 `barwright-app --settings` 启动，适合做快捷方式）。
 
 设置窗口与随影共用同一套界面（`crates/wb-ui`，Tauri 2 + React）。现有三节：
-**任务栏**（不合并、隐藏标签）、**颜色**（跟随背景自动配色、跟随壁纸、
-四类元素各一个开关、三个判定区各一个开关）、**关于**。颜色节里的数值细项
-（阈值、采样间隔、分项颜色、采样区微调）在后续版本接进来。
+
+- **任务栏图标**：卡片「图标与标签」——合并任务栏图标、隐藏标签两项。
+- **颜色自适应**：卡片「基本」（开启颜色自适应、采样间隔）、「配色」（正常态指示条 /
+  选中态指示条 / 托盘图标 / 时间日期，四组各一对「暗底 / 亮底」取色，外加
+  「正常态指示条不透明度」）、「判定区域」（判定粒度、强制配色方向、图标区 / 托盘区 /
+  时钟区三个区，图标区的宽度与起点只在该区打开时出现）。
+- **关于**：版本、数据目录、仓库与许可。
+
+亮度阈值与平滑系数**不显示**——它们是判定内部的调参旋钮，默认值已适配绝大多数壁纸；
+值仍落盘、仍参与换算，隐藏的只是入口。
 窗口点关闭只是**收起来**，进程仍在托盘；关掉的窗口没有 WebView2 进程，不占内存。
 
 | 开关 | 做法 | 说明 |
 |---|---|---|
-| 不合并任务栏按钮 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarGlomLevel=2`，再广播 `WM_SETTINGCHANGE`（`"TraySettings"`） | 只写注册表不广播不生效；首次开启前记录原值到 `glom-unmerge.state`，退出时还原 |
-| 隐藏任务栏标签 | 注入独立载荷 `GlomTap.dll`，把任务栏按钮内 `TextBlock "LabelControl"` 的 `Visibility` 置为 `Collapsed` | 控制通道是 `%LOCALAPPDATA%\BarWright\labels.state`（`hide` / `show`）；载荷每 500 ms 轮询，隐藏期间每 2 s 重写一次，防止被系统重建冲掉 |
-| 跟随背景自动配色 | 注入着色载荷 `ShadeBarTap.dll`，按任务栏背后壁纸的明暗，分别决定时钟、托盘图标、状态条用深色还是浅色 | 与随影是同一份载荷代码，但各释放一份到自己的数据目录，文件名带各自版本，互不覆盖；宿主退出或被杀，载荷心跳超时后会自行还原 |
+| 合并任务栏图标 | 打开写 `TaskbarGlomLevel=0`（始终合并），关闭写 `2`（从不合并），再广播 `WM_SETTINGCHANGE`（`"TraySettings"`） | 只写注册表不广播不生效；首次改动前记录原值到 `glom-unmerge.state`，退出时还原。落盘键仍是 `unmerge`（`1` = 不合并），所以老配置升级后语义不变 |
+| 隐藏任务栏标签 | 把任务栏按钮内 `TextBlock "LabelControl"` 的 `Visibility` 置为 `Collapsed` | **与着色共用同一个载荷**：意愿走 IPC 的 `reserved[3]`。早先由独立的 `GlomTap.dll` 承担，但同一个 explorer 只允许一个实时消费者——两个载荷各订阅一次时，先连的那个只剩快照（实测 `known=0`，开关打开毫无反应），故并入 `ShadeBarTap` |
+| 颜色自适应 | 注入着色载荷 `ShadeBarTap.dll`，按任务栏背后壁纸的明暗，分别决定时钟、托盘图标、状态条用深色还是浅色 | 与随影是同一份载荷代码，但各释放一份到自己的数据目录，文件名带各自版本，互不覆盖；宿主退出或被杀，载荷心跳超时后会自行还原 |
 
 * 数据与日志：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、`labels.state`、日志）。
 * **退出即把系统还给原状**：注册表写回启用前记录的原值并删除 `glom-unmerge.state`，
   任务栏标签恢复显示。**配置本身不改**——下次启动仍按你上次的选择重新应用，
   所以「退出栏匠」等于「先不生效」，不等于「把设置忘了」。
-* 注入用互斥体 `Local\BarWright.GlomTap.Loaded.v1` 防重复加载。**同一 explorer 只能有一个
-  XAML 实时消费者**，与随影的着色载荷同时开启会互抢事件流，建议只开其中一个。
+* 注入用互斥体 `Local\BarWright.ShadeBarTap.Loaded.v1` 防重复加载。**同一 explorer 只能有一个
+  XAML 实时消费者**，所以隐藏标签与着色共用一个载荷；与随影的着色载荷同时开启仍会互抢
+  事件流，建议只开其中一个。
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
   `栏匠 BarWright` / `0.3.0.0` / `OriginalFilename=栏匠BarWright_v0.3.0.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
-* 命令：`--status` 打印身份、数据目录与三个功能的开关状态；`--version` 打印
+* 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--version` 打印
   `栏匠 BarWright v0.3.0`；`--settings` 启动并直接打开设置窗口。
-* 体积 3.4 MB（换 WebView2 之前是 526 KB）。取舍见 `docs/adr/0001-adopt-tauri-webview2.md`。
+* 体积 3245 KB（换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
+  `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
 

@@ -38,13 +38,10 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
       {section.groups.map((group) => (
         <section className="group" key={group.id}>
           {/* 小标题在卡片**外面**：卡片是"一组设置"，标题是它的名字。
-              标题为空时整块头部不渲染（单卡片的节不需要重复一遍节名）。 */}
-          {(group.title !== "" || group.note !== null) && (
-            <header className="group-head">
-              {group.title !== "" && <h2 className="group-title">{group.title}</h2>}
-              {group.note !== null && <p className="group-note">{group.note}</p>}
-            </header>
-          )}
+              标题总是有值（模型里 `Group.title` 非空），所以头部总是渲染。 */}
+          <header className="group-head">
+            <h2 className="group-title">{group.title}</h2>
+          </header>
           <div className="card">
             {group.rows.map((row) => (
               <RowView

@@ -163,7 +163,7 @@ body {
   box-shadow: 0 1px 2px rgba(32, 29, 25, 0.06);
 }
 
-/* 选中态用一根紫色竖条标注，比整块染紫克制得多。 */
+/* 选中态用一根强调色竖条标注，比整块染色克制得多。 */
 .nav-item[aria-current="page"]::before {
   content: "";
   position: absolute;
@@ -237,9 +237,12 @@ body {
 }
 
 /* 小标题在卡片外面：比卡片里的行标题更大更重，才能把"这是一组"读出来。
-   放在卡片内部时它和行标题抢同一层级，用户得靠边框猜分组。 */
+   放在卡片内部时它和行标题抢同一层级，用户得靠边框猜分组。
+
+   左边距 = 卡片边框 1px + 行内边距 16px：标题与卡片里的文字**左边缘对齐**，
+   否则标题会比内容凸出去一截，看着像没对齐的列表。 */
 .group-head {
-  margin: 0 2px 8px;
+  margin: 0 calc(var(--s4) + 1px) var(--s2);
 }
 
 .group-title {
@@ -250,16 +253,13 @@ body {
   color: var(--ink);
 }
 
-.group-note {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ink-3);
-}
+/* 行：标签与控件**垂直居中对齐**。
 
+   早先是 `flex-start`，颜色那几行（色块 26px + 暗底/亮底小字，共 46px）
+   一高，13.5px 的行标题就贴在行顶，读起来是"偏上半个字"。 */
 .row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--s4);
   padding: var(--s3) var(--s4);
 }
@@ -304,7 +304,6 @@ body {
   position: relative;
   width: 40px;
   height: 23px;
-  margin-top: 1px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -414,7 +413,7 @@ body {
 }
 
 .btn-accent:hover {
-  background: #6d4dc9;
+  background: #d9640a;
 }
 
 /* ---------------------------------------------------------------- 报错条 */
