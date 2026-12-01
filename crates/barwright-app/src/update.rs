@@ -26,7 +26,9 @@ pub const POLICY: Policy = Policy {
     registry_subkey: "Software\\BarWright",
     tag_prefix: "barwright-v",
     accept_plain_v: false,
-    asset_prefix: "栏匠BarWright",
+    // GitHub 会滤掉 Release 资产名里的中文（本地/发布说明仍用中文名），
+    // 因此匹配名只保留英文部分。
+    asset_prefix: "BarWright",
     asset_suffix: "_setup.exe",
     exe_name: "barwright-app.exe",
     user_agent: "BarWright",
@@ -130,8 +132,8 @@ mod tests {
         assert_eq!(REG_INSTALL_DIR, "InstallDir");
         assert_eq!(TAG_PREFIX, "barwright-v");
         assert_eq!(INSTALLED_EXE, "barwright-app.exe");
-        // 安装包资产名：<中文名><英文名>_v<版本>_setup.exe
-        assert_eq!(POLICY.asset_prefix, "栏匠BarWright");
+        // GitHub 上的安装包资产名：<英文名>_v<版本>_setup.exe（中文会被滤掉）
+        assert_eq!(POLICY.asset_prefix, "BarWright");
     }
 
     /// 状态到窗口形态的映射必须字段齐全，前端才能照常渲染。

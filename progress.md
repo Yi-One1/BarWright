@@ -1240,8 +1240,10 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
    可改数据目录、随影安装包与命令行补齐）→ **MINOR**：随影 1.5.6 → **1.6.0**、
    栏匠 0.3.0 → **0.4.0**；内部库 workspace 1.5.5 → **1.6.0**。
 2. **命名统一**：两产品的便携版与安装版都改为 `中文名英文名_v版本号`：
-   `随影ShadeBar_v1.6.0.exe` / `_setup.exe`、`栏匠BarWright_v0.4.0.exe` / `_setup.exe`；
-   更新引擎的 `asset_prefix` 同步为中文名，安装包仍是 `<前缀>_v<版本>_setup.exe`。
+   `随影ShadeBar_v1.6.0.exe` / `_setup.exe`、`栏匠BarWright_v0.4.0.exe` / `_setup.exe`。
+   **网上资产名会被 GitHub 滤掉中文**（实测上传后只剩 `ShadeBar_v1.6.0.exe` /
+   `BarWright_v0.4.0.exe`），所以更新引擎的 `asset_prefix` 只写英文名；
+   安装包匹配规则仍是 `<英文名>_v<版本>_setup.exe`。
 3. **安装包补齐**：新增 `installer/shadebar.nsi`（此前只有栏匠有安装包）；
    `build.ps1` 两产品都产出便携版 + 安装版 + `.sha256`（`.sha256` 改为 UTF-8 无 BOM，
    文件名含中文不再变成 `?`）。
@@ -1305,7 +1307,7 @@ barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 | 更新检查 | tag 前缀 `barwright-v<版本>`，不用 `releases/latest` | 栏匠从未发版，`releases/latest` 现在返回随影 v1.5.6，会误报 |
 | 自动更新边界 | 安装版无感替换，便携版只提示不自动换 | 便携版没有安装目录可依附，无承载对象 |
 | 安装包 | NSIS（`installer/<产品>.nsi`），两产品都产出便携版与安装版 | 用户口径：自动更新只属于安装版 |
-| 资产命名 | 统一 `中文名英文名_v<版本>.exe` / `…_setup.exe`（如 `栏匠BarWright_v0.4.0_setup.exe`） | 中文名便于用户辨认；更新引擎按 JSON `name` 精确匹配，下载地址由 GitHub 百分号编码，中文名可正常工作 |
+| 资产命名 | 本地/发布说明用 `中文名英文名_v<版本>.exe` / `…_setup.exe`；**GitHub 上的实际资产名会被滤掉中文**（`ShadeBar_v1.6.0_setup.exe`）。更新引擎的 `asset_prefix` 因此只写英文名 `ShadeBar` / `BarWright` | 用户明确说明 GitHub 过滤中文名是正常现象；若按中文名精确匹配，自动更新将永远找不到安装包 |
 | tag 形态 | 随影 `v<版本>`（历史形态，`accept_plain_v`）、栏匠 `barwright-v<版本>` | `releases/latest` 会拿到另一个产品，必须按前缀过滤 |
 | `.sha256` 编码 | UTF-8 **无 BOM**，首行为 `<hash>  <文件名>` | 应用只读第一个空白前的 hash；BOM 会粘在 hash 上导致校验必失败；ASCII 编码会把中文文件名写成 `?` |
 | 主题色实现 | 四预设 + CSS 变量（`data-accent`），组件不读当前颜色 | 写死 40 多处颜色引用，切换必漏；变量驱动下新增预设只改一处 |

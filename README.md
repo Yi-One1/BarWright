@@ -25,6 +25,8 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 > 栏匠 [barwright-v0.4.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/barwright-v0.4.0)。
 > 每个版本提供便携版（`随影ShadeBar_v<版本>.exe` / `栏匠BarWright_v<版本>.exe`）与
 > 安装版（`…_setup.exe`），并各带 `.sha256`；`dist/` 不随仓库分发二进制。
+> **注意**：GitHub 发布页会滤掉文件名里的中文（例如显示为 `ShadeBar_v1.6.0.exe`），
+> 文件内容与本地中文名版本完全一致；自动更新按去掉中文后的英文名查找资产。
 >
 > **验收 / 预览**：双击根目录的 `2. 随影ShadeBar一键启动预览.bat`，它会先关掉已经运行的
 > 栏匠 / 随影，再重新编译并启动 `target\` 里的最新版，不会覆盖 `dist\` 里的打包 exe。

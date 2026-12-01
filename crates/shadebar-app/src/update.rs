@@ -23,7 +23,9 @@ pub const POLICY: Policy = Policy {
     registry_subkey: "Software\\ShadeBar",
     tag_prefix: "shadebar-v",
     accept_plain_v: true,
-    asset_prefix: "随影ShadeBar",
+    // GitHub 会滤掉 Release 资产名里的中文（本地/发布说明仍用中文名），
+    // 因此匹配名只保留英文部分。
+    asset_prefix: "ShadeBar",
     asset_suffix: "_setup.exe",
     exe_name: "shadebar-app.exe",
     user_agent: "ShadeBar",
@@ -103,8 +105,8 @@ mod tests {
     fn policy_matches_release_contract() {
         assert_eq!(POLICY.registry_subkey, "Software\\ShadeBar");
         assert!(POLICY.accept_plain_v, "历史发布是不带前缀的 v1.5.6");
-        // 安装包资产名：<中文名><英文名>_v<版本>_setup.exe
-        assert_eq!(POLICY.asset_prefix, "随影ShadeBar");
+        // GitHub 上的安装包资产名：<英文名>_v<版本>_setup.exe（中文会被滤掉）
+        assert_eq!(POLICY.asset_prefix, "ShadeBar");
     }
 
     /// 状态到窗口形态的映射必须字段齐全，前端才能照常渲染。
