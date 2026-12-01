@@ -1,21 +1,23 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（A / A2 / 四条修正均已验收；B 组已拍板，B1a 半成品在 stash）
+> **最后更新**：2026-12-01（A / A2 / 四条修正已验收；B1a 已实现待验收；B1b / B2 未开始）
 > 提交链：G1 `9da6ab4` → G2 `025062a` → G3 `a653684` → G4 `dbfa488` → G5a `5299150` →
 > G5b `9b8f646` + 实机修复 `be20cc8` → 文档收尾 `107f843` → 图标设计 `38bdaa3` →
 > `9b26121`（退出即还原）+ `2aba741`（文档对齐）→ `e4e5d94`（图标接入 / 升 0.3.0）→
 > `f006d10`（G1 共享窗口层）→ `2073417`（G1 文档）→ `c861915`（G2a）→ `412df51`（G2b）→
 > `e3551e9`（A 组）+ `3c2b32e`（载荷重试）→ `1dc86eb`（A2 组）→ `33dbb44`（四条修正 + 文档）→
-> `243663e`（踩坑更正）→ `afb4ff3`（栏匠一键启动预览 bat），详见 §2.12–§2.21。
-> **本地领先 origin/main 共 19 个提交，全部未推送**（按用户规则，全部完成后统一推）。
-> 工作区干净；`stash@{0}` 存着未编译验证的 B1a 半成品（见 §2.21）。
+> `243663e`（踩坑更正）→ `afb4ff3`（栏匠一键启动预览 bat）→ `fc4d7a0`（文档校正）→
+> `f5fb5d8`（B1a），详见 §2.12–§2.22。
+> **本地领先 origin/main 共 22 个提交，全部未推送**（按用户规则，全部完成后统一推）。
+> 工作区干净；`stash@{0}` 已清空（B1a 半成品已恢复并编译验证，见 §2.22）。
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库是「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar v1.5.6
 > （已发布，行为与 v1.5.5 一致）与栏匠 BarWright v0.3.0（常驻托盘、单实例激活、已有 Tauri
 > 设置窗口、应用图标与版本信息齐全，五项出包门禁全绿）。
-> **窗口换代已验收三组**：A / A2 / 四条修正（见 §2.17–§2.19）；现在进入 B 组（设置页）。
-> 栏匠窗口现有三节：任务栏图标 / 颜色自适应 / 关于；B1a 会把「外观」节加进来（在 stash 里）。
+> **窗口换代已验收三组**：A / A2 / 四条修正（见 §2.17–§2.19）；B1a（外观节 + 主题色 +
+> 关于页）已实现待验收，见 §2.22。
+> 栏匠窗口现有四节：任务栏图标 / 颜色自适应 / 外观 / 关于；「程序」节仍未接。
 > 两个产品共用同一套 `crates/wb-ui`，随影旧窗口在 C 组物理删除；共用代码只保留一份，
 > 所以"修改要同步到另一个产品"这个动作从结构上不存在。
 >
@@ -30,15 +32,14 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -5 --oneline` —— HEAD 应为 `ef2d59e`（progress 文档同步），其下依次是
-   `afb4ff3`（栏匠一键启动预览 bat）、`243663e`（踩坑更正）、`33dbb44`（A/A2 四条验收修正 + 文档）、
-   `3c2b32e`（载荷重试修复）。完整提交链见文件头。
-2. `git status` 应干净；`git stash list` 应有一条 B1a 半成品（见 §2.21）。本地领先
+1. `git log -3 --oneline` —— 顶部应为 B1a 的文档提交，其下依次是 `f5fb5d8`（B1a 外观节 /
+   主题色 / 关于页）、`fc4d7a0`（文档校正）。完整提交链见文件头。
+2. `git status` 应干净；`git stash list` 应为空（B1a 半成品已恢复，见 §2.22）。本地领先
    `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
-   `cargo test --workspace` 应全绿：**350 passed / 0 failed / 1 ignored**
+   `cargo test --workspace` 应全绿：**353 passed / 0 failed / 1 ignored**
    （shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 23 + wb-glom 15 + wb-ui 23 +
-   barwright-app 29 + doc 4）。`cargo clippy --workspace --all-targets` 应 0 error。
-   **继续 B 组前先读 §2.20（已拍板结论）和 §2.21（stash 恢复方式），不用再问用户。**
+   barwright-app 32 + doc 4）。`cargo clippy --workspace --all-targets` 应 0 error。
+   **继续 B1b 前先读 §2.20（已拍板结论）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
@@ -543,7 +544,7 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 （每张卡片必须有子标题、且模型里不能再有 `note` 字段）；全量
 **350 passed / 0 failed / 1 ignored**。同批提交了 README / progress / CONTEXT 的文档同步。
 
-### 2.20 B 组拍板结论（2026-12-01，用户逐条确认；实现部分在 B1a stash 里）
+### 2.20 B 组拍板结论（2026-12-01，用户逐条确认；B1a 实现见 §2.22）
 
 B 组比最初估计大：多了安装包与数据目录搬家。所有硬问题已拍板，**动手前不必再问**：
 
@@ -559,7 +560,10 @@ B 组比最初估计大：多了安装包与数据目录搬家。所有硬问题
 | 主题色 | 四预设：橙 `#E8730C`（现用）/ 蓝 `#2563EB` / 绿 `#15803D` / 紫 `#7C5CD6`，各配一个深一档的文字色 |
 | 分组节奏 | 拆成 **B1a / B1b / B2**：B1a = 外观节 + 主题色 + 关于页；B1b = 数据目录搬家 + 可改；B2 = 安装包 + 自动更新。每组单独提交、单独验收 |
 
-### 2.21 B1a 半成品（`stash@{0}`，**未编译验证**）
+### 2.21 B1a 半成品（历史：`stash@{0}`，已于 2026-12-01 恢复并编译验证）
+
+> 这一节保留当时的半成品记录。stash 已 `pop`，编译与测试问题已修，
+> 结果并入 §2.22；`git stash list` 现在应为空。
 
 stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{types.ts,App.tsx,icons.tsx,styles.css,AboutView.tsx}`、
 `crates/barwright-app/src/{settings.rs,ui.rs}`。内容：
@@ -572,9 +576,54 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 - 重写 `AboutView.tsx`：修掉它引用 `.card-head / .card-title / .card-note` 三个**不存在**
   CSS 类的真 bug（此前关于页整页贴边、无内边距），补齐作者 / 仓库 / 反馈 / 许可 / 数据目录。
 
-**验证状态**：前端 `tsc --noEmit` 通过；**Rust 侧一行都没编译过**（当时工具环境重建会卡，用户喊停）。
-**恢复方式**：`git stash pop`，然后在自己的终端跑 `cargo test --workspace`；红了按报错改，绿了再提交。
-**注意**：恢复之前不要开始 B1b / B2，否则 stash 与新改动会冲突。
+**验证状态（历史）**：前端 `tsc --noEmit` 通过；当时 Rust 侧未编译（工具环境重建会卡，用户喊停）。
+**已于 2026-12-01 恢复**：`git stash pop` 后用工具链跑通 `cargo check` / `cargo test`，
+修掉 3 处 `Capabilities` 初始化缺字段、1 处默认值断言未计入尾部主题色项、2 处未使用导入；
+详见 §2.22。
+
+### 2.22 B1a：外观节 + 主题色四预设 + 关于页重写（2026-12-01，本地提交 `f5fb5d8`）
+
+从 `stash@{0}` 恢复后补齐编译与测试，**未新增功能范围**。
+
+**窗口层（`wb-ui`）**
+
+- `SectionId` 增 `Appearance`，排在 `Color` 与 `App` 之间；`Capabilities` 增 `appearance` 位；
+  导航标题「外观」、副标题「窗口的配色。」。
+- `Model.accent: String`（默认 `orange`），装配点用 `with_accent()` 带入用户选择；
+  前端只把它写成根元素 `data-accent`，四套配色全在样式表，组件不读当前颜色。
+- 新增 3 处 `Capabilities` 初始化的 `appearance` 字段（半成品缺字段导致 wb-ui 测试编译失败）。
+
+**前端（`crates/wb-ui/ui`）**
+
+- `data-accent` + `--accent` / `--accent-ink` / `--accent-hover` / `--accent-wash` 四个变量
+  驱动橙 / 蓝 / 绿 / 紫四套配色；`.btn-accent:hover` 改用 `--accent-hover`。
+- 导航补调色板图标；`SectionId` 联合类型同步加 `appearance`。
+- 重写 `AboutView`：改用真实存在的 `group` / `card` 类，补作者 / 仓库 / 反馈 / 许可 /
+  数据目录，版本显示加 `v` 前缀。
+
+**栏匠（`barwright-app`）**
+
+- 配置尾部追加主题色下标（`ITEM_ACCENT = ITEM_COLOR_BASE + ColorSettings::TOTAL_COUNT`），
+  **老配置缺这一项时取橙、不判损坏**；越界值夹回选项表范围。
+- `set_choice` 先拦 `appearance.accent`：未知键拒绝、值没变不落盘、变则记一行日志并保存；
+  窗口层只把它当普通下拉渲染。
+- 新增 3 条测试：默认橙与四选项往返、旧配置缺项取橙、未知主题色被拒绝且不改配置。
+
+**修掉的问题**（恢复 stash 后首次编译/测试暴露）
+
+| 问题 | 修法 |
+|---|---|
+| `wb-ui` 三处 `Capabilities` 初始化缺 `appearance` 字段 | 补 `appearance: false` |
+| `defaults_are_both_off` 把尾部主题色项也当成着色数值比对 | 比到 `ITEM_ACCENT` 为止，并单独断言主题色默认橙 |
+| `SLIDER_FIELDS` / `ColorSettings` 未使用导入 | 删掉多余导入 |
+
+**验证**
+
+- `cargo test --release --workspace`：**353 passed / 0 failed / 1 ignored**
+  （barwright 29 → 32）；`cargo clippy --workspace --all-targets` 0 error。
+- 前端 `tsc --noEmit && vite build` 通过，`dist` 同步入库。
+- 未实机启动窗口（按用户规则验收时用 `1. 栏匠BarWright一键启动预览.bat`）。
+- **版本判定：不升版本**（B 组内实现，按用户规则全部组完成后统一升版）。
 
 ---
 
@@ -701,7 +750,7 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 | A | 任务栏页：节名、合并语义、隐藏标签修复、子标题外移 | ✅ 已验收 `e3551e9` + `3c2b32e`（§2.17） |
 | A2 | 颜色自适应页：重排、成对取色、图标区锚点、橙色主题 | ✅ 已验收 `1dc86eb`（§2.18） |
 | 修正 | 四条：子标题对齐 / 不透明度改名移位 / 行垂直居中 / 任务栏页小字 | ✅ 已验收 `33dbb44`（§2.19） |
-| B1a | 外观节 + 主题色四预设 + 关于页重写 | **半成品在 `stash@{0}`**，前端类型检查过、Rust 未编译（§2.21） |
+| B1a | 外观节 + 主题色四预设 + 关于页重写 | ✅ **已实现，待验收** `f5fb5d8`（§2.22） |
 | B1b | 数据目录默认改 exe 目录 + 可改 + 迁移 + 删旧目录 | 未开始（结论已拍板，§2.20） |
 | B2 | NSIS 安装包 + 自动更新（安装版无感替换） | 未开始（结论已拍板，§2.20） |
 | C | 随影换新窗 + 删旧窗（约 4500 行）+ 统一图标到 `barwright.ico` | 未开始 |
