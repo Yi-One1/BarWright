@@ -7,7 +7,8 @@
 //!   功能页（颜色自适应）与设置页（通用 / 外观 / 关于）；
 //! * 着色本体在 `wb-recolor`，本 crate 只做载荷释放与设置换算（`recolor.rs`）；
 //! * 配置默认落在**程序所在目录**（用户可改），日志落同目录；
-//! * `--version` / `--main` / `--ui` / `--help` 保留，`--verify` 仍只在 `verify` 特性下编译。
+//! * `--version` / `--main` / `--settings` / `--status` / `--check-update` / `--help`
+//!   与栏匠保持一致；`--verify` 仍只在 `verify` 特性下编译。
 //!
 //! # 为什么窗口另起一条线程
 //!
@@ -95,8 +96,10 @@ fn main() -> ExitCode {
             Some("--help" | "-h" | "/?") => print_usage(id),
             // 直接打开主界面；预览脚本与「只看主界面」的快捷方式用。
             Some("--main") => run_app(id, Some(ui::WindowView::Main)),
-            // 直接打开设置页；给快捷方式与阶段验收用。
-            Some("--ui") => run_app(id, Some(ui::WindowView::Settings)),
+            // 直接打开设置页；参数名与栏匠一致，快捷方式可以照抄。
+            Some("--settings") => run_app(id, Some(ui::WindowView::Settings)),
+            Some("--status") => print_status(id),
+            Some("--check-update") => print_update(),
             #[cfg(feature = "verify")]
             Some("--verify") => run_verify(&mut args),
             _ => ExitCode::from(EXIT_USAGE),
@@ -387,17 +390,112 @@ fn print_version(id: &ProductIdentity) -> ExitCode {
     ExitCode::from(EXIT_OK)
 }
 
-/// 打印命令行用法。
+/// 打印命令行用法。文案与栏匠同一套，只替换产品名与本产品没有的参数。
 fn print_usage(id: &ProductIdentity) -> ExitCode {
-    println!("{} v{}", id.full_name(), VERSION);
-    println!("Usage:");
-    println!("  --version, -V              print version and exit");
-    println!("  --main                     open the main window");
-    println!("  --ui                       open the settings window");
-    println!("  --verify fast|full|endpoints [dir]   evidence capture (verify build only)");
-    println!("  (no args)                  single instance + tray resident");
-    println!("当前身份: {}（数据目录 {}）", id.full_name(), id.data_dir);
+    println!("{}", help_text(id));
     ExitCode::from(EXIT_OK)
+}
+
+/// `--status`：打印身份、数据目录与关键开关。
+///
+/// 格式与栏匠逐行对齐；任务栏相关项是栏匠独有的功能，这里不输出。
+fn print_status(id: &ProductIdentity) -> ExitCode {
+    // 先按真实策略定位数据目录（含首次启动的旧目录清理），再读配置。
+    let dir = storage::prepare();
+    let (cfg, _) = config::Config::load();
+    for line in status_lines(id, &dir.display().to_string(), &cfg) {
+        println!("{line}");
+    }
+    ExitCode::from(EXIT_OK)
+}
+
+/// `--status` 的输出行。纯函数，便于单测锁死格式。
+fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &config::Config) -> Vec<String> {
+    vec![
+        format!("产品        : {}", id.full_name()),
+        format!("版本        : v{VERSION}"),
+        String::from("启动形态    : 常驻托盘 + 单窗口（功能页 / 设置页）"),
+        format!("数据目录    : {}", with_trailing_separator(data_dir)),
+        format!("单实例互斥体: {}", id.mutex),
+        format!("激活管道    : {}", id.activate_pipe),
+        format!(
+            "着色        : 总开关={}",
+            on_off_text(cfg.get(SettingKey::S01) != 0)
+        ),
+    ]
+}
+
+/// 目录展示形态：统一以 `\` 结尾，`--status` 与窗口里的写法不会分叉。
+fn with_trailing_separator(dir: &str) -> String {
+    if dir.ends_with('\\') {
+        dir.to_string()
+    } else {
+        format!("{dir}\\")
+    }
+}
+
+fn on_off_text(value: bool) -> &'static str {
+    if value {
+        "开"
+    } else {
+        "关"
+    }
+}
+
+/// `--check-update`：不打开窗口，查一次更新（会联网）。
+fn print_update() -> ExitCode {
+    let status = update::check(VERSION, update::is_installed());
+    for line in update_lines(&status) {
+        println!("{line}");
+    }
+    ExitCode::from(EXIT_OK)
+}
+
+/// `--check-update` 的输出行。纯函数，不联网的部分可单测。
+fn update_lines(status: &update::Status) -> Vec<String> {
+    let info = update::to_info(status);
+    let latest = info
+        .latest
+        .map_or_else(|| String::from("—"), |v| format!("v{v}"));
+    let installed = if info.installed { "是" } else { "否" };
+    let mut lines = vec![
+        format!("更新状态    : {}", info.state),
+        format!("当前版本    : v{}", info.current),
+        format!("最新版本    : {latest}"),
+        format!("安装版      : {installed}"),
+        format!(
+            "可一键安装  : {}",
+            if info.can_install { "是" } else { "否" }
+        ),
+    ];
+    if let Some(note) = info.note {
+        lines.push(format!("说明        : {note}"));
+    }
+    lines
+}
+
+/// `--help` 的全文。纯函数，便于测试断言"用法里列出了所有支持的参数"。
+fn help_text(id: &ProductIdentity) -> String {
+    format!(
+        "{name} v{version}\n\
+         \n\
+         Windows 11 任务栏着色工具（常驻托盘：左键单击或双击打开主界面，可在设置里选择；右键打开菜单）。\n\
+         \n\
+         用法:\n\
+         \x20 shadebar-app             启动并常驻托盘\n\
+         \x20 shadebar-app --main      启动并直接进入功能页（预览脚本用）\n\
+         \x20 shadebar-app --settings  启动并直接进入设置页（适合做快捷方式）\n\
+         \x20 shadebar-app --version   打印产品名与版本\n\
+         \x20 shadebar-app --status    打印数据目录 / 互斥体 / 管道名 / 关键开关\n\
+         \x20 shadebar-app --check-update  查一次更新（联网，不打开窗口）\n\
+         \x20 shadebar-app --help      打印本说明\n\
+         \n\
+         当前身份: {full}（数据目录 {data_dir}）",
+        name = id.full_name(),
+        version = VERSION,
+        full = id.full_name(),
+        data_dir = id.data_dir,
+    )
 }
 
 /// 真机取证入口（**仅 `verify` 特性下编译**）。
@@ -459,6 +557,33 @@ mod tests {
         assert_ne!(MAIN_WINDOW_CLASS, "BarWright.MainWindow");
         assert_ne!(SHADEBAR.mutex, BARWRIGHT.mutex);
         assert_ne!(SHADEBAR.data_dir, BARWRIGHT.data_dir);
+    }
+
+    /// 命令行内容与栏匠同一套：设置页参数同名，帮助里列出全部支持的参数。
+    #[test]
+    fn help_lists_every_supported_flag() {
+        let text = help_text(&SHADEBAR);
+        for flag in [
+            "--main",
+            "--settings",
+            "--version",
+            "--status",
+            "--check-update",
+            "--help",
+        ] {
+            assert!(text.contains(flag), "帮助里漏了 {flag}");
+        }
+    }
+
+    /// `--status` 必须能答出"我是谁、数据在哪、着色开没开"。
+    #[test]
+    fn status_lines_expose_identity_and_data_dir() {
+        let cfg = config::Config::default();
+        let lines = status_lines(&SHADEBAR, "C:\\ShadeBar", &cfg);
+        assert!(lines.iter().any(|l| l.contains(&SHADEBAR.full_name())));
+        assert!(lines.iter().any(|l| l.contains("C:\\ShadeBar\\")));
+        assert!(lines.iter().any(|l| l.contains(SHADEBAR.mutex)));
+        assert!(lines.iter().any(|l| l.starts_with("着色")));
     }
 
     /// 托盘命令必须落在低 16 位，且退出项与菜单 ID 对齐。

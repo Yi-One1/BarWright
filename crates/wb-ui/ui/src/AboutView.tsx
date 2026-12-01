@@ -120,7 +120,7 @@ export function AboutView({ product, onError }: Props): ReactElement {
             <div className="about-list">
               <div className="about-key">状态</div>
               <div className="about-val about-status">
-                <span>{updateText(update)}</span>
+                <span className="about-status-text">{updateText(update)}</span>
                 {/* 按钮紧跟状态文字，不单独占一行、也不推到右侧——短文案下
                     整行仍然只占一行。 */}
                 <span className="about-status-actions">

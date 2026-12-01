@@ -43,6 +43,14 @@ use serde_json::Value;
 
 /// 发布列表（已按 tag 过滤，不依赖 API 的 latest 语义）。
 const RELEASES_API: &str = "https://api.github.com/repos/Yi-One1/BarWright/releases?per_page=30";
+/// API 不可用时的回退：公开订阅源没有频率限制，也不要求 `Accept` 头。
+///
+/// 只能在里面拿到 tag 与发布页，拿不到安装包地址，所以回退时只提示、
+/// 不提供一键安装。
+const RELEASES_ATOM: &str = "https://github.com/Yi-One1/BarWright/releases.atom";
+/// GitHub API 要求的媒体类型与版本；缺了它们，部分出口 IP 会直接 403。
+const API_HEADERS: &str =
+    "Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
 /// 给"便携版手动下载"与"发布不完整"两种情况打开的页面。
 pub const RELEASE_PAGE: &str = "https://github.com/Yi-One1/BarWright/releases";
 /// 安装器写入的安装目录值名。
@@ -228,25 +236,40 @@ pub fn check(policy: &Policy, current: &str, installed: bool) -> Status {
         state: State::Checking,
         ..Status::idle(current, installed)
     };
-    let body = match crate::net::get(RELEASES_API, &agent, 6000) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            status.state = State::Error;
-            status.note = Some(format!("检查更新失败：{e}"));
-            return status;
+    // 先走 API：能拿到安装包与校验文件，安装版可以一键更新。
+    if let Ok(bytes) = crate::net::get_with_headers(RELEASES_API, &agent, API_HEADERS, 6000) {
+        let text = String::from_utf8_lossy(&bytes);
+        if let Ok(result) = pick_release(policy, &text, current) {
+            return finish(status, result, installed);
         }
-    };
-    let text = String::from_utf8_lossy(&body);
-    match pick_release(policy, &text, current) {
-        Err(e) => {
-            status.state = State::Error;
-            status.note = Some(format!("解析发布信息失败：{e}"));
+    }
+
+    // API 失败（403 频率限制、出口 IP 被挡、DNS 等）时回退到订阅源。
+    // 订阅源只有 tag 与发布页，但足够回答"有没有新版本"。
+    match crate::net::get(RELEASES_ATOM, &agent, 6000) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            finish(status, pick_release_from_atom(policy, &text, current), installed)
         }
-        Ok(None) => {
+        Err(_) => {
+            let mut failed = status;
+            failed.state = State::Error;
+            failed.note = Some(String::from(
+                "检查更新失败：无法访问 GitHub（可能是网络或频率限制），请稍后重试。",
+            ));
+            failed
+        }
+    }
+}
+
+/// 把"挑出的候选"落成最终状态。API 与订阅源共用这一段文案。
+fn finish(mut status: Status, result: Option<Candidate>, installed: bool) -> Status {
+    match result {
+        None => {
             status.state = State::UpToDate;
-            status.note = Some(format!("已是最新版本 v{current}。"));
+            status.note = Some(format!("已是最新版本 v{}。", status.current));
         }
-        Ok(Some(candidate)) => {
+        Some(candidate) => {
             status.state = State::Available;
             status.latest = Some(candidate.version.clone());
             status.page_url = candidate.page_url.clone();
@@ -259,13 +282,73 @@ pub fn check(policy: &Policy, current: &str, installed: bool) -> Status {
                 ),
                 (true, true) => format!("发现新版本 v{}。", candidate.version),
                 (true, false) => format!(
-                    "发现新版本 v{}，但发布里缺少安装包或校验文件，请手动下载。",
+                    "发现新版本 v{}，请打开发布页下载安装包。",
                     candidate.version
                 ),
             });
         }
     }
     status
+}
+
+/// 从 `releases.atom` 里挑出比 `current` 新的最高版本。
+///
+/// 订阅源里的每条 `<entry>` 都有一个指向 `/releases/tag/<tag>` 的链接；
+/// 不引入 XML 依赖，直接扫 `href="..."`，只认指向 tag 页的那一个。
+#[must_use]
+pub fn pick_release_from_atom(policy: &Policy, xml: &str, current: &str) -> Option<Candidate> {
+    let base = parse_version(current)?;
+    let mut best: Option<(u64, u64, u64, Candidate)> = None;
+    for entry in xml.split("<entry").skip(1) {
+        let Some(url) = tag_link(entry) else {
+            continue;
+        };
+        let Some(tag_at) = url.find("/releases/tag/") else {
+            continue;
+        };
+        let Some(version) = strip_tag(policy, &url[tag_at + 14..]) else {
+            continue;
+        };
+        let Some(parsed) = parse_version(version) else {
+            continue;
+        };
+        if parsed <= base {
+            continue;
+        }
+        if best
+            .as_ref()
+            .is_some_and(|(major, minor, patch, _)| (*major, *minor, *patch) >= parsed)
+        {
+            continue;
+        }
+        best = Some((
+            parsed.0,
+            parsed.1,
+            parsed.2,
+            Candidate {
+                version: version.to_string(),
+                setup_url: None,
+                sha_url: None,
+                page_url: url.to_string(),
+            },
+        ));
+    }
+    best.map(|(_, _, _, candidate)| candidate)
+}
+
+/// 在一条 `<entry>` 里找出指向发布 tag 页的链接。
+fn tag_link(entry: &str) -> Option<&str> {
+    let mut rest = entry;
+    while let Some(index) = rest.find("href=\"") {
+        let tail = &rest[index + 6..];
+        let end = tail.find('"')?;
+        let url = &tail[..end];
+        if url.contains("/releases/tag/") {
+            return Some(url);
+        }
+        rest = &tail[end..];
+    }
+    None
 }
 
 /// 从 GitHub 的发布列表里挑出比 `current` 新的最高版本。
@@ -688,6 +771,59 @@ mod tests {
         assert_eq!(candidate.version, "0.5.0");
         assert!(candidate.setup_url.is_none());
         assert!(candidate.sha_url.is_none());
+    }
+
+    const ATOM: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/testproduct-v0.4.0</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Yi-One1/BarWright/releases/tag/testproduct-v0.4.0"/>
+    <title>testproduct-v0.4.0</title>
+  </entry>
+  <entry>
+    <link rel="alternate" type="text/html" href="https://github.com/Yi-One1/BarWright/releases/tag/testproduct-v0.5.0"/>
+    <title>testproduct-v0.5.0</title>
+  </entry>
+  <entry>
+    <link rel="alternate" type="text/html" href="https://github.com/Yi-One1/BarWright/releases/tag/v1.5.6"/>
+    <title>v1.5.6</title>
+  </entry>
+</feed>"#;
+
+    /// API 403 时回退到订阅源：只认自己的 tag，取最高版本，且不提供安装包地址。
+    #[test]
+    fn atom_fallback_picks_highest_own_release() {
+        let candidate = pick_release_from_atom(&TEST_POLICY, ATOM, "0.4.0")
+            .expect("订阅源里应有 0.5.0");
+        assert_eq!(candidate.version, "0.5.0");
+        assert!(candidate.setup_url.is_none(), "订阅源拿不到安装包地址");
+        assert!(candidate.sha_url.is_none());
+        assert_eq!(
+            candidate.page_url,
+            "https://github.com/Yi-One1/BarWright/releases/tag/testproduct-v0.5.0"
+        );
+    }
+
+    /// 订阅源里只有另一个产品的条目时，不能凭空提示更新。
+    #[test]
+    fn atom_fallback_ignores_other_product() {
+        let only_other = r#"<feed><entry>
+            <link rel="alternate" href="https://github.com/Yi-One1/BarWright/releases/tag/v1.5.6"/>
+        </entry></feed>"#;
+        assert!(pick_release_from_atom(&TEST_POLICY, only_other, "0.4.0").is_none());
+    }
+
+    /// 随影接受历史的 `v1.5.6`；订阅源回退路径也要遵守同一条规则。
+    #[test]
+    fn atom_fallback_accepts_plain_v_for_shadebar() {
+        let policy = Policy {
+            accept_plain_v: true,
+            ..TEST_POLICY
+        };
+        let candidate = pick_release_from_atom(&policy, ATOM, "1.5.6");
+        assert!(candidate.is_none(), "同一版本不算更新");
+        let older = pick_release_from_atom(&policy, ATOM, "1.4.0").expect("1.5.6 应被选中");
+        assert_eq!(older.version, "1.5.6");
     }
 
     /// 安装版判据：路径比较不区分大小写与尾部反斜杠。

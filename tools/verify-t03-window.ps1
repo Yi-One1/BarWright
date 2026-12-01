@@ -58,7 +58,7 @@ if ([string]::IsNullOrWhiteSpace($Exe)) {
 if (-not (Test-Path $Exe)) { Write-Output "FAIL: exe not found: $Exe"; exit 3 }
 Write-Output "exe: $Exe"
 
-$proc = Start-Process -FilePath $Exe -ArgumentList '--ui' -PassThru
+$proc = Start-Process -FilePath $Exe -ArgumentList '--settings' -PassThru
 Start-Sleep -Milliseconds 2000
 
 $hwnd = [T03]::FindByClass('ShadeBar.MainWindow')

@@ -127,8 +127,25 @@ pub fn split_url(url: &str) -> Result<(&str, &str), String> {
 ///
 /// 地址不合法、网络失败、HTTP 状态不是 200。
 pub fn get(url: &str, agent: &str, timeout_ms: u32) -> Result<Vec<u8>, String> {
+    get_with_headers(url, agent, "", timeout_ms)
+}
+
+/// 同 [`get`]，额外带一组原始请求头（`"Name: value\r\n"` 形式）。
+///
+/// GitHub API 建议显式声明 `Accept: application/vnd.github+json`；不声明时
+/// 某些出口 IP 会被直接 403（不一定是频率限制）。
+///
+/// # Errors
+///
+/// 同 [`get`]。
+pub fn get_with_headers(
+    url: &str,
+    agent: &str,
+    headers: &str,
+    timeout_ms: u32,
+) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
-    fetch(url, agent, timeout_ms, &mut |chunk| {
+    fetch(url, agent, headers, timeout_ms, &mut |chunk| {
         out.extend_from_slice(chunk);
         Ok(())
     })?;
@@ -146,7 +163,7 @@ pub fn get(url: &str, agent: &str, timeout_ms: u32) -> Result<Vec<u8>, String> {
 pub fn download(url: &str, dest: &Path, agent: &str, timeout_ms: u32) -> Result<u64, String> {
     let mut file = File::create(dest).map_err(|e| format!("创建 {} 失败：{e}", dest.display()))?;
     let mut total = 0u64;
-    fetch(url, agent, timeout_ms, &mut |chunk| {
+    fetch(url, agent, "", timeout_ms, &mut |chunk| {
         file.write_all(chunk)
             .map_err(|e| format!("写入 {} 失败：{e}", dest.display()))?;
         total = total.saturating_add(chunk.len() as u64);
@@ -160,6 +177,7 @@ pub fn download(url: &str, dest: &Path, agent: &str, timeout_ms: u32) -> Result<
 fn fetch(
     url: &str,
     agent: &str,
+    headers: &str,
     timeout_ms: u32,
     on_chunk: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -209,12 +227,23 @@ fn fetch(
         return Err(format!("构造请求失败（错误码 {}）", last_error()));
     }
 
-    // SAFETY: 无请求体；长度参数全为 0。
+    // 请求头按 WinHTTP 约定传"字符数"（不是字节数），且不要自己加结尾 0。
+    let headers_w = wide(headers);
+    let (headers_ptr, headers_len) = if headers.is_empty() {
+        (std::ptr::null(), 0)
+    } else {
+        (
+            headers_w.as_ptr(),
+            u32::try_from(headers.encode_utf16().count()).unwrap_or(0),
+        )
+    };
+    // SAFETY: 无请求体；headers_ptr 指向以 0 结尾的 UTF-16 字符串，
+    // headers_len 是它的字符数（不含结尾 0）。
     let sent = unsafe {
         WinHttpSendRequest(
             request.0,
-            std::ptr::null(),
-            0,
+            headers_ptr,
+            headers_len,
             std::ptr::null_mut(),
             0,
             0,

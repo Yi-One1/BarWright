@@ -722,17 +722,25 @@ body {
   user-select: text;
 }
 
-/* 状态 + 操作按钮同一行：按钮紧跟文字，不靠右、不另起一行。 */
+/* 状态文字与操作按钮**强制同一行**：文字在自己的列内换行，按钮固定在右侧，
+   永远不会被长文案（例如错误信息）挤到下一行。 */
 .about-status {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2) var(--s3);
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: var(--s3);
   min-height: 24px;
+}
+
+.about-status-text {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .about-status-actions {
   display: inline-flex;
+  flex: 0 0 auto;
+  margin-left: auto;
   gap: var(--s2);
 }
 
