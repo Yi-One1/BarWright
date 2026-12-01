@@ -5,7 +5,8 @@ description = "随影 ShadeBar 主程序（Windows 11 任务栏自适应着色�
 # 仍显式声明、不继承 workspace：内部库版本可以独立演进。
 # 此后任一产品有变更，两个产品一起按其中最高影响级别升版（SemVer 2.0.0）。
 # 1.7.0：版本线统一（发行体系变更，不对应兼容性变化）。
-version = "1.7.0"
+# 1.8.0：每节恢复默认、安装器选项、退出还原修复（MINOR）。
+version = "1.8.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
