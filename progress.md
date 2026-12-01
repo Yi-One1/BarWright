@@ -1,52 +1,51 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（阶段二：G1 `9da6ab4`、G2 `025062a`、G3 `a653684`、G4 `dbfa488`、
-> G5a `5299150`、G5b `9b8f646` + 实机修复 `be20cc8`、文档收尾 `107f843`、图标设计 `38bdaa3`；
-> 其后 `9b26121`（退出即还原「不合并」）+ `2aba741`（文档对齐 / 补 v1.5.6 发布说明）
-> + `e4e5d94`（图标接入 / 五项门禁全开 / 升 0.3.0）+ `f006d10`（G1 共享窗口层）
-> + `2073417`（G1 文档）+ `c861915`（G2a 着色接线）+ `412df51`（G2b 三种控件）
-> + `e3551e9`（A 组：任务栏页与隐藏标签修复）+ `3c2b32e`（载荷重试修复）
-> + `1dc86eb`（A2 组：颜色自适应页重排），详见 §2.12–§2.18。
-> **以上 12 个提交仅本地、未推送**；另有 §2.19 的四条验收修正待提交）
+> **最后更新**：2026-12-01（A / A2 / 四条修正均已验收；B 组已拍板，B1a 半成品在 stash）
+> 提交链：G1 `9da6ab4` → G2 `025062a` → G3 `a653684` → G4 `dbfa488` → G5a `5299150` →
+> G5b `9b8f646` + 实机修复 `be20cc8` → 文档收尾 `107f843` → 图标设计 `38bdaa3` →
+> `9b26121`（退出即还原）+ `2aba741`（文档对齐）→ `e4e5d94`（图标接入 / 升 0.3.0）→
+> `f006d10`（G1 共享窗口层）→ `2073417`（G1 文档）→ `c861915`（G2a）→ `412df51`（G2b）→
+> `e3551e9`（A 组）+ `3c2b32e`（载荷重试）→ `1dc86eb`（A2 组）→ `33dbb44`（四条修正 + 文档）→
+> `243663e`（踩坑更正）→ `afb4ff3`（栏匠一键启动预览 bat），详见 §2.12–§2.21。
+> **本地领先 origin/main 共 18 个提交，全部未推送**（按用户规则，全部完成后统一推）。
+> 工作区干净；`stash@{0}` 存着未编译验证的 B1a 半成品（见 §2.21）。
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
-> **状态一句话**：本仓库已升级为「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar
-> v1.5.6（已发布，可单独下载，行为与 v1.5.5 一致）与栏匠 BarWright v0.3.0（常驻托盘、
-> 单实例激活、**已有设置窗口**——G1 接入的 Tauri 窗口，两个功能开关已接真实系统并实机验收；
-> 已有应用图标与版本信息，五项出包门禁全开）。
-> **窗口层正在换代**：两个产品将共用同一套窗口（`crates/wb-ui`），随影旧窗口在 C 组物理删除。
-> 栏匠的窗口现有三节：任务栏图标 / 颜色自适应 / 关于，着色与三种控件（滑块 / 取色 / 下拉）
-> 都已接上真实系统；剩余工作在 B–E 组（见 §4.3）。
-> 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
+> **状态一句话**：本仓库是「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar v1.5.6
+> （已发布，行为与 v1.5.5 一致）与栏匠 BarWright v0.3.0（常驻托盘、单实例激活、已有 Tauri
+> 设置窗口、应用图标与版本信息齐全，五项出包门禁全绿）。
+> **窗口换代已验收三组**：A / A2 / 四条修正（见 §2.17–§2.19）；现在进入 B 组（设置页）。
+> 栏匠窗口现有三节：任务栏图标 / 颜色自适应 / 关于；B1a 会把「外观」节加进来（在 stash 里）。
+> 两个产品共用同一套 `crates/wb-ui`，随影旧窗口在 C 组物理删除；共用代码只保留一份，
+> 所以"修改要同步到另一个产品"这个动作从结构上不存在。
 >
-> **最重要的一句话**：栏匠第一个功能（任务栏不合并 + 隐藏标签）**已实现并实机验收**——
-> 不合并走系统原生设置（`TaskbarGlomLevel=2` + `TraySettings` 广播），隐藏标签走独立载荷
-> 写 XAML `LabelControl.Visibility=Collapsed`，**不需要二进制补丁或 hook**。
-> 关键前提：同一 explorer 只能有一个 XAML 实时消费者，验证与使用都要先清掉旧的诊断载荷
-> （见 §2.10 与 `docs/spike-glom-feasibility.md`）。
+> **最重要的一句话**：栏匠第一个功能（任务栏图标合并 + 隐藏标签）**已实现并实机验收**——
+> 合并走系统原生设置（`TaskbarGlomLevel=0` 始终合并 / `2` 从不合并 + `TraySettings` 广播），
+> 隐藏标签**已并入着色载荷 `ShadeBarTap.dll`**，走 IPC `reserved[3]` 写 XAML
+> `LabelControl.Visibility=Collapsed`，**不需要二进制补丁或 hook**。
+> 关键前提：同一 explorer 只能有一个 XAML 实时消费者，所以隐藏标签不能再起独立载荷
+> （根因见 §2.17；§2.10 的 `GlomTap` 是当时的实现，保留作历史）。
 
 ---
 
 ## 0. 新对话先做这几件事
 
-1. `git log -12 --oneline` —— HEAD 为图标设计收尾提交（见 `git log`），其下是文档收尾 `107f843`、
-   G5b 修复 `be20cc8`（隐藏标签实机加固）、G5b `9b8f646`（两个开关接实功能）、
-   G5a `5299150`（栏匠接壳常驻托盘）、G4 `dbfa488`（着色抽成 `wb-recolor`）、
-   G3 `a653684`（托盘与单实例迁入 `wb-shell`）、G2 `025062a`（新建共享壳）、
-   G1 `9da6ab4`（config.json 增加显式 `schema` 字段）、调研结案、实验开关、调研文档、
-   文档订正、阶段一交付。
-2. `git status` 应干净；本地领先 `origin/main` 的提交全部**未推送**，按时间从旧到新：
-   图标源图 `38bdaa3` → 退出还原 `9b26121` → 文档对齐 `2aba741` → 图标接入 `e4e5d94`
-   → G1 共享窗口层 `f006d10` → G1 文档 `2073417` → G2a 着色接线 `c861915` → 本进度记录。
-   （这里不写"领先 N 个"——每提交一次这个数字就失效一次。）
-   `cargo test --release --workspace` 应全绿
-   （**332 项**：shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 17 + wb-glom 15 + wb-ui 15 + barwright-app 25 + doc 4，1 ignored）。
-   `cargo clippy --workspace --all-targets` 应 0 error。
+1. `git log -5 --oneline` —— HEAD 应为 `afb4ff3`（栏匠一键启动预览 bat），其下依次是
+   `243663e`（踩坑更正）、`33dbb44`（A/A2 四条验收修正 + 文档）、`3c2b32e`（载荷重试修复）、
+   `1dc86eb`（A2 组）。完整提交链见文件头。
+2. `git status` 应干净；`git stash list` 应有一条 B1a 半成品（见 §2.21）。本地领先
+   `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
+   `cargo test --workspace` 应全绿：**350 passed / 0 failed / 1 ignored**
+   （shadebar-app 124 + wb-core 106 + wb-shell 26 + wb-recolor 23 + wb-glom 15 + wb-ui 23 +
+   barwright-app 29 + doc 4）。`cargo clippy --workspace --all-targets` 应 0 error。
+   **继续 B 组前先读 §2.20（已拍板结论）和 §2.21（stash 恢复方式），不用再问用户。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
-5. 读 `docs/03-recolor-mechanism.md`、`evidence/INVESTIGATION-STATUS.md` —— 随影注入机制的
+5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
+   **不再有小字说明**（§2.19 已把 `Group.note` 能力删除）。
+6. 读 `docs/03-recolor-mechanism.md`、`evidence/INVESTIGATION-STATUS.md` —— 随影注入机制的
    既有踩坑，任何新功能都要绕开这些坑。
-6. 读 `docs/spike-glom-feasibility.md` —— 栏匠首个功能的调研结论与实测证据（§4.1）。
+7. 读 `docs/spike-glom-feasibility.md` —— 栏匠首个功能的调研结论与实测证据（§4.1）。
    **不要重新调研、不要重新发明 hook 方案。**
 
 > **验收闸门**：用户要求每组实机验收，说「没问题」后才更新文档并进入下一组。
@@ -66,7 +65,7 @@
 | 远程 | `git@github.com:Yi-One1/BarWright.git`（SSH 可用；HTTPS 在本机报 `Empty reply from server`） |
 | 最新发布 | `v1.5.6`「随影 ShadeBar v1.5.6」，资产 `ShadeBar_v1.5.6.exe`（ASCII 名，沿用旧惯例），703488 B，SHA256 `C3A35ABE557C65B1C594F0127C75E3FC7613BC2B3A03C4822C035FFF53C7694A` |
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
-| 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`、`glom-unmerge.state` 记 `level=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 仍合并（未处理副屏）；`%LOCALAPPDATA%\BarWright\` 堆了 5 份 `GlomTap_v0.2.0_*.dll`，载荷 `labels.state=show` 待命，重启 explorer 后消失 |
+| 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 未处理。旧 `%LOCALAPPDATA%\BarWright\` 里有 6 份废弃 `GlomTap_*.dll` + 3 份旧版 `ShadeBarTap_*.dll`，**待 B1b 数据目录搬家时一并删除**；只有 `config.json`（173 B，28 项）需要保留 |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
 | 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。栏匠自 `e4e5d94` 起不再跳过 Gate 3–5。栏匠体积 **3245 KB**（G1 换 WebView2 后从 526 KB 涨上来，硬上限 4096 KB，**剩约 851 KB**；`GlomTap.dll` 并进着色载荷后从 3405 KB 回落） |
 
@@ -527,7 +526,7 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 | 分项色 | 四组「暗底 / 亮底」两格并排，标签只剩「暗底」「亮底」；名字改为 正常态指示条 / 选中态指示条 / 托盘图标 / 时间日期 |
 | 强调色 | 紫 `#7C5CD6` → **橙 `#E8730C`**（文字用 `#B45309`，白底上才够对比） |
 
-### 2.19 验收修正四条（2026-12-01，**待验收**）
+### 2.19 验收修正四条（2026-12-01，提交 `33dbb44`，**已验收**）
 
 用户验收 A / A2 时提的四条，属"看得见但没对齐"的问题：
 
@@ -539,6 +538,43 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 | 任务栏页小字与子标题 | 删「改完立刻生效，不需要重启资源管理器。」；该卡片补子标题「**图标与标签**」；页副标题改为「图标合并与标签显示。」 |
 
 顺带修掉橙色主题的遗留：`.btn-accent:hover` 仍是旧紫色 `#6d4dc9`，B 组做「更新」按钮时会露出来。
+
+**验收结论**：用户原话「本轮验收没问题」。新增守卫测试 `every_group_has_a_title`
+（每张卡片必须有子标题、且模型里不能再有 `note` 字段）；全量
+**350 passed / 0 failed / 1 ignored**。同批提交了 README / progress / CONTEXT 的文档同步。
+
+### 2.20 B 组拍板结论（2026-12-01，用户逐条确认；实现部分在 B1a stash 里）
+
+B 组比最初估计大：多了安装包与数据目录搬家。所有硬问题已拍板，**动手前不必再问**：
+
+| 议题 | 结论 |
+|---|---|
+| 更新功能 | 检查 GitHub Release 时按 tag 前缀 `barwright-v<版本>` 找栏匠自己的版（避免 `releases/latest` 拿到随影 v1.5.6）；有新版本弹一行提示 + 「更新」按钮，点后**无感替换** |
+| 安装包 | 用 Tauri bundler 出 **NSIS 安装包**；**安装版才自动更新，便携版只提示不自动换** |
+| 资产命名 | `BarWright_v<版本>_setup.exe`（安装版）、`BarWright_v<版本>_portable.exe`（便携版） |
+| 数据目录默认值 | 改为 **exe 所在目录**（便携版 = 解压目录，安装版 = 安装目录），这样"删掉文件夹 = 彻底干净"才成立 |
+| 数据目录可改 | 改到别的盘时把 `config.json` / 日志 / 载荷 dll **全部搬过去**，然后**把旧目录整个删掉** |
+| 新地址记哪 | 写注册表 `HKCU\Software\BarWright\DataDir`——旧目录要删干净，指针不能留在旧目录里 |
+| 存量数据 | 首次启动**自动**把 `%LOCALAPPDATA%\BarWright\config.json` 搬到 exe 目录、删旧目录，**不弹窗**；只搬这一个文件（dll / 日志 / 状态文件都能重建） |
+| 主题色 | 四预设：橙 `#E8730C`（现用）/ 蓝 `#2563EB` / 绿 `#15803D` / 紫 `#7C5CD6`，各配一个深一档的文字色 |
+| 分组节奏 | 拆成 **B1a / B1b / B2**：B1a = 外观节 + 主题色 + 关于页；B1b = 数据目录搬家 + 可改；B2 = 安装包 + 自动更新。每组单独提交、单独验收 |
+
+### 2.21 B1a 半成品（`stash@{0}`，**未编译验证**）
+
+stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{types.ts,App.tsx,icons.tsx,styles.css,AboutView.tsx}`、
+`crates/barwright-app/src/{settings.rs,ui.rs}`。内容：
+
+- `wb-ui` 新增 `SectionId::Appearance`（「外观」节）与 `Model.accent: String`；
+  `Capabilities` 增 `appearance` 位；前端 `SectionId` 联合类型同步加 `appearance`，并加了一个调色板图标。
+- 前端四套配色用 `data-accent` + `--accent` / `--accent-ink` / `--accent-hover` / `--accent-wash`
+  四个 CSS 变量驱动，**组件不认识当前颜色**；新增第五个颜色只需加一段 CSS + 产品侧选项表加一行。
+- 栏匠 `Settings` 追加主题色项（**下标追加在尾部**，老配置向后兼容）。
+- 重写 `AboutView.tsx`：修掉它引用 `.card-head / .card-title / .card-note` 三个**不存在**
+  CSS 类的真 bug（此前关于页整页贴边、无内边距），补齐作者 / 仓库 / 反馈 / 许可 / 数据目录。
+
+**验证状态**：前端 `tsc --noEmit` 通过；**Rust 侧一行都没编译过**（当时工具环境重建会卡，用户喊停）。
+**恢复方式**：`git stash pop`，然后在自己的终端跑 `cargo test --workspace`；红了按报错改，绿了再提交。
+**注意**：恢复之前不要开始 B1b / B2，否则 stash 与新改动会冲突。
 
 ---
 
@@ -558,7 +594,7 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 | 标识符判据 | PCRE 三段式：注释整段跳过 / 含词字符串报告 / 其余字符串跳过 | 不"剥注释"，字符串里的 `//` 不会被误当注释起点。注释里写产品名必须在 `///` 首行；字符串字面量（含测试样例）一律不许写死产品名或目录名 |
 | 验收判据本身 | 每条判据必须能敲出来、能跑过 | 曾有"两次构建 md5 必须相同"这条永远不成立的判据，比没有判据更坏 |
 | 证据口径 | 日志/报告保留被否掉的过程结论，不删原记录 | 过程证据比结果更值钱；QA 在第一轮写下的 No-Go 一字未删 |
-| 栏匠载荷 | 必须与随影载荷**分离**：两个 DLL、各自指纹名、独立失败域；glom 默认关闭 | 功能不同、配置不同；分离后互不连带。**风险已重估**：不合并=原生设置，隐藏标签=XAML 写 Visibility，与着色同级，不需要二进制 hook（见 §4.1） |
+| 栏匠载荷 | 与随影载荷**分离**：各自数据目录、各自指纹名、独立失败域；**两者共用一个 `ShadeBarTap.dll`** | G5b 时期是两个 DLL，A 组发现同一 explorer 只能有一个 XAML 实时消费者（§2.17），于是隐藏标签并入着色载荷、意愿走 IPC `reserved[3]`。不合并=原生设置，隐藏标签=XAML 写 Visibility，无需二进制 hook（§4.1） |
 | 随影既有身份值 | `PRODUCT_NAME`/`APP_ID`/`SINGLE_INSTANCE_MUTEX`/`DATA_DIR_NAME`/`ACTIVATE_PIPE_NAME`/`LOG_FILE_PREFIX` **不得改** | 载荷 DLL 硬编码了 `%LOCALAPPDATA%\ShadeBar\`（`payload/ShadeBarTap.cpp` 拼 `L"\\ShadeBar"`，`ShadeBarIpc.h` 定义 `Local\\ShadeBar.Ipc.v1`）。改一个字节着色链路静默断掉 |
 | 夺回事件流 | 新线程 + 新连接名重新 `InitializeXamlDiagnosticsEx`；同一连接 `Unadvise` 后再 `Advise` 必 `E_UNEXPECTED` | 失败线程复用无效；旧连接保持订阅、不退订 |
 | 自动重连触发 | 首连 +10 s 兜底；TTB 进程启动 +8 s；`ExplorerTAP` 加载 +2 s（取最早），两次自动重连至少间隔 10 s | 一次性逻辑下 TTB 晚开 4 分钟会再次抢走事件流 |
@@ -585,6 +621,13 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 | 窗口层的开关 ID | **字符串**，不是枚举 | 枚举等于把功能清单写进窗口层；拼错由装配点的 `Key` 枚举兜底，未知 ID 一律拒绝 |
 | 着色服务启停 | 关着就停 / 已在跑就热更新 / 没在跑才启动 | 重启线程会让任务栏闪一下原色；`Drop` 里兜底停服务 |
 | 新设置项 | **一律追加在落盘数组尾部** | 否则旧配置文件的下标整体错位，用户升级后会发现"我明明关了的开关自己开了" |
+| 数据目录默认位置 | **exe 所在目录**，不是 `%LOCALAPPDATA%` | 用户要"删掉文件夹 = 彻底干净"；放 AppData 里删文件夹清不干净 |
+| 数据目录指针 | 写注册表 `HKCU\Software\BarWright\DataDir`，不放旧目录里 | 旧目录搬家后要整个删掉，指针放里面会被一起删 |
+| 存量数据迁移 | 只搬 `config.json`，其余全部重建；首次启动自动做、不弹窗 | 173 B 的配置重设一遍要很久；dll / 日志 / 状态文件都能自己生成 |
+| 更新检查 | tag 前缀 `barwright-v<版本>`，不用 `releases/latest` | 栏匠从未发版，`releases/latest` 现在返回随影 v1.5.6，会误报 |
+| 自动更新边界 | 安装版无感替换，便携版只提示不自动换 | 便携版没有安装目录可依附，无承载对象 |
+| 安装包 | Tauri bundler 出 NSIS，资产名 `BarWright_v<版本>_setup.exe` / `_portable.exe` | 用户口径：自动更新只属于安装版 |
+| 主题色实现 | 四预设 + CSS 变量（`data-accent`），组件不读当前颜色 | 写死 40 多处颜色引用，切换必漏；变量驱动下新增预设只改一处 |
 
 ---
 
@@ -650,24 +693,24 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 
 **窗口换代（分组 A–E，2026-12-01 起）**
 
-用户 23 条验收意见把窗口工作重新切成五组，**每组：加测试 → 测试过 → 更新文档 → 本地提交 → 用户验收**：
+用户 23 条验收意见把窗口工作切成五组，**每组：加测试 → 测试过 → 更新文档 → 本地提交 →
+用户验收（附验收步骤与进度）→ 用户说「没问题」才进下一组**。
 
 | 组 | 内容 | 状态 |
 |---|---|---|
-| A | 任务栏页：节名、合并语义、隐藏标签修复、子标题外移 | 完成 `e3551e9` + `3c2b32e`（见 §2.17） |
-| A2 | 颜色自适应页：重排、成对取色、图标区锚点、橙色主题 | 完成 `1dc86eb`（见 §2.18） |
-| — | 验收修正四条（子标题对齐 / 不透明度改名移位 / 行垂直居中 / 任务栏页小字） | 代码完成，**待验收**（见 §2.19） |
-| B | 设置页：主题色选择器、关于、更新、数据目录可改 | 未开始，卡两个待拍板项（见下） |
+| A | 任务栏页：节名、合并语义、隐藏标签修复、子标题外移 | ✅ 已验收 `e3551e9` + `3c2b32e`（§2.17） |
+| A2 | 颜色自适应页：重排、成对取色、图标区锚点、橙色主题 | ✅ 已验收 `1dc86eb`（§2.18） |
+| 修正 | 四条：子标题对齐 / 不透明度改名移位 / 行垂直居中 / 任务栏页小字 | ✅ 已验收 `33dbb44`（§2.19） |
+| B1a | 外观节 + 主题色四预设 + 关于页重写 | **半成品在 `stash@{0}`**，前端类型检查过、Rust 未编译（§2.21） |
+| B1b | 数据目录默认改 exe 目录 + 可改 + 迁移 + 删旧目录 | 未开始（结论已拍板，§2.20） |
+| B2 | NSIS 安装包 + 自动更新（安装版无感替换） | 未开始（结论已拍板，§2.20） |
 | C | 随影换新窗 + 删旧窗（约 4500 行）+ 统一图标到 `barwright.ico` | 未开始 |
 | D | 视觉打磨：深色 / 双语 / 键盘可达 | 未开始 |
 | E | 全量回归 + 升版本 | 未开始 |
 
-**B 组开工前必须拍板的两条**（不定就不动，否则做错要重来）：
-
-- **更新功能**：GitHub 上栏匠从未发布，`releases/latest` 现在返回的是随影 v1.5.6。
-  拟按 tag 前缀区分（如 `barwright-v0.4.0`），需用户确认这个约定。
-- **数据目录可改**：配置 / 日志 / 载荷状态都在 `%LOCALAPPDATA%\BarWright\`，改路径必须在
-  默认位置留指针文件，否则下次启动找不到数据。拟在默认位置留 `datadir.txt`，需用户同意。
+**B 组的所有硬问题已拍板，动手前不必再问**（结论见 §2.20）：更新按 `barwright-v<版本>` tag 找版、
+安装版无感替换 / 便携版只提示、数据目录默认 exe 目录 + 注册表指针 + 只搬 `config.json`、
+主题色四预设。剩下的是纯实现。
 
 **「程序」节未接**：自启、关窗行为、语言，随 B 组一起做。
 **随影旧窗口未删**：`shadebar-app/src/{ui,render,window}.rs`（约 4500 行）仍在跑，C 组物理删除。
@@ -683,7 +726,7 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 - **栏匠无开机自启**：`wb-shell` 里没有 autostart 模块，随影的 `autostart.rs` 也还没搬进壳。
 - **载荷卸载**：GlomTap 无法卸载，关闭开关或退出后仍驻留 explorer（按 `labels.state` 待命），
   重启 explorer 后消失；与随影的"载荷副本不清理"是同一类有意设计。
-  实测本机 `%LOCALAPPDATA%\BarWright\` 已堆了 5 份 `GlomTap_v0.2.0_<指纹>.dll`（每个构建一份）。
+  **注意**：`GlomTap` 已在 A 组停用（§2.17），旧目录里那 6 份废弃 dll 由 B1b 搬家时统一删。
 - 悬停高亮块（S-32 / S-34~S-37）：生产载荷尚未实现。
 - 多显示器：1.x 只处理含任务栏的主屏。
 - 崩溃恢复：`RegisterApplicationRestart` 仅在注释里，未接线（`restart.rs` 不存在）。
@@ -692,8 +735,10 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 - 自启项跟随"最后运行的那个 exe"：从 `target\` 启动过就指回 `target\`。
 - 非 TTB 的第三方诊断消费者若在随影自动重连之后才连接，仍需手动哨兵兜底。
 - 既有 clippy 风格 warning 约 70 条（dead_code 46 + 风格 lint 若干），**本轮零新增**，未清。
-- 栏匠只有一个预览入口（根目录 `2. 随影ShadeBar一键启动预览.bat` 只拉随影），
-  栏匠要手动跑 `target\...\barwright-app.exe`。
+- ~~栏匠没有预览入口~~ **已完成**（`afb4ff3`）：根目录 `1. 栏匠BarWright一键启动预览.bat`
+  编译 `target\` 最新代码并直接开设置窗口（`--settings`），不碰 `dist\` 存档；会先清掉
+  正在跑的旧实例（含 `dist` 里中文名那份），否则单实例互斥让新进程秒退。与
+  `2. 随影ShadeBar一键启动预览.bat` 成对：1 = 栏匠，2 = 随影。**验收时用这个，不用重新打包。**
 
 ---
 
@@ -712,8 +757,10 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 | 托盘箭头"改了没变"（**误报**） | 箭头一直是白的 | 勿再查箭头 |
 | 以为写入成功就生效 | `SetProperty` 返回 `S_OK` 只代表写进去 | 写完回读画刷 `Color` |
 | 跑完 `cargo test` 机器着色全失效 | 测试启动真实服务 / 写真实注册表 | 已隔离（`6bd7223` 等） |
-| `cargo` 跑很久、一行输出都没有 | **多半是在等构建目录锁**（上一次 cargo 被打断、孤儿进程还活着），不是编译慢 | 先 `ps` 看有没有残留 `cargo`/`rustc`，杀掉再跑；不要中途 Ctrl+C 或用超时杀 |
-| `failed to download xxx` 但机器有网 | 加了 `--offline`。本机缓存缺过 `async-channel` 一个包，`--offline` 等于禁止下载 | **不要用 `--offline`**；直接 `cargo test --workspace`（增量约 2 s） |
+| `cargo` 跑很久、一行输出都没有 | ① **等构建目录锁**（上一次 cargo 被超时/中断，孤儿进程还活着）；② 在 AI 工具里**覆盖重建**已有产物时，文件保护服务拦子进程删除/替换，rustc 卡在同步等待（CPU≈0）。两者都不是"编译慢" | 先查残留 `cargo`/`rustc` 并清掉；**不要中途 Ctrl+C 或用超时杀**。**涉及重建的编译交给用户自己的终端跑**（实测 `cargo test --workspace` 12 s 全绿）；工具里只做改代码与文档 |
+| `failed to download xxx` 但机器有网 | 加了 `--offline`。本机缓存缺过 `async-channel` 一个包，`--offline` 等于禁止下载 | **不要用 `--offline`**；直接 `cargo test --workspace` |
+| 免编译核对单 crate 用例数 | cargo 不好用时 | 直接跑 `target/x86_64-pc-windows-msvc/debug/deps/<crate>-<hash>.exe`，能拿到该 crate 的用例数与失败详情 |
+| 曾误判"E 盘 SMR 慢 / 沙箱禁止删文件" | 在错误前提（等锁 + `--offline`）上反复做对照实验，浪费约一小时 | 遇到 cargo 无输出**先查锁、先查是否加了 `--offline`**，再谈别的；不要换目标盘 / 并发 / 沙箱反复试 |
 | 日志证据消失 | `payload.log` 262144 字节轮转 | 取证前先归档 |
 | `HitTest` 恒 `E_INVALIDARG` | 此 Win11 诊断会话下不可用 | 已否决 |
 | 软件在跑、托盘没图标 | 不响应 `TaskbarCreated`；`added` 失败不清零 | 广播补挂 + 失败归零 |
@@ -740,7 +787,7 @@ cd "E:\Projects\BarWright"
 
 # 宿主 / 测试 / 打包
 cargo build --release --bin shadebar-app --bin barwright-app
-cargo test --release --workspace       # 349 passed, 1 ignored（A2 后；每加一组会涨）
+cargo test --workspace                 # 350 passed, 0 failed, 1 ignored（A/A2 + 四条修正后）
 cargo clippy --workspace --all-targets # 0 error
 powershell -ExecutionPolicy Bypass -File build.ps1                  # 随影
 powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright
@@ -753,7 +800,9 @@ python tools/check_indicator_coldboot.py --self-test
 python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 ```
 
-预览：双击根目录 `2. 随影ShadeBar一键启动预览.bat`（重编并启动 `target\` 最新版，不覆盖 `dist\`）。
+预览：**1 = 栏匠，2 = 随影**。双击 `1. 栏匠BarWright一键启动预览.bat` 验栏匠（重编 `target\`
+最新版、直接开设置窗口，不覆盖 `dist\`），双击 `2. 随影ShadeBar一键启动预览.bat` 验随影。
+两者都会先清掉正在跑的旧实例，避免单实例互斥让新版秒退。验收时不必重新打包。
 `payload/build/`、`dist/verify/`、`dist/compare/` 是构建中间物，不进仓库。
 
 ### 6.2 本机硬限制（踩过）
@@ -775,7 +824,9 @@ python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 - 载荷副本：`%LOCALAPPDATA%\ShadeBar\ShadeBarTap_v<ver>_<指纹>.dll`
 - 手动重连哨兵：`%LOCALAPPDATA%\ShadeBar\reconnect.req`（创建即触发，载荷消费后删除）
 - 探针触发：`%LOCALAPPDATA%\ShadeBar\probe.trigger`（只读探针，默认关闭）
-- 栏匠数据目录：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、`labels.state`、日志）
+- 栏匠数据目录（**当前**）：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、
+  `labels.state`、日志）。**B1b 将改为 exe 所在目录**，新地址写进注册表
+  `HKCU\Software\BarWright\DataDir`；改完要同步更新本节（§2.20）
 - 采样分区：时钟 93–99%、托盘 84–93%、图标区 0–84%
 
 ### 6.4 关键参数
@@ -805,6 +856,9 @@ python tools/compare-exe-builds.py      # exe 比对，禁用 Get-FileHash
 | 路径 | 内容 |
 |---|---|
 | `docs/00-repo-layout.md` | 仓库布局与依赖规则**唯一定义**；四条判据、标识符外溢检查、命名沿革、exe 比对口径 |
+| `README.md` | 两产品的用户口径；栏匠段已同步为三节窗口与两个开关的真实做法 |
+| `CONTEXT.md` | 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、**不再有小字说明** |
+| `docs/adr/0001-adopt-tauri-webview2.md` | 窗口技术选型的代价与 `any_thread()` 踩坑 |
 | `evidence/stage1-qa.md` | 阶段一验收与两轮复验全过程（原 No-Go 记录保留） |
 | `docs/03-recolor-mechanism.md` | 随影改色机制、元素定位表与全部踩坑 |
 | `docs/02-architecture.md` | 架构规格（**顶部有历史命名提示**；文中 crate 名为历史命名，现状以 00-repo-layout.md 为准） |
