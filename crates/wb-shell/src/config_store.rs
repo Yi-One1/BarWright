@@ -31,18 +31,24 @@ pub const CONFIG_FILE_NAME: &str = "config.json";
 /// 配置导出文件名。
 pub const EXPORT_FILE_NAME: &str = "config-export.json";
 
-/// 产品数据目录：`%LOCALAPPDATA%\<产品数据目录>\`。
+/// 产品当前数据目录。
+///
+/// 默认是 `%LOCALAPPDATA%\<产品数据目录>\`（见 [`default_data_dir`]）；
+/// 栏匠启动时会把进程级覆盖指向 exe 所在目录或用户改过的目录
+/// （见 `wb_core::data_dir`），日志与载荷因此自动跟随。
+#[must_use]
+pub fn data_dir() -> PathBuf {
+    wb_core::data_dir::current()
+}
+
+/// 默认数据目录：`%LOCALAPPDATA%\<产品数据目录>\`。
 ///
 /// 取不到 `LOCALAPPDATA` 时回退到当前工作目录下的 `<产品数据目录>`，
 /// 对应 A-11「exe 放在 Program Files 时回退到可写目录」。
 /// 目录名取自 [`wb_core::identity::current()`]，两个产品天然互不覆盖。
 #[must_use]
-pub fn data_dir() -> PathBuf {
-    let name = wb_core::identity::current().data_dir;
-    match std::env::var_os("LOCALAPPDATA") {
-        Some(base) => PathBuf::from(base).join(name),
-        None => PathBuf::from(".").join(name),
-    }
+pub fn default_data_dir() -> PathBuf {
+    wb_core::data_dir::default_dir()
 }
 
 /// 配置文件路径（`<数据目录>\config.json`）。

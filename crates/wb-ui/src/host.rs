@@ -138,6 +138,12 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
                 other => return Err(expect_kind(field, other, "下拉")),
             }
         }
+        UiCommand::PickPath { id } => {
+            let field = usable_field(&current, id)?;
+            if !matches!(field.control, Control::Path { .. }) {
+                return Err(expect_kind(field, &field.control, "路径"));
+            }
+        }
         UiCommand::ResetSection { section } => {
             if !current.has_section(*section) {
                 return Err(format!("窗口发来了不存在的分区：{}", section.title()));
@@ -244,6 +250,7 @@ mod tests {
                             ChoiceOption::new("global", "全任务栏统一"),
                         ],
                     )),
+                    Row::Field(Field::path(fake_id("data-dir"), "数据目录", r"C:\Data")),
                 ],
             )];
             let model = assemble(
@@ -289,6 +296,7 @@ mod tests {
                 UiCommand::SetNumber { .. }
                 | UiCommand::SetColor { .. }
                 | UiCommand::SetChoice { .. }
+                | UiCommand::PickPath { .. }
                 | UiCommand::ResetSection { .. } => {}
             }
             self.applied.fetch_add(1, Ordering::SeqCst);
@@ -444,6 +452,38 @@ mod tests {
         )
         .expect_err("不在选项里的值必须被拒绝");
         assert!(err.contains("没有「whatever」"), "错误要指出值：{err}");
+    }
+
+    /// 选路径命令只接受路径控件；给别的控件发这条命令必须被拒绝。
+    #[test]
+    fn pick_path_requires_a_path_field() {
+        let host = FakeHost::new(true);
+        assert!(dispatch(
+            &host,
+            UiCommand::PickPath {
+                id: fake_id("data-dir"),
+            }
+        )
+        .is_ok());
+        assert_eq!(host.applied(), 1);
+
+        let err = dispatch(
+            &host,
+            UiCommand::PickPath {
+                id: fake_id("interval"),
+            },
+        )
+        .expect_err("数值控件不接受路径命令");
+        assert!(err.contains("数值控件"), "错误要说清控件种类：{err}");
+
+        let err = dispatch(
+            &host,
+            UiCommand::PickPath {
+                id: fake_id("nope"),
+            },
+        )
+        .expect_err("未知控件必须被拒绝");
+        assert!(err.contains("未知控件"), "错误要说清楚：{err}");
     }
 
     /// 未知字段与未知开关一样，直接拒绝。

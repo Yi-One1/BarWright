@@ -479,6 +479,13 @@ pub enum UiCommand {
         /// 目标值。
         on: bool,
     },
+    /// 为一个路径项弹出系统「选择文件夹」对话框并改过去。
+    ///
+    /// 命令里不带目标路径：选哪个目录由系统对话框决定，窗口层不猜。
+    PickPath {
+        /// 目标路径项。
+        id: ItemId,
+    },
     /// 把某一节的全部项目恢复成出厂默认值。
     ///
     /// 只重置这一节；其它节一个字节都不动。命令里带的是**节**而不是控件清单，
@@ -822,6 +829,19 @@ mod tests {
         assert_eq!(value["id"], "unmerge");
         assert_eq!(value["on"], false);
 
+        let back: UiCommand = serde_json::from_value(value).expect("命令必须可反序列化");
+        assert_eq!(back, cmd);
+    }
+
+    /// 选路径的命令形状：`{"kind":"pickPath","id":"app.data-dir"}`。
+    #[test]
+    fn pick_path_command_json_shape_is_stable() {
+        let cmd = UiCommand::PickPath {
+            id: id("app.data-dir"),
+        };
+        let value = serde_json::to_value(&cmd).expect("命令必须可序列化");
+        assert_eq!(value["kind"], "pickPath");
+        assert_eq!(value["id"], "app.data-dir");
         let back: UiCommand = serde_json::from_value(value).expect("命令必须可反序列化");
         assert_eq!(back, cmd);
     }

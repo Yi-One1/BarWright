@@ -667,6 +667,28 @@ body {
   width: 168px;
 }
 
+/* 路径：长路径省略显示，按钮不跟着缩。 */
+.path-ctl {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 440px;
+  min-width: 0;
+}
+
+.path-val {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.path-ctl .btn {
+  flex: none;
+}
+
 .number-val {
   flex: none;
   min-width: 52px;

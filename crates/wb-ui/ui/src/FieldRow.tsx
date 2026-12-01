@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { openDataDir } from "./api";
 import type { Field, UiCommand } from "./types";
 
 interface Props {
@@ -31,6 +32,9 @@ export function FieldRow({ field, onCommand }: Props): ReactElement {
         )}
         {field.control.kind === "choice" && (
           <ChoiceControl field={field} onCommand={onCommand} />
+        )}
+        {field.control.kind === "path" && (
+          <PathControl field={field} onCommand={onCommand} />
         )}
       </div>
     </div>
@@ -148,6 +152,45 @@ export function ColorSwatch({
       {input}
       <span className="swatch-caption">{caption}</span>
     </label>
+  );
+}
+
+/**
+ * 路径：只读展示 + 「打开」/「更改…」。
+ *
+ * 打开的是产品自己的数据目录（`ui_open_data_dir`）；「更改…」只发 `pickPath`，
+ * 具体弹框与搬家由后端负责——前端不知道"路径项"背后是什么。
+ */
+function PathControl({ field, onCommand }: Props): ReactElement {
+  if (field.control.kind !== "path") {
+    return <span />;
+  }
+  return (
+    <div className="path-ctl">
+      <span className="path-val mono" title={field.control.value}>
+        {field.control.value}
+      </span>
+      <button
+        type="button"
+        className="btn"
+        disabled={!field.available}
+        onClick={() => {
+          void openDataDir().catch(() => {
+            // 打开失败不打断设置页；用户还能手动去资源管理器里找。
+          });
+        }}
+      >
+        打开
+      </button>
+      <button
+        type="button"
+        className="btn"
+        disabled={!field.available}
+        onClick={() => onCommand({ kind: "pickPath", id: field.id })}
+      >
+        更改…
+      </button>
+    </div>
   );
 }
 

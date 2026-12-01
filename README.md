@@ -152,7 +152,8 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 软件本身的设置放在设置页：
 
-- **通用**：卡片「启动与关闭」——开机自启、关闭窗口时（隐藏到托盘 / 退出程序）。
+- **通用**：卡片「启动、关闭与数据」——开机自启、关闭窗口时（隐藏到托盘 / 退出程序）、
+  数据目录（只读路径 +「打开」/「更改…」；改目录时把配置、日志与载荷整目录搬过去）。
 - **外观**：卡片「主题色」——橙 / 蓝 / 绿 / 紫四套强调色，切换即时生效并落盘。
 - **关于**：版本、作者、数据目录、仓库与许可。
 - 设置页左栏有搜索框（按节名、卡片名、行标题过滤）；除「关于」外每节可「恢复默认设置」；
@@ -172,7 +173,11 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 * 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `BarWright` 值
   （与随影的 `ShadeBar` 值互不覆盖），零 UAC；启动时按配置对齐一次，用户挪过 exe
   或在任务管理器里禁用都能修正。
-* 数据与日志：`%LOCALAPPDATA%\BarWright\`（`config.json`、`glom-unmerge.state`、`labels.state`、日志）。
+* 数据与日志：默认在 **exe 所在目录**（便携版 = 解压目录，安装版 = 安装目录），
+  含 `config.json`、`glom-unmerge.state`、日志与载荷 dll。可在设置 →「通用」→「数据目录」
+  改到别处：配置 / 日志 / 载荷全部搬过去，旧目录删掉，新位置记在
+  `HKCU\Software\BarWright\DataDir`。首次启动会把旧的 `%LOCALAPPDATA%\BarWright\config.json`
+  自动搬过来并清掉旧目录。
 * **退出即把系统还给原状**：注册表写回启用前记录的原值并删除 `glom-unmerge.state`，
   任务栏标签恢复显示。**配置本身不改**——下次启动仍按你上次的选择重新应用，
   所以「退出栏匠」等于「先不生效」，不等于「把设置忘了」。

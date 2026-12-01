@@ -28,7 +28,9 @@ export interface Toggle {
 export type Control =
   | { kind: "number"; value: number; min: number; max: number; step: number; unit: string }
   | { kind: "color"; argb: number }
-  | { kind: "choice"; value: string; options: ChoiceOption[] };
+  | { kind: "choice"; value: string; options: ChoiceOption[] }
+  /** 只读路径 + 「打开」/「更改…」按钮。 */
+  | { kind: "path"; value: string };
 
 export interface ChoiceOption {
   value: string;
@@ -96,5 +98,7 @@ export type UiCommand =
   | { kind: "setNumber"; id: ToggleId; value: number }
   | { kind: "setColor"; id: ToggleId; argb: number }
   | { kind: "setChoice"; id: ToggleId; choice: string }
+  /** 弹出系统「选择文件夹」并改这个路径项。 */
+  | { kind: "pickPath"; id: ToggleId }
   /** 把某一节恢复成出厂默认值；只动这一节。 */
   | { kind: "resetSection"; section: SectionId };

@@ -142,16 +142,12 @@ pub fn system_build() -> Option<u32> {
     text.trim_matches('\0').trim().parse().ok()
 }
 
-/// 本功能的状态文件目录：`%LOCALAPPDATA%\<产品数据目录>\`。
+/// 本功能的状态文件目录：与壳的配置目录同一处。
 ///
-/// 与壳的配置目录同一处，但本 crate 不依赖壳，故按身份常量自行拼接；
-/// 取不到 `LOCALAPPDATA` 时回退当前目录（与壳的 A-11 策略一致）。
+/// 本 crate 不依赖壳，但"当前数据目录"在核心库里（`wb_core::data_dir`），
+/// 所以产品改了数据目录后，状态文件也会跟着搬过去，不会落在旧位置。
 pub(crate) fn data_dir() -> std::path::PathBuf {
-    let name = wb_core::identity::current().data_dir;
-    match std::env::var_os("LOCALAPPDATA") {
-        Some(base) => std::path::PathBuf::from(base).join(name),
-        None => std::path::PathBuf::from(".").join(name),
-    }
+    wb_core::data_dir::current()
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@
 //! 拼错的代价在这里补回来：[`Key`] 是"字符串 → 具体动作"**唯一**的转换点，
 //! 未知字符串一律拒绝并记日志。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -54,6 +54,9 @@ const ACCENT_KEY: &str = "appearance.accent";
 
 /// 「关闭窗口时怎么做」的稳定键。
 const CLOSE_ACTION_KEY: &str = "app.close-action";
+
+/// 「数据目录」的稳定键。
+pub(crate) const DATA_DIR_KEY: &str = "app.data-dir";
 
 /// 内嵌的着色载荷。与随影是**同一个 DLL**，但释放到栏匠自己的数据目录，
 /// 文件名带栏匠的版本与内容指纹——两个产品各有一份拷贝，互不覆盖。
@@ -310,6 +313,32 @@ impl Runtime {
             settings::CloseAction::HideToTray => WindowClose::Hide,
             settings::CloseAction::Quit => WindowClose::Quit,
         }
+    }
+
+    /// 把数据目录整体搬到 `target`：复制全部文件 → 写注册表指针 → 切换 → 清理旧目录。
+    ///
+    /// # Errors
+    ///
+    /// 新旧目录互相包含、复制失败或注册表写入失败；失败时旧目录与配置保持原样。
+    pub fn change_data_dir(&mut self, target: &Path) -> Result<(), String> {
+        let report = crate::storage::change_to(target)?;
+        // 后续落盘必须写新位置，否则会继续写到不存在（或已删）的旧目录。
+        self.config_path = Some(target.join(config_store::CONFIG_FILE_NAME));
+        self.config_version = self.config_version.saturating_add(1);
+        let cleanup = if report.removed_old {
+            "旧目录已清理"
+        } else {
+            "旧目录未删净，下次启动重试"
+        };
+        self.note(
+            "数据目录",
+            &format!(
+                "已迁移到 {}（复制 {} 个文件，{cleanup}）",
+                target.display(),
+                report.copied_files
+            ),
+        );
+        Ok(())
     }
 
     /// 把某一节恢复成出厂默认值。**只动这一节**，其它节一个字节都不碰。
@@ -638,6 +667,17 @@ impl UiHost for WindowHost {
     }
 
     fn command(&self, cmd: UiCommand) -> Result<(), String> {
+        // 选文件夹是模态操作，可能停留很久：**不能持运行期锁**，否则托盘线程
+        // 会在这期间取不到锁、消息循环卡住。所以这一支在取锁之前处理。
+        if let UiCommand::PickPath { id } = &cmd {
+            if id.as_str() != DATA_DIR_KEY {
+                return Err(format!("未知控件：{id}"));
+            }
+            let Some(folder) = wb_shell::dialog::pick_folder("选择数据目录")? else {
+                return Ok(()); // 用户取消
+            };
+            return self.lock().change_data_dir(&folder);
+        }
         let mut runtime = self.lock();
         match cmd {
             UiCommand::SetToggle { id, on } => runtime.set_toggle(&id, on),
@@ -645,11 +685,13 @@ impl UiHost for WindowHost {
             UiCommand::SetColor { id, argb } => runtime.set_color(&id, argb),
             UiCommand::SetChoice { id, choice } => runtime.set_choice(&id, &choice),
             UiCommand::ResetSection { section } => runtime.reset_section(section),
+            // 已在上面的早返回分支处理；这里只为穷尽匹配。
+            UiCommand::PickPath { .. } => Ok(()),
         }
     }
 
     fn data_dir(&self) -> Option<PathBuf> {
-        data_dir_of(self.lock().id)
+        Some(config_store::data_dir())
     }
 
     fn close_action(&self) -> WindowClose {
@@ -740,10 +782,11 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     // 模型里，由前端按页面分组显示——同一个窗口，不另开进程/窗口。
     let app = vec![Group::new(
         "app-behaviour",
-        "启动与关闭",
+        "启动、关闭与数据",
         vec![
             Row::Toggle(autostart_toggle(rt)),
             Row::Field(close_action_field(rt)),
+            Row::Field(data_dir_field()),
         ],
     )];
     let appearance = vec![Group::new(
@@ -776,7 +819,7 @@ fn product_info(rt: &Runtime) -> ProductInfo {
     ProductInfo {
         name: rt.id.full_name().to_string(),
         version: VERSION.to_string(),
-        data_dir: display_data_dir(rt.id),
+        data_dir: display_data_dir(),
     }
 }
 
@@ -802,6 +845,15 @@ fn close_action_field(rt: &Runtime) -> Field {
         rt.settings.close_action.key(),
         options,
     )
+}
+
+/// 数据目录：只读路径 + 「打开」/「更改…」按钮。
+///
+/// 路径由 [`config_store::data_dir`] 解析（注册表指针 / exe 目录 / 回退），
+/// 窗口层按普通路径控件渲染，不认识其中的策略。
+fn data_dir_field() -> Field {
+    Field::path(ItemId::new(DATA_DIR_KEY), "数据目录", display_data_dir())
+        .with_hint("配置、日志与载荷都放在这里；更改时会把现有文件全部搬过去。")
 }
 
 /// 主题色下拉：四个预设色。
@@ -902,17 +954,18 @@ fn color_toggle(rt: &Runtime, switch: ColorSwitch) -> Toggle {
 }
 
 
-/// `%LOCALAPPDATA%\<数据目录>` 的展示形态；取不到环境变量时退化成可读写法。
-fn display_data_dir(id: &ProductIdentity) -> String {
-    match std::env::var("LOCALAPPDATA") {
-        Ok(base) => format!("{base}\\{}\\", id.data_dir),
-        Err(_) => format!("%LOCALAPPDATA%\\{}\\", id.data_dir),
-    }
+/// 当前数据目录的展示形态：统一以 `\` 结尾。
+fn display_data_dir() -> String {
+    with_trailing_separator(&config_store::data_dir())
 }
 
-fn data_dir_of(id: &ProductIdentity) -> Option<PathBuf> {
-    let base = std::env::var("LOCALAPPDATA").ok()?;
-    Some(PathBuf::from(base).join(id.data_dir))
+fn with_trailing_separator(dir: &Path) -> String {
+    let shown = dir.display().to_string();
+    if shown.ends_with('\\') {
+        shown
+    } else {
+        format!("{shown}\\")
+    }
 }
 
 #[cfg(test)]
@@ -991,6 +1044,8 @@ mod tests {
                     // 主题色与关窗行为是产品自己的选项，不在着色功能里。
                     Control::Choice { .. } if key == ACCENT_KEY || key == CLOSE_ACTION_KEY => true,
                     Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
+                    // 数据目录同样是产品自己的项。
+                    Control::Path { .. } => key == DATA_DIR_KEY,
                 };
                 assert!(known, "字段 {key} 在功能 crate 里不存在");
                 seen += 1;
@@ -998,8 +1053,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 2,
-            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 关窗行为"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 3,
+            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 关窗行为 + 数据目录"
         );
     }
 
@@ -1222,9 +1277,9 @@ mod tests {
         assert_eq!(general.title, "通用");
     }
 
-    /// 「通用」节的两行：开机自启、关闭窗口时。顺序即界面顺序。
+    /// 「通用」节的三行：开机自启、关闭窗口时、数据目录。顺序即界面顺序。
     #[test]
-    fn settings_general_group_lists_startup_then_close_behaviour() {
+    fn settings_general_group_lists_startup_close_and_data_dir() {
         let model = build_model(&runtime(false, false));
         let group = model
             .sections
@@ -1241,8 +1296,18 @@ mod tests {
                 Row::Colors(p) => p.id.as_str(),
             })
             .collect();
-        assert_eq!(ids, vec!["autostart", CLOSE_ACTION_KEY]);
+        assert_eq!(ids, vec!["autostart", CLOSE_ACTION_KEY, DATA_DIR_KEY]);
         assert_eq!(on(&model, "autostart"), Some(false), "开机自启默认关");
+
+        // 数据目录以只读路径控件出现，值与后端解析出的目录一致。
+        let field = model
+            .field(&ItemId::new(DATA_DIR_KEY))
+            .expect("数据目录字段必须存在");
+        let Control::Path { value } = &field.control else {
+            panic!("数据目录必须是路径控件");
+        };
+        assert!(!value.trim().is_empty(), "路径不能为空");
+        assert!(value.ends_with('\\'), "展示形态以分隔符结尾：{value}");
     }
 
     /// 关窗行为的默认值与切换：默认隐藏到托盘，设为「退出程序」后
@@ -1438,11 +1503,15 @@ mod tests {
         assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
     }
 
-    /// 数据目录的展示形态必须带产品名，两个产品不能显示同一个路径。
+    /// 数据目录的展示形态必须就是解析结果，且以分隔符结尾。
     #[test]
-    fn data_dir_display_mentions_product() {
-        let shown = display_data_dir(&BARWRIGHT);
-        assert!(shown.contains("BarWright"), "数据目录没带产品名：{shown}");
+    fn data_dir_display_follows_resolved_dir() {
+        let shown = display_data_dir();
         assert!(shown.ends_with('\\'), "展示形态以分隔符结尾：{shown}");
+        assert_eq!(
+            shown.trim_end_matches('\\'),
+            config_store::data_dir().display().to_string(),
+            "展示形态必须是实际使用的数据目录"
+        );
     }
 }

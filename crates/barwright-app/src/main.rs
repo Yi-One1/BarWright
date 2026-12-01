@@ -41,6 +41,7 @@
 mod autostart;
 mod icon;
 mod settings;
+mod storage;
 mod ui;
 
 use std::process::ExitCode;
@@ -58,9 +59,6 @@ use wb_ui::{ItemId, Window, WindowSpec};
 /// 本 exe 的版本。**唯一来源是本 crate 的 `Cargo.toml`**，不读 workspace，
 /// 也不读 `wb_core::VERSION`（那是家族共享库的版本，与产品版本不同）。
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// 环境变量名：Windows 用户级本地数据根目录。
-const LOCAL_APP_DATA: &str = "LOCALAPPDATA";
 
 /// 宿主窗口类名。第二实例的 `FindWindowW` 按它找到既有实例，产品间必须不同。
 const WINDOW_CLASS: &str = "BarWright.MainWindow";
@@ -116,9 +114,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("--status") => {
+            // 先按真实策略定位数据目录（含首次启动的旧目录清理），再读配置。
+            let dir = storage::prepare();
             let (cfg, _) = settings::load(&config_store::config_path());
-            let base = std::env::var(LOCAL_APP_DATA).ok();
-            for line in status_lines(id, base.as_deref(), &cfg) {
+            let shown = with_trailing_separator(&dir.display().to_string());
+            for line in status_lines(id, &shown, &cfg) {
                 println!("{line}");
             }
             ExitCode::SUCCESS
@@ -143,6 +143,8 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
         return ExitCode::SUCCESS;
     };
 
+    // 数据目录必须在读配置、写日志之前定好：后面所有落盘都跟着它。
+    storage::prepare();
     let mut app = App::start(id);
 
     let Some(host) = Host::create(WINDOW_CLASS) else {
@@ -488,16 +490,8 @@ fn version_line(id: &ProductIdentity) -> String {
 ///
 /// 输出的资源名是验收用的：**两个产品的数据目录 / 互斥体 / 管道名必须
 /// 互不相同**，逐行打出来就能直接比对。
-fn status_lines(
-    id: &ProductIdentity,
-    local_app_data: Option<&str>,
-    cfg: &settings::Settings,
-) -> Vec<String> {
-    let data_dir = match local_app_data {
-        Some(base) => format!("{base}\\{}\\", id.data_dir),
-        // 取不到环境变量时也给出一条可读的形态，而不是空字符串。
-        None => format!("%LOCALAPPDATA%\\{}\\", id.data_dir),
-    };
+fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &settings::Settings) -> Vec<String> {
+    let data_dir = with_trailing_separator(data_dir);
     let glom = GlomFeature;
     vec![
         format!("产品        : {}", id.full_name()),
@@ -518,6 +512,15 @@ fn status_lines(
         ),
         format!("着色        : 总开关={}", on_off_text(cfg.color.to_runtime_cfg().enabled)),
     ]
+}
+
+/// 目录展示形态：统一以 `\` 结尾，`--status` 与窗口里的写法不会分叉。
+fn with_trailing_separator(dir: &str) -> String {
+    if dir.ends_with('\\') {
+        dir.to_string()
+    } else {
+        format!("{dir}\\")
+    }
 }
 
 fn on_off_text(value: bool) -> &'static str {
@@ -586,11 +589,9 @@ mod tests {
 
     #[test]
     fn status_lines_expose_runtime_resources() {
-        let lines =
-            status_lines(&BARWRIGHT, Some(r"C:\Users\tester\AppData\Local"), &sample_settings())
-                .join("\n");
+        let lines = status_lines(&BARWRIGHT, r"C:\Apps\BarWright", &sample_settings()).join("\n");
         assert!(
-            lines.contains(r"C:\Users\tester\AppData\Local\BarWright\"),
+            lines.contains(r"数据目录    : C:\Apps\BarWright\"),
             "数据目录行缺失或形态不对：{lines}"
         );
         assert!(
@@ -609,12 +610,15 @@ mod tests {
         assert!(lines.contains("不合并="), "配置状态缺失：{lines}");
     }
 
+    /// `--status` 的数据目录来自实际解析结果，缺分隔符时补上。
     #[test]
-    fn status_lines_fall_back_when_local_app_data_missing() {
-        let lines = status_lines(&BARWRIGHT, None, &settings::Settings::default()).join("\n");
+    fn status_lines_show_the_resolved_data_dir() {
+        let lines =
+            status_lines(&BARWRIGHT, r"D:\Data\BarWright", &settings::Settings::default())
+                .join("\n");
         assert!(
-            lines.contains(r"%LOCALAPPDATA%\BarWright\"),
-            "缺少环境变量时应给出可读形态：{lines}"
+            lines.contains(r"数据目录    : D:\Data\BarWright\"),
+            "数据目录行必须使用传入的真实路径：{lines}"
         );
         assert!(lines.contains("不合并=关"), "默认必须全部关闭：{lines}");
     }
@@ -622,8 +626,8 @@ mod tests {
     /// 验收核心：两个产品的 `--status` 输出必须没有任何一条资源名相同。
     #[test]
     fn status_of_two_products_share_no_runtime_resource() {
-        let barwright = status_lines(&BARWRIGHT, None, &sample_settings()).join("\n");
-        let shadebar = status_lines(&SHADEBAR, None, &sample_settings()).join("\n");
+        let barwright = status_lines(&BARWRIGHT, r"C:\Apps\BarWright", &sample_settings()).join("\n");
+        let shadebar = status_lines(&SHADEBAR, r"C:\Apps\ShadeBar", &sample_settings()).join("\n");
         for needle in [
             r"Local\BarWright.SingleInstance",
             r"\\.\pipe\BarWright.activate",

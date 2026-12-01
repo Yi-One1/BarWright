@@ -11,6 +11,7 @@
 //! | [`error`] | 统一错误类型与其 i18n key / 技术描述 | T01.8 |
 //! | [`win`] | 共享 FFI 小工具（`wide!`、`HResultExt`、字符串互转） | T01.8 |
 //! | [`identity`] | 产品身份（名称/互斥体/数据目录/管道名）与当前身份 | 家族化 |
+//! | [`data_dir`] | 进程级数据目录（默认按身份拼接，产品可覆盖） | B1b |
 //! | [`feature`] | 功能契约（[`Feature`] / [`Availability`]） | 家族化 |
 //!
 //! 后续任务将按 §4 的编号继续补充：
@@ -39,6 +40,7 @@
 #![warn(missing_docs)]
 
 pub mod color;
+pub mod data_dir;
 pub mod engine;
 pub mod error;
 pub mod feature;

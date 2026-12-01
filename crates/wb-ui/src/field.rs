@@ -1,4 +1,4 @@
-//! 开关之外的控件：数值（滑块）、颜色、下拉。
+//! 开关之外的控件：数值（滑块）、颜色、下拉、路径。
 //!
 //! # 为什么不把开关也塞进同一个类型
 //!
@@ -43,6 +43,13 @@ pub enum Control {
         /// 可选值，按显示顺序。
         options: Vec<ChoiceOption>,
     },
+    /// 路径。前端只读展示，并提供「打开」与「更改…」两个按钮。
+    ///
+    /// 窗口层不知道这是"数据目录"还是别的路径——选完之后的落地由装配点负责。
+    Path {
+        /// 当前路径。
+        value: String,
+    },
 }
 
 impl Control {
@@ -53,6 +60,7 @@ impl Control {
             Self::Number { .. } => "数值",
             Self::Color { .. } => "颜色",
             Self::Choice { .. } => "下拉",
+            Self::Path { .. } => "路径",
         }
     }
 }
@@ -166,6 +174,14 @@ impl Field {
         })
     }
 
+    /// 路径。
+    #[must_use]
+    pub fn path(id: ItemId, label: impl Into<String>, value: impl Into<String>) -> Self {
+        Self::base(id, label, Control::Path {
+            value: value.into(),
+        })
+    }
+
     /// 补一行副标题。
     #[must_use]
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
@@ -248,6 +264,15 @@ mod tests {
         assert_eq!(s["control"]["value"], "per-region");
         assert_eq!(s["control"]["options"][1]["value"], "global");
         assert_eq!(s["control"]["options"][1]["label"], "全任务栏统一");
+
+        let p = serde_json::to_value(Field::path(
+            id("data-dir"),
+            "数据目录",
+            r"C:\Apps\BarWright\",
+        ))
+        .expect("可序列化");
+        assert_eq!(p["control"]["kind"], "path");
+        assert_eq!(p["control"]["value"], r"C:\Apps\BarWright\");
     }
 
     /// 种类名要能说人话，命令类型不匹配时报错用得上。
@@ -264,5 +289,6 @@ mod tests {
                 .kind_name(),
             "下拉"
         );
+        assert_eq!(Field::path(id("p"), "x", r"C:\").control.kind_name(), "路径");
     }
 }
