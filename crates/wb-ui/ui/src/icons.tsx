@@ -108,12 +108,87 @@ export function SearchIcon() {
   );
 }
 
-/** 设置：齿轮。主页面左下角的入口用它。 */
+/** 设置：齿轮。主页面左下角的入口用它。
+ *
+ * 几何取自 PointHub 的 `IconGear`（24 网格、中心圆 r=3、1.8 描边），
+ * 两个软件放一起时齿轮要长得一模一样。 */
 export function GearIcon() {
   return (
-    <Frame>
-      <circle cx="8" cy="8" r="2.4" />
-      <path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9 11 5M5 11l-1.1 1.1" />
-    </Frame>
+    <svg
+      width={SIZE}
+      height={SIZE}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
+
+/* ---------------------------------------------------------------- 窗口按钮
+ *
+ * 自绘标题栏右侧的三个按钮。16×16 网格、1.3 描边——比导航图标细一档，
+ * 才像系统窗口按钮而不是页面里的操作按钮。 */
+
+function WinFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <svg
+      width={SIZE}
+      height={SIZE}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+/** 最小化：一条横线。 */
+export function MinimizeIcon() {
+  return (
+    <WinFrame>
+      <path d="M3.5 8h9" />
+    </WinFrame>
+  );
+}
+
+/** 最大化：一个方框。 */
+export function MaximizeIcon() {
+  return (
+    <WinFrame>
+      <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+    </WinFrame>
+  );
+}
+
+/** 还原：两个错开的方框。 */
+export function RestoreIcon() {
+  return (
+    <WinFrame>
+      <rect x="3.5" y="5.5" width="7" height="7" rx="1" />
+      <path d="M6 5.5V3.5h6.5V10h-2" />
+    </WinFrame>
+  );
+}
+
+/** 关闭：叉。 */
+export function CloseIcon() {
+  return (
+    <WinFrame>
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </WinFrame>
   );
 }

@@ -1,7 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "共享窗口的最小权限：只允许监听后端推送的事件（托盘改了开关要刷界面），不开放任何文件系统 / 网络 / 对话框能力。",
+  "description": "共享窗口的最小权限：监听后端事件、自绘标题栏的拖动与窗口按钮。不开放任何文件系统 / 网络 / 对话框能力。",
   "windows": ["main"],
-  "permissions": ["core:event:default"]
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized"
+  ]
 }

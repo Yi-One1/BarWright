@@ -180,6 +180,9 @@ impl Window {
                             WebviewUrl::App(String::from("index.html").into()),
                         )
                         .title(&setup_spec.title)
+                        // 原生标题栏与暖色界面割裂，改由前端自绘（见 ui/src/App.tsx 的
+                        // `.titlebar`）。`title` 仍要设：任务栏与 Alt+Tab 读的是它。
+                        .decorations(false)
                         .inner_size(setup_spec.width, setup_spec.height)
                         .min_inner_size(setup_spec.min_width, setup_spec.min_height)
                         .center()

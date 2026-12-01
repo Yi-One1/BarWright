@@ -167,10 +167,113 @@ body {
 
 /* ---------------------------------------------------------------- 骨架 */
 
+/* ---------------------------------------------------------------- 骨架
+
+   自绘标题栏在最上面（原生标题栏已被 `decorations(false)` 关掉），
+   下面才是「左栏 + 内容区」。 */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 .shell {
   display: grid;
   grid-template-columns: 186px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------------------------------------------------------------- 标题栏
+
+   一行 40px，底色与左栏同色（`--rail`），底部一条分隔线——这样标题栏
+   看起来属于这个窗口，而不是系统贴在窗口外面的一条横杠。 */
+
+.titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  background: var(--rail);
+  border-bottom: 1px solid var(--line);
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   height: 100%;
+  min-width: 0;
+  padding: 0 var(--s3);
+}
+
+/* 命中的必须是带 `data-tauri-drag-region` 的容器，子元素不能吃掉鼠标事件。 */
+.titlebar-brand > * {
+  pointer-events: none;
+}
+
+.titlebar-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  /* 图标有白底板，在暖灰上需要一条极淡的边，否则边界糊掉。 */
+  box-shadow: 0 0 0 1px rgba(32, 29, 25, 0.08);
+  display: block;
+}
+
+.titlebar-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.titlebar-version {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 中间是纯拖动区，把右侧按钮推到窗口边缘。 */
+.titlebar-drag {
+  flex: 1;
+  height: 100%;
+}
+
+.win-controls {
+  display: flex;
+  height: 100%;
+}
+
+.win-btn {
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: default;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.win-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.win-btn:active {
+  background: var(--btn-active);
+}
+
+/* 关闭按钮悬停是系统惯例的红底白叉，两种主题下都保持一致。 */
+.win-btn-close:hover,
+.win-btn-close:active {
+  background: #c42b1c;
+  color: #fff;
 }
 
 .rail {
@@ -181,41 +284,6 @@ body {
   background: var(--rail);
   border-right: 1px solid var(--line);
   min-height: 0;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: var(--s1) var(--s2) var(--s4);
-}
-
-.brand img {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  /* 图标有白底板，在暖灰上需要一条极淡的边，否则边界糊掉。 */
-  box-shadow: 0 0 0 1px rgba(32, 29, 25, 0.08);
-  display: block;
-}
-
-.brand-text {
-  min-width: 0;
-}
-
-.brand-name {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.brand-sub {
-  font-size: 11px;
-  color: var(--ink-3);
-  white-space: nowrap;
 }
 
 .nav {
@@ -284,16 +352,9 @@ body {
   padding: var(--s2);
 }
 
-.rail-foot-name {
-  font-size: 11px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ---------------------------------------------------------------- 设置入口
  *
- * 功能页左下角「设置」→ 设置页；设置页同一位置变「返回」。
- * 搜索只在设置页出现，放在导航上方。
+ * 功能页左下角「设置」→ 设置页；设置页顶部「返回」在搜索框上方。
  */
 
 .settings-entry {
@@ -357,6 +418,22 @@ body {
 
 .settings-search input::placeholder {
   color: var(--ink-3);
+}
+
+/* 设置页顶部：返回 → 搜索 → 导航。返回放在搜索上方，比塞在左下角顺手。 */
+.rail-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+}
+
+.rail-top .settings-entry {
+  width: 100%;
+}
+
+.rail-top .settings-search {
+  margin: 0;
 }
 
 .nav-empty {
@@ -638,7 +715,8 @@ body {
 .loading {
   display: grid;
   place-items: center;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   color: var(--ink-3);
   font-size: 13px;
 }

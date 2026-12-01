@@ -6,8 +6,8 @@ import logo from "./assets/logo.png";
 import { fetchModel, requestClose, sendCommand, takeInitialPage } from "./api";
 import { AboutView } from "./AboutView";
 import { SectionView } from "./SectionView";
-import { BackIcon, GearIcon, SECTION_ICON, SearchIcon } from "./icons";
-import type { Model, Row, Section, SectionId, ToggleId, UiCommand } from "./types";
+import { BackIcon, CloseIcon, GearIcon, MaximizeIcon, MinimizeIcon, RestoreIcon, SECTION_ICON, SearchIcon } from "./icons";
+import type { Model, ProductInfo, Row, Section, SectionId, ToggleId, UiCommand } from "./types";
 import "./styles.css";
 
 /** 任何异常都变成一句能读的中文——界面上不出现 `[object Object]`。 */
@@ -64,6 +64,67 @@ interface Confirm {
   run: () => void;
 }
 
+/**
+ * 自绘标题栏。原生标题栏已由 `decorations(false)` 去掉，这一行才是窗口外壳：
+ * 左侧产品名 + 版本（仅功能页显示，设置页留空），右侧最小化/最大化/关闭。
+ *
+ * 拖动交给 `data-tauri-drag-region`，双击最大化也用 Tauri 的内置行为——
+ * 自己再监听 double click 会和内置行为叠加成"切换两次、看着没反应"。
+ */
+function TitleBar({
+  product,
+  showBrand,
+  maximized,
+}: {
+  product: ProductInfo | null;
+  showBrand: boolean;
+  maximized: boolean;
+}): ReactElement {
+  return (
+    <header className="titlebar">
+      <div className="titlebar-brand" data-tauri-drag-region>
+        {product !== null && showBrand && (
+          <>
+            <img className="titlebar-logo" src={logo} alt="" width={18} height={18} />
+            <span className="titlebar-name">{product.name}</span>
+            <span className="titlebar-version">v{product.version}</span>
+          </>
+        )}
+      </div>
+      <div className="titlebar-drag" data-tauri-drag-region />
+      <div className="win-controls">
+        <button
+          type="button"
+          className="win-btn"
+          aria-label="最小化"
+          title="最小化"
+          onClick={() => void getCurrentWindow().minimize()}
+        >
+          <MinimizeIcon />
+        </button>
+        <button
+          type="button"
+          className="win-btn"
+          aria-label={maximized ? "还原" : "最大化"}
+          title={maximized ? "还原" : "最大化"}
+          onClick={() => void getCurrentWindow().toggleMaximize()}
+        >
+          {maximized ? <RestoreIcon /> : <MaximizeIcon />}
+        </button>
+        <button
+          type="button"
+          className="win-btn win-btn-close"
+          aria-label="关闭"
+          title="关闭"
+          onClick={() => void requestClose()}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+    </header>
+  );
+}
+
 export default function App(): ReactElement {
   const [model, setModel] = useState<Model | null>(null);
   const [page, setPage] = useState<Page>("main");
@@ -81,6 +142,8 @@ export default function App(): ReactElement {
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
+  /** 窗口是否最大化：决定标题栏右上角显示"最大化"还是"还原"。 */
+  const [maximized, setMaximized] = useState(false);
 
   const refresh = useCallback(async () => {
     if (busyRef.current) {
@@ -168,8 +231,42 @@ export default function App(): ReactElement {
     return () => query.removeEventListener("change", onChange);
   }, []);
 
+  // 最大化状态：从标题栏双击、或按钮切换后，图标要跟着变。
+  useEffect(() => {
+    const win = getCurrentWindow();
+    let alive = true;
+    const sync = (): void => {
+      void win
+        .isMaximized()
+        .then((value) => {
+          if (alive) {
+            setMaximized(value);
+          }
+        })
+        .catch(() => {
+          // 读不到就维持当前图标，不影响任何操作。
+        });
+    };
+    sync();
+    let unlisten: (() => void) | undefined;
+    void win.onResized(sync).then((fn) => {
+      if (alive) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
+
   // 原生标题栏跟着页面一起换色：跟随系统时交给 Tauri（null），锁定档直接给值。
   const themePreference = model?.theme ?? "follow";
+  // 跟随系统时用媒体查询的结果，另两档就是用户锁定的值。
+  const effectiveTheme =
+    themePreference === "follow" ? (systemDark ? "dark" : "light") : themePreference;
   useEffect(() => {
     const native = themePreference === "follow" ? null : themePreference === "dark" ? "dark" : "light";
     void getCurrentWindow()
@@ -267,8 +364,11 @@ export default function App(): ReactElement {
 
   if (model === null) {
     return (
-      <div className="loading">
-        {error === null ? "正在读取设置…" : `读取失败：${error}`}
+      <div className="app" data-theme={effectiveTheme}>
+        <TitleBar product={null} showBrand={false} maximized={maximized} />
+        <div className="loading">
+          {error === null ? "正在读取设置…" : `读取失败：${error}`}
+        </div>
       </div>
     );
   }
@@ -288,106 +388,105 @@ export default function App(): ReactElement {
     section !== undefined &&
     (section.id === "app" || section.id === "appearance");
 
-  // 跟随系统时用媒体查询的结果，另两档就是用户锁定的值。
-  const effectiveTheme =
-    themePreference === "follow" ? (systemDark ? "dark" : "light") : themePreference;
-
   return (
-    <div className="shell" data-accent={model.accent} data-theme={effectiveTheme}>
-      <nav className="rail" aria-label={page === "main" ? "功能分区" : "设置分区"}>
-        <div className="brand">
-          <img src={logo} alt="" width={26} height={26} />
-          <div className="brand-text">
-            <div className="brand-name">{model.product.name}</div>
-            <div className="brand-sub">{page === "main" ? "v" + model.product.version : "软件设置"}</div>
-          </div>
-        </div>
+    <div className="app" data-accent={model.accent} data-theme={effectiveTheme}>
+      <TitleBar product={model.product} showBrand={page === "main"} maximized={maximized} />
 
-        {page === "settings" && (
-          <label className="settings-search">
-            <SearchIcon />
-            <input
-              ref={searchRef}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索设置…"
-              spellCheck={false}
-              aria-label="搜索设置"
-            />
-          </label>
-        )}
-
-        <div className="nav">
-          {sections.map((s) => {
-            const Icon = SECTION_ICON[s.id];
-            const current = section !== undefined && s.id === section.id;
-            return (
+      <div className="shell">
+        <nav className="rail" aria-label={page === "main" ? "功能分区" : "设置分区"}>
+          {page === "settings" && (
+            <div className="rail-top">
               <button
                 type="button"
-                key={s.id}
-                className="nav-item"
-                aria-current={current ? "page" : undefined}
-                onClick={() => setActive(s.id)}
+                className="settings-entry"
+                onClick={() => switchPage("main")}
               >
-                <Icon />
-                <span>{s.title}</span>
+                <BackIcon />
+                <span>返回</span>
               </button>
-            );
-          })}
-          {sections.length === 0 && <div className="nav-empty">没有匹配的设置</div>}
-        </div>
+              <label className="settings-search">
+                <SearchIcon />
+                <input
+                  ref={searchRef}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索设置…"
+                  spellCheck={false}
+                  aria-label="搜索设置"
+                />
+              </label>
+            </div>
+          )}
 
-        <div className="rail-foot">
-          <button
-            type="button"
-            className="settings-entry"
-            onClick={() => switchPage(page === "main" ? "settings" : "main")}
-          >
-            {page === "main" ? <GearIcon /> : <BackIcon />}
-            <span>{page === "main" ? "设置" : "返回"}</span>
-          </button>
-          <div className="rail-foot-name">{model.product.name}</div>
-        </div>
-      </nav>
-
-      <main className="main">
-        {section === undefined ? (
-          <div className="empty">没有匹配的设置。</div>
-        ) : (
-          <div className="page">
-            <header className="page-head">
-              <div className="page-head-text">
-                <h1 className="page-title">{section.title}</h1>
-                <p className="page-sub">{section.subtitle}</p>
-              </div>
-              {canReset && (
+          <div className="nav">
+            {sections.map((s) => {
+              const Icon = SECTION_ICON[s.id];
+              const current = section !== undefined && s.id === section.id;
+              return (
                 <button
                   type="button"
-                  className="btn"
-                  onClick={() => requestReset(section)}
+                  key={s.id}
+                  className="nav-item"
+                  aria-current={current ? "page" : undefined}
+                  onClick={() => setActive(s.id)}
                 >
-                  恢复默认设置
+                  <Icon />
+                  <span>{s.title}</span>
                 </button>
-              )}
-            </header>
-
-            <SectionView
-              section={section}
-              busy={busy}
-              onToggle={(id, on) => void onToggle(id, on)}
-              onCommand={onCommand}
-            />
-
-            {section.id === "about" && (
-              <AboutView product={model.product} onError={setError} />
-            )}
-
-            {section.id !== "about" && section.groups.length === 0 && section.emptyNote !== null && (
-              <div className="empty">{section.emptyNote}</div>
-            )}
+              );
+            })}
+            {sections.length === 0 && <div className="nav-empty">没有匹配的设置</div>}
           </div>
-        )}
-      </main>
+
+          {page === "main" && (
+            <div className="rail-foot">
+              <button type="button" className="settings-entry" onClick={() => switchPage("settings")}>
+                <GearIcon />
+                <span>设置</span>
+              </button>
+            </div>
+          )}
+        </nav>
+
+        <main className="main">
+          {section === undefined ? (
+            <div className="empty">没有匹配的设置。</div>
+          ) : (
+            <div className="page">
+              <header className="page-head">
+                <div className="page-head-text">
+                  <h1 className="page-title">{section.title}</h1>
+                  <p className="page-sub">{section.subtitle}</p>
+                </div>
+                {canReset && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => requestReset(section)}
+                  >
+                    恢复默认设置
+                  </button>
+                )}
+              </header>
+
+              <SectionView
+                section={section}
+                busy={busy}
+                onToggle={(id, on) => void onToggle(id, on)}
+                onCommand={onCommand}
+              />
+
+              {section.id === "about" && (
+                <AboutView product={model.product} onError={setError} />
+              )}
+
+              {section.id !== "about" && section.groups.length === 0 && section.emptyNote !== null && (
+                <div className="empty">{section.emptyNote}</div>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
 
       {error !== null && (
         <div className="toast" role="alert">
