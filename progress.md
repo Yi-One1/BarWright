@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（G4 已验收；G5 未开始）
+> **最后更新**：2026-12-01（G5 已实现，待用户验收）
 > 提交链：G1 `9da6ab4` → G2 `025062a` → G3 `a653684` → G4 `dbfa488` → G5a `5299150` →
 > G5b `9b8f646` + 实机修复 `be20cc8` → 文档收尾 `107f843` → 图标设计 `38bdaa3` →
 > `9b26121`（退出即还原）+ `2aba741`（文档对齐）→ `e4e5d94`（图标接入 / 升 0.3.0）→
@@ -29,7 +29,7 @@
 > **D 组（深色 + 键盘可达 + 清理英文死代码）已验收**；**G1 组（自绘标题栏 + 左栏）
 > 已验收（含品牌区修正）**；**G2 组（托盘与图标）已验收**；**G3 组（颜色自适应，条目 4–8）
 > 已验收**（§2.27–§2.31）；**G4 组（设置内容调整 + 两产品设置统一）已验收**；
-> G5 未开始（需求待用户确认）。
+> **G5 组（两产品复核 + 更新 403 + 关于页按钮布局）已实现，待用户验收**（§2.32）。
 > 栏匠现在功能页两节（任务栏图标 / 颜色自适应），设置页三节（通用 / 外观 / 关于）。
 > 随影现在与栏匠共用 `crates/wb-ui`，只有一个两页窗口；旧窗口已物理删除，
 > 共用代码只保留一份，所以"修改要同步到另一个产品"这个动作从结构上不存在。
@@ -49,10 +49,10 @@
    `b81883d`（B2 修正）、`e713664`（B2 代码）。完整提交链见文件头。
 2. `git status` 应干净；`git stash list` 应为空。本地领先
    `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
-   `cargo test --release --workspace` 应全绿：**374 passed / 0 failed / 1 ignored**
-   （shadebar-app 80 + wb-core 108 + wb-shell 51 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
+   `cargo test --release --workspace` 应全绿：**379 passed / 0 failed / 1 ignored**
+   （shadebar-app 82 + wb-core 108 + wb-shell 54 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
    barwright-app 55 + doc 3 + 集成 1）。`cargo clippy --workspace --all-targets` 应 0 error。
-   **G4 已验收，下一组 G5 未开始（需求待用户确认）；先读 §2.31（G4）/ §2.30（G3）。**
+   **G5 已实现，待用户验收；先读 §2.32（G5）/ §2.31（G4）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
@@ -1189,6 +1189,68 @@ exe 所在目录；自定义主题固定浅色底，不随系统明暗；自启�
 barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
 
 **验收结果**：2026-12-01 用户回复「没问题」，G4 验收通过（含第 1 轮 3 条反馈修正）。
+
+---
+
+### 2.32 G5 组：两产品复核 + 更新 403 + 关于页按钮（2026-12-01，待验收）
+
+用户要求复核「随影有、栏匠没有」与「栏匠改了、随影没跟上」的内容；功能差异可保留，
+其余内容与代码必须同一份。同时修两个新问题：检查更新 HTTP 403、关于页「检查更新」
+按钮被长文案挤到下一行。
+
+**复核结论（先审计，后改动）**
+
+| 面 | 结论 |
+|---|---|
+| 设置内容 | 颜色自适应（基本 / 配色 / 判定区域）两产品逐行一致；通用 / 外观卡片共用 `wb_ui::app_settings` 的构建器，文案与默认值只有一份 |
+| 关于页 | 共用 `AboutView.tsx`；更新卡片、作者、仓库/反馈入口一致 |
+| 数据目录 / 自启 / 托盘行为 | 共用 `wb_shell::storage`、`autostart`、`wb_shell::tray`，只有 `Policy` 参数不同 |
+| 更新引擎 | 共用 `wb_shell::update`，差异只在 `Policy`（tag 前缀、资产名、exe 名、UA） |
+| 允许保留的功能差异 | 栏匠多「任务栏图标」节与两个托盘开关；窗口类名、互斥体、激活管道、数据目录、品牌名、版本号 |
+| 发现并修复的遗漏 | 随影命令行仍是 `--ui`、帮助是英文、缺 `--status` / `--check-update`；栏匠 `--settings` 的「同一份内容」没有覆盖到随影 |
+
+**1. 检查更新 HTTP 403**
+
+- 根因：`net::fetch` 只靠 `WinHttpOpen` 的 agent 当 User-Agent，没有显式
+  `Accept: application/vnd.github+json`；部分出口 / 代理会直接回 403。旧实现还把
+  `服务器返回 HTTP 403：<完整 URL>` 原样塞进界面，看起来像地址本身坏了。
+- 修法：`wb_shell::net` 新增 `get_with_headers`，更新检查带 `Accept` 与
+  `X-GitHub-Api-Version: 2022-11-28`；API 失败（403 / 超时 / 解析失败）时自动回退
+  到 `https://github.com/Yi-One1/BarWright/releases.atom`（无频率限制），从
+  `/releases/tag/<tag>` 里取 tag 与发布页，仍按各产品的 `Policy` 过滤。
+- 回退路径拿不到安装包地址，因此只提示「请打开发布页下载安装包」，不提供一键安装；
+  两个产品共用这段逻辑与文案。
+- 两条链路都失败时只显示「无法访问 GitHub（可能是网络或频率限制），请稍后重试。」，
+  不再把长 URL 打进界面。
+- 实测：`barwright-app --check-update` 与 `shadebar-app --check-update` 均返回
+  `up-to-date`，无 403。
+
+**2. 关于页按钮布局**
+
+`about-status` 从 `flex-wrap: wrap` 改为 `nowrap`，状态文字放进
+`.about-status-text`（`flex: 1 1 auto; min-width: 0`，在自己的列内换行），
+按钮组 `flex: 0 0 auto; margin-left: auto` 固定在右侧。长错误文本只会撑高行高，
+不会再把按钮挤下去。
+
+**3. 命令行与帮助对齐（顺带补齐的遗漏）**
+
+- 随影 `--ui` 改名 `--settings`（与栏匠同名）；`tools/verify-t03-window.ps1`、
+  README 同步改名。
+- 随影新增 `--status`（身份 / 版本 / 数据目录 / 互斥体 / 管道 / 着色总开关）与
+  `--check-update`；`--help` 改为中文，结构与栏匠相同。
+- 新增单测：帮助必须列出全部参数；`--status` 必须答出身份、数据目录与着色状态。
+
+**验证**
+
+- `npm --prefix crates/wb-ui/ui run build`：通过。
+- `cargo test --release --workspace`：**379 passed / 0 failed / 1 ignored**
+  （shadebar 82 + wb-core 108 + wb-shell 54 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
+  barwright 55 + doc 3 + 集成 1）。
+- `cargo clippy --workspace --all-targets --release`：0 error。
+- `cargo build --release --bins` 后实跑两个产品的 `--check-update` / `--status`，输出正常。
+- 未截图、未启动 GUI；关于页按钮的实际观感由用户界面验收。
+
+**版本判定：不升版本**（等全部收尾工作后统一按 SemVer 判定）。
 
 ---
 
