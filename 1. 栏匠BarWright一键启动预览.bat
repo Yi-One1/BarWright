@@ -3,7 +3,7 @@ setlocal
 title BarWright - Preview
 cd /d "%~dp0"
 
-rem Preview launcher: build the latest target code and open the settings window.
+rem Preview launcher: build the latest target code and open the main window.
 rem It does not use build.ps1, so the dist release archives are left untouched.
 
 echo [1/4] Stopping running BarWright / ShadeBar ...
@@ -36,7 +36,7 @@ if errorlevel 1 (
 echo [4/4] Starting ...
 rem Old instances were stopped before the build: the single-instance mutex
 rem will not make this new process exit at once.
-start "" "%~dp0target\x86_64-pc-windows-msvc\release\barwright-app.exe" --settings
+start "" "%~dp0target\x86_64-pc-windows-msvc\release\barwright-app.exe" --main
 
 echo.
 echo   Started. Closing the window only hides it to the tray;

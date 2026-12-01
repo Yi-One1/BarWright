@@ -111,6 +111,8 @@ fn main() -> ExitCode {
     match args.next().as_deref() {
         // 无参数 = 常驻托盘（双击 exe 的默认形态）。
         None => run_app(id, None),
+        // 带着功能页启动。预览脚本与「只看主界面」的快捷方式用。
+        Some("--main") => run_app(id, Some(ui::WindowView::Main)),
         // 带着设置窗口启动。给快捷方式用：用户可以把「设置」钉到任务栏，
         // 一键直达，不必先去点托盘图标。
         Some("--settings") => run_app(id, Some(ui::WindowView::Settings)),
@@ -563,6 +565,7 @@ fn help_text(id: &ProductIdentity) -> String {
          \n\
          用法:\n\
          \x20 barwright-app             启动并常驻托盘\n\
+         \x20 barwright-app --main      启动并直接进入功能页（预览脚本用）\n\
          \x20 barwright-app --settings  启动并直接进入设置页（适合做快捷方式）\n\
          \x20 barwright-app --version   打印产品名与版本\n\
          \x20 barwright-app --status    打印数据目录 / 互斥体 / 管道名 / 功能可用性\n\
@@ -678,7 +681,7 @@ mod tests {
     #[test]
     fn help_text_lists_every_supported_flag() {
         let help = help_text(&BARWRIGHT);
-        for flag in ["--version", "--status", "--check-update", "--help"] {
+        for flag in ["--main", "--settings", "--version", "--status", "--check-update", "--help"] {
             assert!(help.contains(flag), "用法里缺少 {flag}：{help}");
         }
         assert!(

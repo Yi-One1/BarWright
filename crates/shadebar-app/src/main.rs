@@ -7,7 +7,7 @@
 //!   功能页（颜色自适应）与设置页（通用 / 外观 / 关于）；
 //! * 着色本体在 `wb-recolor`，本 crate 只做载荷释放与设置换算（`recolor.rs`）；
 //! * 配置落 `%LOCALAPPDATA%\ShadeBar\config.json`，日志落同目录；
-//! * `--version` / `--ui` / `--help` 保留，`--verify` 仍只在 `verify` 特性下编译。
+//! * `--version` / `--main` / `--ui` / `--help` 保留，`--verify` 仍只在 `verify` 特性下编译。
 //!
 //! # 为什么窗口另起一条线程
 //!
@@ -84,6 +84,8 @@ fn main() -> ExitCode {
         Some(raw) => match raw.to_str() {
             Some("--version" | "-V") => print_version(id),
             Some("--help" | "-h" | "/?") => print_usage(id),
+            // 直接打开主界面；预览脚本与「只看主界面」的快捷方式用。
+            Some("--main") => run_app(id, Some(ui::WindowView::Main)),
             // 直接打开设置页；给快捷方式与阶段验收用。
             Some("--ui") => run_app(id, Some(ui::WindowView::Settings)),
             #[cfg(feature = "verify")]
@@ -362,6 +364,7 @@ fn print_usage(id: &ProductIdentity) -> ExitCode {
     println!("{} v{}", id.full_name(), VERSION);
     println!("Usage:");
     println!("  --version, -V              print version and exit");
+    println!("  --main                     open the main window");
     println!("  --ui                       open the settings window");
     println!("  --verify fast|full|endpoints [dir]   evidence capture (verify build only)");
     println!("  (no args)                  single instance + tray resident");
