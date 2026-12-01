@@ -155,7 +155,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 - **通用**：卡片「启动、关闭与数据」——开机自启、关闭窗口时（隐藏到托盘 / 退出程序）、
   数据目录（只读路径 +「打开」/「更改…」；改目录时把配置、日志与载荷整目录搬过去）。
 - **外观**：卡片「主题色」——橙 / 蓝 / 绿 / 紫四套强调色，切换即时生效并落盘。
-- **关于**：版本、作者、数据目录、仓库与许可。
+- **关于**：版本、作者、数据目录、仓库与许可，外加「更新」卡片（检查更新 / 一键更新）。
 - 设置页左栏有搜索框（按节名、卡片名、行标题过滤）；除「关于」外每节可「恢复默认设置」；
   把「关闭窗口时」改成「退出程序」会先弹二次确认。
 
@@ -178,6 +178,17 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
   改到别处：配置 / 日志 / 载荷全部搬过去，旧目录删掉，新位置记在
   `HKCU\Software\BarWright\DataDir`。首次启动会把旧的 `%LOCALAPPDATA%\BarWright\config.json`
   自动搬过来并清掉旧目录。
+* **安装版与便携版**：发布两个资产——`BarWright_v<版本>_setup.exe`（NSIS 安装包，装到
+  `%LOCALAPPDATA%\Programs\BarWright`，**当前用户、不弹 UAC**，带开始菜单快捷方式与
+  「应用和功能」里的卸载项）与 `BarWright_v<版本>_portable.exe`（免安装，解压即用）。
+  安装版会把安装目录写进 `HKCU\Software\BarWright\InstallDir`，程序据此判断自己是不是
+  安装版；两个资产都附带同名 `.sha256` 校验文件。
+* **自动更新**：启动时后台查一次 GitHub Release（只认 `barwright-v<版本>` tag，不会把
+  随影的版本当成自己的），设置 →「关于」里也有「检查更新」。**安装版**点「更新」后下载
+  安装包、比对 `.sha256`、静默安装并自动重启，全程不需要手动解压或选目录；**便携版**
+  只提示新版本并把用户送到发布页，不替换任何文件。检查失败不弹窗，只在关于页显示原因。
+  这是栏匠**唯一会联网**的行为：只访问 `api.github.com` / `github.com` 读发布信息与下载
+  安装包，无遥测、无后台上传。随影仍然完全离线。
 * **退出即把系统还给原状**：注册表写回启用前记录的原值并删除 `glom-unmerge.state`，
   任务栏标签恢复显示。**配置本身不改**——下次启动仍按你上次的选择重新应用，
   所以「退出栏匠」等于「先不生效」，不等于「把设置忘了」。
@@ -185,11 +196,12 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
   XAML 实时消费者**，所以隐藏标签与着色共用一个载荷；与随影的着色载荷同时开启仍会互抢
   事件流，建议只开其中一个。
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
-  `栏匠 BarWright` / `0.3.0.0` / `OriginalFilename=栏匠BarWright_v0.3.0.exe`；
+  `栏匠 BarWright` / `0.3.0.0` / `OriginalFilename=BarWright_v0.3.0_portable.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
-* 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--version` 打印
-  `栏匠 BarWright v0.3.0`；`--settings` 启动并直接打开设置窗口。
-* 体积 3245 KB（换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
+* 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--check-update` 查一次更新
+  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v0.3.0`；
+  `--settings` 启动并直接打开设置窗口。
+* 体积 3299 KB（3377664 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
   `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
@@ -216,6 +228,11 @@ target/x86_64-pc-windows-msvc/release/barwright-app.exe
 `payload/build/GlomTap.dll` 并计算内容指纹，指纹进入载荷文件名
 （`ShadeBarTap_v1.5.6_<hash>.dll` / `GlomTap_<hash>.dll`）。内容一变文件名就变，
 explorer 里不会因为「同名模块已加载」而静默跑旧代码。
+
+**栏匠出包**：`powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright`
+会跑完整五项门禁，产出 `dist\BarWright_v<版本>_portable.exe` 与 `_setup.exe`，并为两者
+写 `.sha256`（自动更新要读它）。安装器用 `makensis`（Tauri 缓存里的 NSIS 或系统 NSIS 3）
+编译 `installer/barwright.nsi`；本机没有 makensis 时脚本会明确报错，不会静默跳过。
 
 打包用 `.\build.ps1 -Product shadebar` 或 `.\build.ps1 -Product barwright`；
 `dist\` 是已发布件存档，同名不覆盖。

@@ -1,6 +1,6 @@
 # 栏匠 BarWright · 项目进展快照
 
-> **最后更新**：2026-12-01（S1 已验收；B1b 数据目录搬家已实现，待用户验收；B2 未开始）
+> **最后更新**：2026-12-01（B1b 已验收；B2 安装包与自动更新已实现，待用户验收；C 组未开始）
 > 提交链：G1 `9da6ab4` → G2 `025062a` → G3 `a653684` → G4 `dbfa488` → G5a `5299150` →
 > G5b `9b8f646` + 实机修复 `be20cc8` → 文档收尾 `107f843` → 图标设计 `38bdaa3` →
 > `9b26121`（退出即还原）+ `2aba741`（文档对齐）→ `e4e5d94`（图标接入 / 升 0.3.0）→
@@ -9,16 +9,17 @@
 > `243663e`（踩坑更正）→ `afb4ff3`（栏匠一键启动预览 bat）→ `fc4d7a0`（文档校正）→
 > `f5fb5d8`（B1a）→ `263c9e1`（B1a 文档）→ `ef74baa`（预览 bat 修复）→
 > `e4c6ce2`（S1 初版：双窗口）→ `3a32be2`（S1 修正：单窗口内切换）→
-> `a700231`（S1 文档）→ `40dd798`（B1b）+ 本提交（B1b 文档），详见 §2.12–§2.24。
-> **本地领先 origin/main 共 30 个提交，全部未推送**（按用户规则，全部完成后统一推）。
+> `a700231`（S1 文档）→ `40dd798`（B1b）→ `9069864`（B1b 文档）→ `e713664`（B2）+
+> 本提交（B2 文档），详见 §2.12–§2.25。
+> **本地领先 origin/main 共 32 个提交，全部未推送**（按用户规则，全部完成后统一推）。
 > 工作区干净；`stash@{0}` 已清空（B1a 半成品已恢复并编译验证，见 §2.22）。
 > **用途**：跨对话续接。新对话看不到聊天记录，本文件是唯一状态依据。
 >
 > **状态一句话**：本仓库是「栏匠 BarWright」家族仓库，含两个产品——随影 ShadeBar v1.5.6
 > （已发布，行为与 v1.5.5 一致）与栏匠 BarWright v0.3.0（常驻托盘、单实例激活、单窗口
 > 两页（功能页 / 设置页）、应用图标与版本信息齐全，五项出包门禁全绿）。
-> **窗口换代已验收五组**：A / A2 / 四条修正 / B1a / S1（见 §2.17–§2.19、§2.22、§2.23）；
-> **B1b 数据目录搬家已实现待验收**（见 §2.24）。
+> **窗口换代已验收六组**：A / A2 / 四条修正 / B1a / S1 / B1b（见 §2.17–§2.19、§2.22–§2.24）；
+> **B2 安装包与自动更新已实现待验收**（见 §2.25）。
 > 栏匠现在功能页两节（任务栏图标 / 颜色自适应），设置页三节（通用 / 外观 / 关于）。
 > 两个产品共用同一套 `crates/wb-ui`，随影旧窗口在 C 组物理删除；共用代码只保留一份，
 > 所以"修改要同步到另一个产品"这个动作从结构上不存在。
@@ -34,14 +35,14 @@
 
 ## 0. 新对话先做这几件事
 
-1. `git log -4 --oneline` —— 顶部应为 B1b 文档提交，其下是 `40dd798`（B1b 代码）、
-   `a700231`（S1 文档）、`3a32be2`（S1 修正）。完整提交链见文件头。
+1. `git log -4 --oneline` —— 顶部应为 B2 文档提交，其下是 `e713664`（B2 代码）、
+   `9069864`（B1b 文档）、`40dd798`（B1b 代码）。完整提交链见文件头。
 2. `git status` 应干净；`git stash list` 应为空。本地领先
    `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
-   `cargo test --release --workspace` 应全绿：**386 passed / 0 failed / 1 ignored**
-   （shadebar-app 124 + wb-core 108 + wb-shell 32 + wb-recolor 23 + wb-glom 15 + wb-ui 28 +
-   barwright-app 52 + doc 4）。`cargo clippy --workspace --all-targets` 应 0 error。
-   **继续 B2 前先读 §2.20（已拍板结论）与 §2.24（B1b 落地）。**
+   `cargo test --release --workspace` 应全绿：**401 passed / 0 failed / 1 ignored**
+   （shadebar-app 124 + wb-core 108 + wb-shell 36 + wb-recolor 23 + wb-glom 15 + wb-ui 36 +
+   wb-ui doc 1 + barwright-app 62 + doc 4）。`cargo clippy --workspace --all-targets` 应 0 error。
+   **继续 C 组前先读 §2.25（B2 落地）/ §2.20（B 组拍板）/ §2.24（B1b 落地）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
 5. 读 `CONTEXT.md` —— 术语表：**节 / 组 / 子标题 / 行**的定义；卡片上方是子标题、
@@ -70,7 +71,7 @@
 | 历史发布 | v1.4.0 ~ v1.5.5 全部完好；v1.5.5 资产 sha256 `a9db6c464dca3e14a3b857740be64a31032047fa7a14a1732e9f8d94d62bca1d` |
 | 本机任务栏 | **0 始终合并**（2026-12-01 实测：`TaskbarGlomLevel=0`；`config=[1,1]` 但进程未运行，系统停在上次退出还原后的状态）。副屏 `MMTaskbarGlomLevel=0` 未处理。旧 `%LOCALAPPDATA%\BarWright\` 里有 6 份废弃 `GlomTap_*.dll` + 3 份旧版 `ShadeBarTap_*.dll`，**待 B1b 数据目录搬家时一并删除**；只有 `config.json`（173 B，28 项）需要保留 |
 | 载荷文件名 | `ShadeBarTap_v<产品版本>_<内容指纹>.dll`（版本取产品 crate 的 `CARGO_PKG_VERSION`，v1.5.6 实测为 `v1.5.6_<指纹>`；旧说法"载荷独立发版、不随 exe 版本走"与代码不符，已订正） |
-| 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。栏匠自 `e4e5d94` 起不再跳过 Gate 3–5。栏匠体积 **3245 KB**（G1 换 WebView2 后从 526 KB 涨上来，硬上限 4096 KB，**剩约 851 KB**；`GlomTap.dll` 并进着色载荷后从 3405 KB 回落） |
+| 门禁 | **两个产品都是五项全绿**（体积 / 无 VC++ 运行时 / 版本资源 / 清单 PerMonitorV2+asInvoker / 图标）。栏匠自 `e4e5d94` 起不再跳过 Gate 3–5。栏匠体积 **3298.5 KB（3377664 B）**（G1 换 WebView2 后从 526 KB 涨上来，硬上限 4096 KB，**剩约 797 KB**；B2 的 WinHTTP 与 SHA-256 未引入 TLS crate，体积只涨约 53 KB） |
 
 `dist/` 是**已发布件存档，不是构建输出**：同名文件即已发布件，`build.ps1` 遇到同名目标**不覆盖**，
 新构建另存为 `<产物名>.new.exe`。`dist/verify/`、`dist/compare/` 是对照产物，每次覆盖。
@@ -629,7 +630,7 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 
 ---
 
-### 2.23 S1：独立设置窗口（功能窗口瘦身 + 通用/外观/关于 + 开机自启/关窗行为）（2026-12-01，本地提交 `e4c6ce2`，**待验收**）
+### 2.23 S1：独立设置窗口（功能窗口瘦身 + 通用/外观/关于 + 开机自启/关窗行为）（2026-12-01，本地提交 `e4c6ce2`，**已验收**）
 
 用户新需求：「软件的功能放在当前位置，软件本身的设置都要移入设置页」，参考 PointHub 的设置页。
 首次实现误做成了**两个 OS 窗口**，用户验收指出两点：① 主页面与设置页应该是**同一个窗口**，
@@ -688,7 +689,7 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 - 未实机启动窗口（按用户规则验收时用 `1. 栏匠BarWright一键启动预览.bat`）。
 - **版本判定：MINOR**（新增设置页与两项设置），版本号升到 0.4.0 留到 E 组统一发布。
 
-### 2.24 B1b：数据目录搬家 + 可改（2026-12-01，本地提交 `40dd798`，**待验收**）
+### 2.24 B1b：数据目录搬家 + 可改（2026-12-01，本地提交 `40dd798`，**已验收**）
 
 按 §2.20 已拍板结论落地：数据目录默认 = exe 所在目录，指针写
 `HKCU\Software\BarWright\DataDir`，首启只搬 `config.json`，改目录时全搬再删旧目录。
@@ -744,6 +745,90 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 - **未运行 exe 做实测**：`prepare()` 会真的把 `%LOCALAPPDATA%\BarWright\config.json` 搬到
   exe 目录并删旧目录，按用户规则把这次"第一次迁移"留给验收时由用户触发。
 - **版本判定：不升版本**（B 组内实现；0.4.0 留到 E 组统一发布）。
+
+---
+
+### 2.25 B2：NSIS 安装包 + 自动更新（2026-12-01，本地提交 `e713664`，**待验收**）
+
+§2.20 只定了大方向（`barwright-v<版本>` tag、安装版无感替换 / 便携版只提示）。开工前
+用户又拍板了四个会改变实现的点，全部按推荐项落地：
+
+| 问题 | 结论 |
+|---|---|
+| 安装范围 | **仅当前用户**，装 `%LOCALAPPDATA%\Programs\BarWright`，写 HKCU，**不弹 UAC** |
+| 何时检查 | **启动时后台查一次 + 设置页手动查**；失败不弹窗，只在关于页显示原因 |
+| 安装版判定 | NSIS 写 `HKCU\Software\BarWright\InstallDir`，与当前 exe 目录相同才算安装版 |
+| 下载校验 | 发布时同时上传 `BarWright_v<ver>_setup.exe.sha256`，比对不上就拒绝安装 |
+
+**壳（`wb-shell`）**
+
+- 新增 `net`：只用系统 WinHTTP（`winhttp.dll`）做 `https://` GET 与流式下载，
+  证书校验交给 Schannel。**没有引入 reqwest/ureq**——TLS 依赖会把几百 KB 塞进 exe，
+  而硬上限只剩约 800 KB。地址只接受 `https://`，拒绝明文与带用户信息的 URL。
+- 新增 `sha256`：FIPS 180-4 的 SHA-256 + 文件分块哈希。**没有引入 `sha2` crate**，
+  同样是为了体积；公开测试向量（空串 / `abc` / 长串）逐字节锁死，文件路径与内存
+  路径结果互相比对。
+- 缺陷与失败的写法沿用壳的既有约定：返回 `Result<_, String>`，不 panic、不 unwrap。
+
+**栏匠（`barwright-app/src/update.rs`）**
+
+- 更新检查：`GET /repos/Yi-One1/BarWright/releases?per_page=30`，**按 `barwright-v`
+  前缀过滤**（仓库里还有随影的 Release，`releases/latest` 会拿错），跳过 draft /
+  prerelease，取版本号最高的一个；没有新版时状态 `up-to-date`。
+- 资产约定：`BarWright_v<ver>_setup.exe` + 同名 `.sha256`。缺任一文件时仍然提示
+  新版本，但 `can_install = false`，只能打开发布页。
+- 安装版无感替换：下载安装包 → 下载校验文件 → 比对 SHA-256 → 把**当前 exe 复制到
+  `%TEMP%`** 并以 `--apply-update <setup> <target> <pid>` 启动 → 主进程走正常退出
+  路径（还原任务栏与标签）→ 复制体等原进程退出后静默运行 `/S` 安装 → 拉起新版本。
+  不用 `.cmd`/PowerShell 脚本：中文路径在 OEM 代码页下会被截坏，复制体传参全程
+  Unicode。
+- `--apply-update` 分支放在身份初始化与单实例守卫**之前**，否则复制体会被当成第二个
+  实例直接退出，安装包永远等不到 exe 解锁。
+- 便携版：点「更新」只 `start` 发布页，不动任何文件。
+- 新增 `--check-update`：不打开窗口查一次更新，输出状态 / 当前版本 / 最新版本 /
+  是否安装版 / 是否可一键安装；验收与排障用（stdout 需管道或重定向读取）。
+
+**窗口层与前端（`wb-ui`）**
+
+- `model::UpdateInfo`（`state` / `current` / `latest` / `installed` / `note` /
+  `canInstall`），窗口层**不认识 GitHub、tag、安装包**。
+- `UiHost` 新增 `update_info` / `check_update` / `apply_update` 三个可选方法，
+  默认返回 `None` / 不支持；随影不实现，关于页不会出现更新卡片。
+- Tauri 命令增加 `ui_update_info` / `ui_check_update` / `ui_apply_update`。
+- 关于页新增「更新」卡片：一行状态（新版本 / 已是最新 / 失败原因）+「检查更新」；
+  有新版时出现「更新」（安装版）或「打开发布页」（便携版）。窗口每次获得焦点重读
+  一次缓存状态，接住启动后台检查晚几秒回来的结果。
+
+**出包（`build.ps1` + `installer/barwright.nsi`）**
+
+- 栏匠产物改为 `BarWright_v<ver>_portable.exe` 与 `BarWright_v<ver>_setup.exe`，
+  两者都写 `.sha256`（`<小写十六进制>  <文件名>`）；`dist` 的"同名不覆盖"规则不变，
+  新构建另存 `.new.exe`。
+- 安装器用本机 Tauri 缓存里的 `makensis`（`%LOCALAPPDATA%\tauri\NSIS`）直接编译
+  `installer/barwright.nsi`。**没有走 Tauri bundler**：本产品是普通 Rust exe，不是
+  由 `tauri build` 产出的应用包，bundler 没有可依附的上下文；直接 NSIS 也更可控。
+- 安装器：当前用户、`RequestExecutionLevel user`、静默 `/S`、开始菜单快捷方式、
+  「应用和功能」卸载项；卸载时删除安装目录里的自有文件与 `Software\BarWright`。
+  安装目录写入 `InstallDir`，程序据它判断安装版。
+- exe 的 `OriginalFilename` 同步改为 `BarWright_v0.3.0_portable.exe`，与资产名一致。
+
+**测试与门禁**
+
+- 新增 15 条测试：SHA-256 三个公开向量、文件哈希一致、URL 拆分与拒绝明文、
+  版本解析与排序、只挑栏匠 tag、已是最新、只有随影发布、缺资产不可安装、
+  安装版路径比较（大小写 / 尾反斜杠）、便携版不可一键装、注册表契约、
+  `--check-update` 输出、`UpdateInfo` JSON 形状。
+- `cargo test --release --workspace`：**401 passed / 0 failed / 1 ignored**；
+  `cargo clippy --workspace --all-targets` 0 error；前端 `tsc --noEmit && vite build`
+  通过，`dist` 入库。
+- 出包：五项门禁全绿，栏匠体积 **3298.5 KB（3377664 B）**，硬上限 4096 KB；
+  `BarWright_v0.3.0_setup.exe` 1 274 199 B，属性页 `FileVersion=0.3.0`。
+- 真实链路实测：`barwright-app.exe --check-update` 连上 `api.github.com`，当前仓库
+  只有随影 Release，正确返回 `up-to-date`（没有把随影的 tag 当自己的新版）。
+- **未实际执行安装**：运行安装器会真的写入 `%LOCALAPPDATA%\Programs\BarWright` 与
+  注册表，按用户规则把这次"首次安装"留给验收时由用户触发。
+- **版本判定：不升版本**（B 组内实现；0.4.0 留到 E 组统一发布；此为用户可见新功能，
+  届时按 MINOR）。
 
 ---
 
@@ -855,7 +940,9 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 - **无 CHANGELOG 条目与 release notes**（未做）：`CHANGELOG.md` 首行写明只管随影；
   `docs/release-notes-*.md` 也没有栏匠的条目。栏匠至今**从未发布**
   （`gh release list` 只有随影 v1.3.0–v1.5.6），本地只有 `dist\栏匠BarWright_v0.1.0/0.2.0/0.3.0.exe`
-  三个产物存档（`v0.2.0.exe` 是 0.2.0 时期构建，改动前版本，按用户决定保留不删）。
+  三个历史产物存档（`v0.2.0.exe` 是 0.2.0 时期构建，改动前版本，按用户决定保留不删），
+  以及 B2 新增的 `BarWright_v0.3.0_portable.exe` / `_setup.exe` 与两个 `.sha256`
+  （尚未发布，验收用）。
 - ~~两个多余产物待清理~~ **已清理（2026-12-01，用户授权）**：
   `dist\栏匠BarWright_v0.2.0.new.exe` 与 `dist\栏匠BarWright_v0.3.0.new.exe` 已删除；
   正式存档 `v0.1.0/0.2.0/0.3.0.exe` 保留。
@@ -871,16 +958,17 @@ stash 里的 8 个文件：`crates/wb-ui/src/model.rs`、`crates/wb-ui/ui/src/{t
 | A2 | 颜色自适应页：重排、成对取色、图标区锚点、橙色主题 | ✅ 已验收 `1dc86eb`（§2.18） |
 | 修正 | 四条：子标题对齐 / 不透明度改名移位 / 行垂直居中 / 任务栏页小字 | ✅ 已验收 `33dbb44`（§2.19） |
 | B1a | 外观节 + 主题色四预设 + 关于页重写 | ✅ **已验收** `f5fb5d8`（§2.22） |
-| S1 | 设置页（同一窗口内切换）：功能页瘦身 + 通用/外观/关于 + 开机自启/关窗行为 | ⏳ **已实现待验收** `3a32be2`（§2.23） |
-| B1b | 数据目录默认改 exe 目录 + 可改 + 迁移 + 删旧目录 | 未开始（结论已拍板，§2.20） |
-| B2 | NSIS 安装包 + 自动更新（安装版无感替换） | 未开始（结论已拍板，§2.20） |
+| S1 | 设置页（同一窗口内切换）：功能页瘦身 + 通用/外观/关于 + 开机自启/关窗行为 | ✅ 已验收 `3a32be2` + `a700231`（§2.23） |
+| B1b | 数据目录默认改 exe 目录 + 可改 + 迁移 + 删旧目录 | ✅ 已验收 `40dd798` + `9069864`（§2.24） |
+| B2 | NSIS 安装包 + 自动更新（安装版无感替换） | 🟡 **已实现待验收** `e713664`（§2.25） |
 | C | 随影换新窗 + 删旧窗（约 4500 行）+ 统一图标到 `barwright.ico` | 未开始 |
 | D | 视觉打磨：深色 / 双语 / 键盘可达 | 未开始 |
 | E | 全量回归 + 升版本 | 未开始 |
 
-**B 组的所有硬问题已拍板，动手前不必再问**（结论见 §2.20）：更新按 `barwright-v<版本>` tag 找版、
-安装版无感替换 / 便携版只提示、数据目录默认 exe 目录 + 注册表指针 + 只搬 `config.json`、
-主题色四预设。剩下的是纯实现。
+**B 组的所有硬问题已拍板并落地**（结论见 §2.20、落地见 §2.24–§2.25）：更新按
+`barwright-v<版本>` tag 找版、安装版无感替换 / 便携版只提示、数据目录默认 exe 目录 +
+注册表指针 + 只搬 `config.json`、主题色四预设。
+**C 组开工前先读 §2.20 的 C 组结论**：随影换新窗 + 物理删除旧窗口（约 4500 行）。
 
 **「通用」节已接**：开机自启与关窗行为已落地（S1）；语言项仍按用户决定本期不做。
 **随影旧窗口未删**：`shadebar-app/src/{ui,render,window}.rs`（约 4500 行）仍在跑，C 组物理删除。
