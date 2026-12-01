@@ -975,6 +975,9 @@ static void ApplyColors() {
         }
     }
     int nTime = 0, nDate = 0, nTray = 0, nInd = 0, nUndo = 0, nShared = 0;
+    // 本轮是否把指示条从"着色"还原回了系统画刷。还原后共享画刷失去引用，
+    // 句柄缓存必须丢弃（见循环后的注释与条目 4 的现场）。
+    bool indRestored = false;
 
     // 树组成诊断：只在变化时打一行，用来区分"元素没进树"和"进了树但写不进去"。
     {
@@ -1054,11 +1057,19 @@ static void ApplyColors() {
                 // 正常态与选中态用不同的目标色（S-52/S-53 与 S-54/S-55 各自独立）。
                 const unsigned want = selected ? cmd.indicatorSelectedColor
                                                : cmd.indicatorNormalColor;
-                const InstanceHandle shared = EnsureSharedBrush(cmd.indicatorNormalColor);
+                InstanceHandle shared = EnsureSharedBrush(cmd.indicatorNormalColor);
                 bool wroteElem = false;
                 bool wroteBrush = false;
                 if (!selected && shared) {
                     wroteElem = SetBrushProp(e.handle, L"Fill", shared);
+                    if (!wroteElem) {
+                        // 缓存的句柄可能在上一轮"关闭图标区"的还原后失效：
+                        // 丢弃重建一次再试，否则正常态会一直停在系统色，
+                        // 直到一次视觉状态切换触发整树重建才恢复。
+                        ResetSharedBrush();
+                        shared = EnsureSharedBrush(cmd.indicatorNormalColor);
+                        if (shared) wroteElem = SetBrushProp(e.handle, L"Fill", shared);
+                    }
                     if (wroteElem) ++nShared;
                 } else {
                     wroteElem = SetColorProp(e.handle, L"Fill", want);
@@ -1106,8 +1117,19 @@ static void ApplyColors() {
                     // 不还原的话「下次选中→取消选中」会闪一下目标色。
                     if (SetBrushColorOfProp(e.handle, L"Fill", g_restore.indNormal)) ++nUndo;
                 }
+                indRestored = true;
             }
         }
+    }
+    // 图标区判定关闭时，正常态的 Fill 已被换回系统画刷，共享画刷随之失去引用。
+    // 不清缓存的话，重新打开时 EnsureSharedBrush 会返回一个失效句柄，正常态
+    // 指示条直到一次视觉状态切换（触发整树重建）才恢复——条目 4 的根因。
+    if (indRestored) {
+        if (g_sharedIndBrush && g_restore.indNormal) {
+            SetBrushColorDirect(g_sharedIndBrush, g_restore.indNormal);
+        }
+        ResetSharedBrush();
+        LogW(L"[Shared] 图标区关闭，已丢弃共享画刷缓存");
     }
     // 共享画刷状态：只在变化时打一行，用来证明"所有正常态指示条指向同一个对象"。
     if (mask & kMaskIndicator) {

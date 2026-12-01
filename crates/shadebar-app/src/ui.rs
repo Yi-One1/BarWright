@@ -315,11 +315,6 @@ impl Runtime {
                 if choice == "global" { 1 } else { 0 },
                 "判定粒度",
             ),
-            "color.force" => (
-                SettingKey::S10,
-                force_index(choice).ok_or_else(|| format!("未知配色方向：{choice}"))?,
-                "强制配色方向",
-            ),
             "color.region-anchor" => (
                 SettingKey::S20,
                 anchor_offset(choice).ok_or_else(|| format!("未知图标区起点：{choice}"))?,
@@ -569,22 +564,24 @@ pub fn build_model(rt: &Runtime) -> Model {
         "基本",
         vec![
             Row::Toggle(color_toggle(rt, ColorSwitch::Enabled)),
-            Row::Field(slider(rt, "color.interval")),
+            // 总开关关着时，其下所有项灰显不可编辑（总开关本身保持可用）。
+            Row::Field(slider(rt, "color.interval").enabled_when("color.enabled")),
         ],
     );
 
     let palette = Group::new("color-palette", "配色", {
-        let mut rows = Vec::new();
+        // 「正常态指示条不透明度」放在正常态颜色那一行**上面**（用户指定的行序），
+        // 两者没有禁用关系。
+        let mut rows = vec![Row::Field(
+            slider(rt, "color.alpha").enabled_when("color.enabled"),
+        )];
         for (id, label, dark, light) in COLOR_PAIRS {
             rows.push(Row::Colors(ColorPair::new(
                 id,
                 label,
-                color_field(rt, dark),
-                color_field(rt, light),
+                color_field(rt, dark).enabled_when("color.enabled"),
+                color_field(rt, light).enabled_when("color.enabled"),
             )));
-            if id == "normal" {
-                rows.push(Row::Field(slider(rt, "color.alpha")));
-            }
         }
         rows
     });
@@ -593,13 +590,26 @@ pub fn build_model(rt: &Runtime) -> Model {
         "color-regions",
         "判定区域",
         vec![
-            Row::Field(choice(rt, "color.mode")),
-            Row::Field(choice(rt, "color.force")),
-            Row::Toggle(color_toggle(rt, ColorSwitch::RegionIcons)),
-            Row::Field(slider(rt, "color.region-width").shown_when("color.region-icons")),
-            Row::Field(choice(rt, "color.region-anchor").shown_when("color.region-icons")),
-            Row::Toggle(color_toggle(rt, ColorSwitch::RegionTray)),
-            Row::Toggle(color_toggle(rt, ColorSwitch::RegionClock)),
+            Row::Field(choice(rt, "color.mode").enabled_when("color.enabled")),
+            Row::Toggle(
+                color_toggle(rt, ColorSwitch::RegionIcons).enabled_when("color.enabled"),
+            ),
+            Row::Field(
+                slider(rt, "color.region-width")
+                    .enabled_when("color.enabled")
+                    .enabled_when("color.region-icons"),
+            ),
+            Row::Field(
+                choice(rt, "color.region-anchor")
+                    .enabled_when("color.enabled")
+                    .enabled_when("color.region-icons"),
+            ),
+            Row::Toggle(
+                color_toggle(rt, ColorSwitch::RegionTray).enabled_when("color.enabled"),
+            ),
+            Row::Toggle(
+                color_toggle(rt, ColorSwitch::RegionClock).enabled_when("color.enabled"),
+            ),
         ],
     );
 
@@ -797,12 +807,6 @@ fn choice_value(rt: &Runtime, key: &str) -> Option<&'static str> {
         } else {
             "per-region"
         }),
-        // 随影的 S-10：0 自动 / 1 一律浅色 / 2 一律深色。
-        "color.force" => Some(match rt.settings.get(SettingKey::S10) {
-            1 => "light",
-            2 => "dark",
-            _ => "auto",
-        }),
         // S-20 是 0~50 的旧连续百分比；新窗口只区分「左侧」与「居中」。
         "color.region-anchor" => Some(if rt.settings.get(SettingKey::S20) == 0 {
             "left"
@@ -841,19 +845,6 @@ fn indexed_index(key: &str, options: &[(&str, &str)]) -> Option<i64> {
         .iter()
         .position(|(v, _)| *v == key)
         .map(|i| i as i64)
-}
-
-/// 配色方向 → S-10 的落盘值。
-///
-/// 注意与栏匠相反：随影 1.x 的 S-10 约定是 **1 = 一律浅色，2 = 一律深色**，
-/// 这里必须按旧口径写，否则升级后"强制深/浅"会整体反过来。
-fn force_index(key: &str) -> Option<i64> {
-    match key {
-        "auto" => Some(0),
-        "light" => Some(1),
-        "dark" => Some(2),
-        _ => None,
-    }
 }
 
 /// 图标区起点 → S-20 的落盘值。
@@ -966,8 +957,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 4,
-            "三个滑块 + 八个分项色 + 三个着色下拉 + 关窗/托盘左键/主题色/明暗模式"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 4,
+            "三个滑块 + 八个分项色 + 两个着色下拉 + 关窗/托盘左键/主题色/明暗模式"
         );
     }
 
@@ -994,7 +985,6 @@ mod tests {
             ids,
             vec![
                 "color.mode",
-                "color.force",
                 "color.region-icons",
                 "color.region-width",
                 "color.region-anchor",
@@ -1005,10 +995,14 @@ mod tests {
         for row in &group.rows {
             if let Row::Field(f) = row {
                 if f.id.as_str() == "color.region-width" || f.id.as_str() == "color.region-anchor" {
+                    let deps: Vec<&str> = f.enabled_when.iter().map(ItemId::as_str).collect();
                     assert_eq!(
-                        f.visible_when.as_ref().map(ItemId::as_str),
-                        Some("color.region-icons")
+                        deps,
+                        vec!["color.enabled", "color.region-icons"],
+                        "{} 必须在总开关或图标区关闭时禁用",
+                        f.id
                     );
+                    assert_eq!(f.visible_when, None, "{} 不得再折叠", f.id);
                 }
             }
         }
@@ -1043,7 +1037,7 @@ mod tests {
             labels,
             vec!["正常态指示条", "选中态指示条", "托盘图标", "时间日期"]
         );
-        assert_eq!(alpha_after, Some(1));
+        assert_eq!(alpha_after, Some(0), "不透明度在正常态颜色行上面");
     }
 
     /// 每张卡片都要有子标题。
@@ -1206,22 +1200,15 @@ mod tests {
             .is_err());
     }
 
-    /// 强制配色方向的落盘口径：深色 = 2、浅色 = 1（与栏匠相反）。
+    /// 强制配色方向已删除：界面不再有该下拉，旧 S-10 值被忽略。
     #[test]
-    fn force_choice_keeps_legacy_s10_meaning() {
-        let mut rt = runtime();
-        rt.set_choice(&ItemId::new("color.force"), "dark").expect("深色");
-        assert_eq!(rt.settings.get(SettingKey::S10), 2);
-        rt.set_choice(&ItemId::new("color.force"), "light").expect("浅色");
-        assert_eq!(rt.settings.get(SettingKey::S10), 1);
+    fn force_choice_is_gone_and_s10_is_ignored() {
+        let rt = runtime();
         let model = build_model(&rt);
-        let field = model.field(&ItemId::new("color.force")).expect("下拉");
-        let Control::Choice { value, .. } = &field.control else {
-            panic!("必须是下拉");
-        };
-        assert_eq!(value, "light", "读回时必须还原成浅色");
-        rt.set_choice(&ItemId::new("color.force"), "auto").expect("自动");
-        assert_eq!(rt.settings.get(SettingKey::S10), 0);
+        assert!(
+            model.field(&ItemId::new("color.force")).is_none(),
+            "「强制配色方向」不得再出现在模型里"
+        );
     }
 
     /// 图标区起点：左侧写 0，居中写 25。

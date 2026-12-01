@@ -845,43 +845,56 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         "基本",
         vec![
             Row::Toggle(color_toggle(rt, ColorSwitch::Enabled)),
-            Row::Field(slider(rt, "color.interval")),
+            // 总开关关着时，其下所有项灰显不可编辑（总开关本身保持可用）。
+            Row::Field(slider(rt, "color.interval").enabled_when("color.enabled")),
         ],
     );
 
     // 配色：四组「暗底 / 亮底」并排一行。
     //
-    // 「正常态指示条不透明度」只作用于正常态那条指示条，所以紧跟它自己那一行，
-    // 不夹在四条指示条中间——夹在中间时读起来像"两条指示条共用的不透明度"。
+    // 「正常态指示条不透明度」放在正常态颜色那一行**上面**（用户指定的行序），
+    // 两者没有禁用关系。
     let palette = Group::new("color-palette", "配色", {
-        let mut rows = Vec::new();
+        let mut rows = vec![Row::Field(
+            slider(rt, "color.alpha").enabled_when("color.enabled"),
+        )];
         for (id, label, dark, light) in COLOR_PAIRS {
             rows.push(Row::Colors(ColorPair::new(
                 id,
                 label,
-                color_field(rt, dark),
-                color_field(rt, light),
+                color_field(rt, dark).enabled_when("color.enabled"),
+                color_field(rt, light).enabled_when("color.enabled"),
             )));
-            if id == "normal" {
-                rows.push(Row::Field(slider(rt, "color.alpha")));
-            }
         }
         rows
     });
 
     // 判定区域：先判定粒度，再按任务栏从左到右排三个区。
-    // 图标区的起点与宽度只在该区打开时出现（`shown_when`）。
+    // 总开关关着时整组灰显；图标区的起点与宽度**始终显示**，只有该区关闭时禁用。
     let regions = Group::new(
         "color-regions",
         "判定区域",
         vec![
-            Row::Field(choice(rt, "color.mode")),
-            Row::Field(choice(rt, "color.force")),
-            Row::Toggle(color_toggle(rt, ColorSwitch::RegionIcons)),
-            Row::Field(slider(rt, "color.region-width").shown_when("color.region-icons")),
-            Row::Field(choice(rt, "color.region-anchor").shown_when("color.region-icons")),
-            Row::Toggle(color_toggle(rt, ColorSwitch::RegionTray)),
-            Row::Toggle(color_toggle(rt, ColorSwitch::RegionClock)),
+            Row::Field(choice(rt, "color.mode").enabled_when("color.enabled")),
+            Row::Toggle(
+                color_toggle(rt, ColorSwitch::RegionIcons).enabled_when("color.enabled"),
+            ),
+            Row::Field(
+                slider(rt, "color.region-width")
+                    .enabled_when("color.enabled")
+                    .enabled_when("color.region-icons"),
+            ),
+            Row::Field(
+                choice(rt, "color.region-anchor")
+                    .enabled_when("color.enabled")
+                    .enabled_when("color.region-icons"),
+            ),
+            Row::Toggle(
+                color_toggle(rt, ColorSwitch::RegionTray).enabled_when("color.enabled"),
+            ),
+            Row::Toggle(
+                color_toggle(rt, ColorSwitch::RegionClock).enabled_when("color.enabled"),
+            ),
         ],
     );
 
@@ -1200,8 +1213,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 5,
-            "字段数量 = 三个滑块 + 八个分项色 + 三个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
+            "字段数量 = 三个滑块 + 八个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
         );
     }
 
@@ -1232,7 +1245,6 @@ mod tests {
             ids,
             vec![
                 "color.mode",
-                "color.force",
                 "color.region-icons",
                 "color.region-width",
                 "color.region-anchor",
@@ -1242,14 +1254,21 @@ mod tests {
             "顺序必须与任务栏从左到右一致，粒度在最上"
         );
 
-        // 图标区的两个参数绑定在图标区开关上：区关掉就不该还能调。
+        // 图标区的两个参数绑定在图标区开关上：区关掉后仍然显示，但必须灰显不可调
+        // （用户口径：不再折叠收起）。
         for row in &group.rows {
             if let Row::Field(f) = row {
                 if f.id.as_str() == "color.region-width" || f.id.as_str() == "color.region-anchor" {
+                    let deps: Vec<&str> = f.enabled_when.iter().map(ItemId::as_str).collect();
                     assert_eq!(
-                        f.visible_when.as_ref().map(ItemId::as_str),
-                        Some("color.region-icons"),
-                        "{} 必须只在图标区打开时显示",
+                        deps,
+                        vec!["color.enabled", "color.region-icons"],
+                        "{} 必须在总开关或图标区关闭时禁用",
+                        f.id
+                    );
+                    assert_eq!(
+                        f.visible_when, None,
+                        "{} 不得再随图标区开关折叠",
                         f.id
                     );
                 }
@@ -1258,7 +1277,7 @@ mod tests {
     }
 
     /// 配色区：四组「暗底/亮底」并排，行标题按用户口径改名，
-    /// 「正常态指示条不透明度」紧跟正常态那一行。
+    /// 「正常态指示条不透明度」在正常态颜色行**上面**。
     #[test]
     fn palette_rows_pair_dark_and_light() {
         let model = build_model_with(&runtime(false, false), Availability::Ready);
@@ -1298,8 +1317,8 @@ mod tests {
         );
         assert_eq!(
             alpha_after,
-            Some(1),
-            "不透明度紧跟在「正常态指示条」那一行下面，不移到别处"
+            Some(0),
+            "不透明度在「正常态指示条」上面，不移到别处"
         );
         assert_eq!(
             alpha_label,

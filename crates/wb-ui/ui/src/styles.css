@@ -580,6 +580,13 @@ body {
   color: var(--ink-3);
 }
 
+/* 联动禁用（总开关关着、或图标区关着）：整行文字与控件一起变淡。
+   控件本身（开关/滑块/取色器/下拉）已有各自的 :disabled 样式。 */
+.row-disabled .row-label,
+.row-disabled .row-hint {
+  opacity: 0.45;
+}
+
 .row-reason {
   margin-top: var(--s1);
   font-size: 12px;

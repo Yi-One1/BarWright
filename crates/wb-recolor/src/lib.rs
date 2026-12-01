@@ -243,8 +243,6 @@ pub struct PolicyCfg {
     pub normal_alpha: u8,
     /// EWMA 平滑系数（越小越平滑，见 S-18）。
     pub ewma_alpha: f32,
-    /// 强制端色（S-10）：0 = 自动判定，1 = 一律用亮端色，2 = 一律用暗端色。
-    pub force: u8,
 }
 
 impl Default for PolicyCfg {
@@ -257,7 +255,6 @@ impl Default for PolicyCfg {
             on_light: Rgba::opaque(0x1A, 0x1A, 0x1A),
             normal_alpha: 0x72,
             ewma_alpha: 0.3,
-            force: 0,
         }
     }
 }
@@ -342,17 +339,11 @@ impl RegionJudge {
 
     /// 分项配色：按本分区的判定端，从一对"偏暗/偏亮"里选色。
     #[must_use]
-    pub fn item_color(&self, on_dark: Rgba, on_light: Rgba, cfg: &PolicyCfg) -> Rgba {
-        match cfg.force {
-            1 => on_dark,
-            2 => on_light,
-            _ => {
-                if self.is_light {
-                    on_light
-                } else {
-                    on_dark
-                }
-            }
+    pub fn item_color(&self, on_dark: Rgba, on_light: Rgba) -> Rgba {
+        if self.is_light {
+            on_light
+        } else {
+            on_dark
         }
     }
 }
@@ -1083,10 +1074,10 @@ pub fn four_colors(
     j_icons: &RegionJudge,
 ) -> (Rgba, Rgba, Rgba, Rgba) {
     (
-        j_clock.item_color(cfg.items.clock_on_dark, cfg.items.clock_on_light, &cfg.policy),
-        j_tray.item_color(cfg.items.tray_on_dark, cfg.items.tray_on_light, &cfg.policy),
-        j_icons.item_color(cfg.items.normal_on_dark, cfg.items.normal_on_light, &cfg.policy),
-        j_icons.item_color(cfg.items.selected_on_dark, cfg.items.selected_on_light, &cfg.policy),
+        j_clock.item_color(cfg.items.clock_on_dark, cfg.items.clock_on_light),
+        j_tray.item_color(cfg.items.tray_on_dark, cfg.items.tray_on_light),
+        j_icons.item_color(cfg.items.normal_on_dark, cfg.items.normal_on_light),
+        j_icons.item_color(cfg.items.selected_on_dark, cfg.items.selected_on_light),
     )
 }
 
@@ -1101,6 +1092,10 @@ fn run_loop(
     let mut j_clock = RegionJudge::default();
     let mut j_tray = RegionJudge::default();
     let mut j_icons = RegionJudge::default();
+    // 「全任务栏统一」的判定器必须跨拍保留：每拍新建会丢掉 EWMA 平滑与迟滞记忆，
+    // 平均值落进迟滞带时还会一律判成暗端（条目 5 的现场）。
+    let mut j_global = RegionJudge::default();
+    let mut last_mode = JudgeMode::PerRegion;
     let mut injected_pid = 0u32;
     let mut last_inject_err: Option<String> = None;
     let mut last_plan = ColorPlan::NONE;
@@ -1199,19 +1194,23 @@ fn run_loop(
 
         // 配色与判定粒度解耦：判定只决定"取偏暗还是偏亮那一列"，
         // 四项颜色始终来自 S-52~S-59（问题 2）。统一模式让三区共用一次判定。
+        // 模式切换时清掉旧的平滑记忆，避免把上一模式的判定带进新模式。
+        if cfg.mode != last_mode {
+            j_global = RegionJudge::default();
+            last_mode = cfg.mode;
+        }
         let (c_clock, c_tray, c_normal, c_selected) = match cfg.mode {
             JudgeMode::PerRegion => four_colors(&cfg, &j_clock, &j_tray, &j_icons),
             JudgeMode::Global => {
-                // 全局模式：三区平均后统一判定
+                // 全局模式：三区平均后统一判定（用同一个判定器平滑跟踪）
                 let avg = [luma.clock, luma.tray, luma.icons]
                     .into_iter()
                     .flatten()
                     .fold((0.0f32, 0u32), |(s, n), v| (s + v, n + 1));
-                let mut j = RegionJudge::default();
                 if avg.1 > 0 {
-                    j.update(avg.0 / avg.1 as f32, &cfg.policy);
+                    j_global.update(avg.0 / avg.1 as f32, &cfg.policy);
                 }
-                four_colors(&cfg, &j, &j, &j)
+                four_colors(&cfg, &j_global, &j_global, &j_global)
             }
         };
 
@@ -1301,23 +1300,38 @@ mod tests {
 
     fn test_log(_line: &str) {}
 
-    /// 问题 1：分项色按"本分区判定端"选，S-10 强制端色优先。
+    /// 分项色按"本分区判定端"选。
     #[test]
-    fn item_color_follows_side_and_force() {
-        let policy = PolicyCfg::default();
+    fn item_color_follows_side() {
         let dark = Rgba::opaque(0x11, 0x22, 0x33);
         let light = Rgba::opaque(0x44, 0x55, 0x66);
         let mut j = RegionJudge::default();
-        assert_eq!(j.item_color(dark, light, &policy), dark, "暗背景取偏暗色");
+        assert_eq!(j.item_color(dark, light), dark, "暗背景取偏暗色");
         j.is_light = true;
-        assert_eq!(j.item_color(dark, light, &policy), light, "亮背景取偏亮色");
+        assert_eq!(j.item_color(dark, light), light, "亮背景取偏亮色");
+    }
 
-        let mut forced_light = PolicyCfg::default();
-        forced_light.force = 1;
-        assert_eq!(j.item_color(dark, light, &forced_light), dark, "强制亮端 = 背景偏暗");
-        let mut forced_dark = PolicyCfg::default();
-        forced_dark.force = 2;
-        assert_eq!(j.item_color(dark, light, &forced_dark), light, "强制暗端 = 背景偏亮");
+    /// 「全任务栏统一」：四项必须共用同一个判定，不能出现时钟亮、图标暗。
+    #[test]
+    fn global_judge_makes_all_items_take_the_same_side() {
+        let cfg = RuntimeCfg::default();
+        let items = ItemColors::default();
+
+        // 分区独立：时钟判亮、图标判暗 → 两组颜色分道扬镳。
+        let mut j_clock = RegionJudge::default();
+        j_clock.is_light = true;
+        let j_icons = RegionJudge::default();
+        let (clock, _, normal, _) = four_colors(&cfg, &j_clock, &j_icons, &j_icons);
+        assert_eq!(clock, items.clock_on_light, "时钟区走亮端");
+        assert_eq!(normal, items.normal_on_dark, "图标区走暗端");
+
+        // 统一模式：同一个判定 → 四项同侧。
+        let j_all = RegionJudge { is_light: true, luma: 0.9 };
+        let (clock, tray, normal, selected) = four_colors(&cfg, &j_all, &j_all, &j_all);
+        assert_eq!(clock, items.clock_on_light);
+        assert_eq!(tray, items.tray_on_light);
+        assert_eq!(normal, items.normal_on_light);
+        assert_eq!(selected, items.selected_on_light);
     }
 
     #[test]

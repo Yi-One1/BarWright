@@ -211,21 +211,17 @@ pub const COLOR_PAIRS: [(&str, &str, usize, usize); 4] = [
 ];
 
 /// 下拉项：`(稳定键, 标题)`。
-pub const CHOICE_FIELDS: [(&str, &str); 3] = [
+///
+/// 「强制配色方向」已删除（用户确认无意义）：它的落盘槽位仍然保留，
+/// 但不再出现在界面上，值一律忽略（见 [`ColorSettings::from_values`]）。
+pub const CHOICE_FIELDS: [(&str, &str); 2] = [
     ("color.mode", "判定粒度"),
-    ("color.force", "强制配色方向"),
     ("color.region-anchor", "图标区起点"),
 ];
 
 const MODE_OPTIONS: [(&str, &str); 2] = [
     ("per-region", "分区独立"),
     ("global", "全任务栏统一"),
-];
-
-const FORCE_OPTIONS: [(&str, &str); 3] = [
-    ("auto", "自动判定"),
-    ("dark", "一律用深色"),
-    ("light", "一律用浅色"),
 ];
 
 const ANCHOR_OPTIONS: [(&str, &str); 2] = [
@@ -249,7 +245,6 @@ pub fn field_title(key: &str) -> Option<&'static str> {
 pub fn choice_options(key: &str) -> Option<&'static [(&'static str, &'static str)]> {
     match key {
         "color.mode" => Some(&MODE_OPTIONS),
-        "color.force" => Some(&FORCE_OPTIONS),
         "color.region-anchor" => Some(&ANCHOR_OPTIONS),
         _ => None,
     }
@@ -260,11 +255,6 @@ pub fn choice_options(key: &str) -> Option<&'static [(&'static str, &'static str
 pub fn choice_value(settings: &ColorSettings, key: &str) -> Option<&'static str> {
     match key {
         "color.mode" => Some(if settings.mode == 1 { "global" } else { "per-region" }),
-        "color.force" => Some(match settings.force {
-            1 => "dark",
-            2 => "light",
-            _ => "auto",
-        }),
         "color.region-anchor" => Some(if settings.numbers[N_ANCHOR] == 1 {
             "center"
         } else {
@@ -283,8 +273,6 @@ pub struct ColorSettings {
     bits: u16,
     /// 数值槽位，含义见 [`NUMBER_DEFAULTS`]。
     numbers: [i64; NUMBER_SLOTS],
-    /// 强制端色：0 自动 / 1 一律深色 / 2 一律浅色。
-    force: i64,
     /// 判定粒度：0 分区独立 / 1 全任务栏统一。
     mode: i64,
     /// 八个分项色（`0xAARRGGBB`），顺序见 [`COLOR_FIELDS`]。
@@ -296,7 +284,6 @@ impl Default for ColorSettings {
         let mut s = Self {
             bits: 0,
             numbers: NUMBER_DEFAULTS,
-            force: 0,
             mode: 0,
             colors: ColorSettings::default_colors(),
         };
@@ -314,7 +301,10 @@ impl ColorSettings {
     /// 布尔项个数，用于切片下标。
     pub const COUNT: usize = ColorSwitch::ALL.len();
 
-    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉 + 八个颜色）。
+    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 八个颜色）。
+    ///
+    /// 第二个下拉槽是已删除的「强制配色方向」：**位置保留、值恒写 0 并忽略**，
+    /// 否则它之后的所有项都会整体挪位，用户升级后设置会错乱。
     pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT;
 
     /// 八个分项色的默认值：暗底用近白、亮底用近黑。
@@ -350,9 +340,8 @@ impl ColorSettings {
         if let Some(v) = values.get(base) {
             out.mode = i64::from(*v != 0);
         }
-        if let Some(v) = values.get(base + 1) {
-            out.force = (*v).clamp(0, 2);
-        }
+        // base + 1 是已删除的「强制配色方向」槽位：读出来也不采用——旧配置里
+        // 用户选过「一律深色/浅色」，升级后必须自动退回自适应，不能继续强制。
         for i in 0..COLOR_COUNT {
             if let Some(v) = values.get(base + 2 + i) {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -372,7 +361,8 @@ impl ColorSettings {
             .collect();
         out.extend(self.numbers.iter().copied());
         out.push(self.mode);
-        out.push(self.force);
+        // 已删除的「强制配色方向」槽位：保留位置，恒写 0。
+        out.push(0);
         out.extend(self.colors.iter().map(|c| i64::from(*c)));
         debug_assert_eq!(out.len(), ColorSettings::TOTAL_COUNT);
         out
@@ -419,22 +409,12 @@ impl ColorSettings {
         if !options.iter().any(|(v, _)| *v == value) {
             return None;
         }
-        // 三个下拉各有自己的存放位置：两个在独立字段，图标区起点借用数值槽位。
+        // 两个下拉各有自己的存放位置：判定粒度在独立字段，图标区起点借用数值槽位。
         let changed = match key {
             "color.mode" => {
                 let next = i64::from(value == "global");
                 let changed = self.mode != next;
                 self.mode = next;
-                changed
-            }
-            "color.force" => {
-                let next = match value {
-                    "dark" => 1,
-                    "light" => 2,
-                    _ => 0,
-                };
-                let changed = self.force != next;
-                self.force = next;
                 changed
             }
             "color.region-anchor" => {
@@ -490,7 +470,6 @@ impl ColorSettings {
             threshold: permille(self.numbers[N_THRESHOLD]),
             ewma_alpha: permille(self.numbers[N_EWMA]).clamp(0.05, 1.0),
             normal_alpha: alpha_pct_to_u8(self.numbers[N_ALPHA]),
-            force: u8::try_from(self.force).unwrap_or(0),
             ..PolicyCfg::default()
         };
         let items = ItemColors {
@@ -666,7 +645,6 @@ mod tests {
         s.set_number("color.alpha", 30);
         s.set_color("color.clock-on-dark", 0xFF11_2233);
         s.set_choice("color.mode", "global");
-        s.set_choice("color.force", "light");
         s.set_choice("color.region-anchor", "center");
 
         let values = s.to_values();
@@ -726,8 +704,8 @@ mod tests {
         assert_eq!(choice_value(&s, "color.mode"), Some("global"));
         assert_eq!(s.set_choice("color.mode", "global"), Some(false));
 
-        assert_eq!(s.set_choice("color.force", "light"), Some(true));
-        assert_eq!(choice_value(&s, "color.force"), Some("light"));
+        assert_eq!(s.set_choice("color.region-anchor", "center"), Some(true));
+        assert_eq!(choice_value(&s, "color.region-anchor"), Some("center"));
     }
 
     /// 数值、颜色、判定粒度都要真的传到运行时配置里。
@@ -740,13 +718,11 @@ mod tests {
         s.set_number("color.region-width", 60);
         s.set_color("color.clock-on-dark", 0xFF11_2233);
         s.set_choice("color.mode", "global");
-        s.set_choice("color.force", "light");
         s.set_choice("color.region-anchor", "center");
 
         let cfg = s.to_runtime_cfg();
         assert_eq!(cfg.interval_ms, 1200);
         assert_eq!(cfg.policy.normal_alpha, 127, "50% → 127");
-        assert_eq!(cfg.policy.force, 2, "light → 2");
         assert_eq!(cfg.mode, JudgeMode::Global);
         assert_eq!(cfg.region.icons_anchor, crate::IconsAnchor::Center);
         assert_eq!(cfg.region.icons_width_pct, 60);
@@ -772,5 +748,20 @@ mod tests {
         let cfg = s.to_runtime_cfg();
         assert!(cfg.enabled);
         assert!(cfg.follow, "旧的 Follow=0 不得让自适应停摆");
+    }
+
+    /// 已删除的「强制配色方向」：旧配置里的槽位值必须被忽略。
+    #[test]
+    fn legacy_force_slot_is_ignored() {
+        let mut values = ColorSettings::default().to_values();
+        let slot = ColorSettings::COUNT + NUMBER_SLOTS + 1; // 判定粒度之后那一格
+        values[slot] = 2; // 旧配置：一律浅色
+        let s = ColorSettings::from_values(&values);
+        assert_eq!(s.to_values()[slot], 0, "该槽已废弃，回写必须恒为 0");
+        assert_eq!(
+            s.to_runtime_cfg(),
+            ColorSettings::default().to_runtime_cfg(),
+            "旧值不得再影响运行时策略"
+        );
     }
 }

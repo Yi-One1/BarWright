@@ -13,8 +13,8 @@ interface Props {
  * 一节的内容：若干组，每组一个标题 + 一张卡片。
  *
  * 界面不出主意：有没有组、组叫什么、行怎么排、开关灰不灰，全来自 Rust 侧的
- * `Model`。前端连"哪些行该显示"都只按 `visibleWhen` 机械过滤——不做任何
- * "这个开关打开所以那个该亮"的推断，那属于业务，属于后端。
+ * `Model`。前端连"哪些行该显示 / 该不该能点"都只按 `visibleWhen` / `enabledWhen`
+ * 机械过滤——不做任何"这个开关打开所以那个该亮"的推断，那属于业务，属于后端。
  */
 export function SectionView({ section, busy, onToggle, onCommand }: Props): ReactElement | null {
   if (section.groups.length === 0) {
@@ -32,6 +32,10 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
   }
   const shown = (field: Field): boolean =>
     field.visibleWhen === null || !off.has(field.visibleWhen);
+  // 联动禁用：`enabledWhen` 里的开关**全部打开**时才可操作（灰显但不隐藏）。
+  // 与 `visibleWhen` 是两回事：那个决定显不显示，这个只决定能不能操作。
+  const enabled = (when: string[]): boolean =>
+    when.every((id) => !off.has(id));
 
   return (
     <>
@@ -51,6 +55,7 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
                 onToggle={onToggle}
                 onCommand={onCommand}
                 shown={shown}
+                enabled={enabled}
               />
             ))}
           </div>
@@ -71,33 +76,38 @@ interface RowProps {
   onToggle: (id: ToggleId, on: boolean) => void;
   onCommand: (command: UiCommand) => void;
   shown: (field: Field) => boolean;
+  enabled: (when: string[]) => boolean;
 }
 
-function RowView({ row, busy, onToggle, onCommand, shown }: RowProps): ReactElement | null {
+function RowView({ row, busy, onToggle, onCommand, shown, enabled }: RowProps): ReactElement | null {
   if (row.kind === "toggle") {
     return (
       <ToggleRow
         toggle={row}
         busy={busy === row.id}
+        disabled={!enabled(row.enabledWhen)}
         onChange={(next) => onToggle(row.id, next)}
       />
     );
   }
   if (row.kind === "field") {
-    return shown(row) ? <FieldRow field={row} onCommand={onCommand} /> : null;
+    return shown(row) ? (
+      <FieldRow field={row} disabled={!enabled(row.enabledWhen)} onCommand={onCommand} />
+    ) : null;
   }
   // 两个颜色并排：分两行时用户要来回扫两行才能确认"这是一对"。
   if (!shown(row.dark) || !shown(row.light)) {
     return null;
   }
+  const disabled = !enabled(row.dark.enabledWhen);
   return (
-    <div className="row">
+    <div className={disabled ? "row row-disabled" : "row"}>
       <div className="row-main">
         <div className="row-label">{row.label}</div>
       </div>
       <div className="row-ctl swatch-pair">
-        <ColorSwatch field={row.dark} onCommand={onCommand} caption="暗底" />
-        <ColorSwatch field={row.light} onCommand={onCommand} caption="亮底" />
+        <ColorSwatch field={row.dark} disabled={disabled} onCommand={onCommand} caption="暗底" />
+        <ColorSwatch field={row.light} disabled={disabled} onCommand={onCommand} caption="亮底" />
       </div>
     </div>
   );
@@ -106,12 +116,13 @@ function RowView({ row, busy, onToggle, onCommand, shown }: RowProps): ReactElem
 interface ToggleRowProps {
   toggle: Toggle;
   busy: boolean;
+  disabled: boolean;
   onChange: (on: boolean) => void;
 }
 
-function ToggleRow({ toggle, busy, onChange }: ToggleRowProps): ReactElement {
+function ToggleRow({ toggle, busy, disabled, onChange }: ToggleRowProps): ReactElement {
   return (
-    <div className="row">
+    <div className={disabled ? "row row-disabled" : "row"}>
       <div className="row-main">
         <div className="row-label">{toggle.label}</div>
         {toggle.hint !== null && <div className="row-hint">{toggle.hint}</div>}
@@ -121,7 +132,7 @@ function ToggleRow({ toggle, busy, onChange }: ToggleRowProps): ReactElement {
       </div>
       <Switch
         on={toggle.on}
-        available={toggle.available}
+        available={toggle.available && !disabled}
         busy={busy}
         label={toggle.label}
         onChange={onChange}

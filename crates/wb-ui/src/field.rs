@@ -100,11 +100,16 @@ pub struct Field {
     pub available: bool,
     /// 不可用的原因；`available == false` 时必有值。
     pub unavailable_reason: Option<String>,
-    /// 只有这个开关打开时才显示。`None` = 一直显示。
+    /// 只有这个开关打开时才**显示**。`None` = 一直显示。
     ///
     /// 用在"某区的参数"上：区关掉了，它的起点与宽度留着只会让人以为还能调。
     /// 注意只影响**显示**，值仍然照常保存——重开该区时用户不必再调一遍。
     pub visible_when: Option<ItemId>,
+    /// 只有这些开关全部打开时才**可操作**（灰显但保持可见）。空 = 不受影响。
+    ///
+    /// 与 [`Self::visible_when`] 的区别：这个不隐藏，只禁用。总开关关闭时，
+    /// 其下所有项都靠它灰显——用户看得见现状，但点不动。
+    pub enabled_when: Vec<ItemId>,
     /// 控件本体。
     pub control: Control,
 }
@@ -118,6 +123,7 @@ impl Field {
             available: true,
             unavailable_reason: None,
             visible_when: None,
+            enabled_when: Vec::new(),
             control,
         }
     }
@@ -126,6 +132,13 @@ impl Field {
     #[must_use]
     pub fn shown_when(mut self, toggle: impl Into<ItemId>) -> Self {
         self.visible_when = Some(toggle.into());
+        self
+    }
+
+    /// 指定"只有这个开关打开时才可操作"（灰显但保持可见）。可多次调用叠加条件。
+    #[must_use]
+    pub fn enabled_when(mut self, toggle: impl Into<ItemId>) -> Self {
+        self.enabled_when.push(toggle.into());
         self
     }
 

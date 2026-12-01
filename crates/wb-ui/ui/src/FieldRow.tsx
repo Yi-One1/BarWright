@@ -4,6 +4,8 @@ import type { Field, UiCommand } from "./types";
 
 interface Props {
   field: Field;
+  /** 联动禁用（如总开关关着）。与 `field.available` 是两回事：这里灰显但不解释原因。 */
+  disabled?: boolean;
   onCommand: (command: UiCommand) => void;
 }
 
@@ -13,9 +15,10 @@ interface Props {
  * 三种控件都用原生表单元素，没有自定义绘制——原生控件自带键盘操作、高对比度
  * 与输入法行为，自绘一个"更好看"的滑块要额外把这些补回来，不值得。
  */
-export function FieldRow({ field, onCommand }: Props): ReactElement {
+export function FieldRow({ field, disabled = false, onCommand }: Props): ReactElement {
+  const locked = !field.available || disabled;
   return (
-    <div className="row">
+    <div className={disabled ? "row row-disabled" : "row"}>
       <div className="row-main">
         <div className="row-label">{field.label}</div>
         {field.hint !== null && <div className="row-hint">{field.hint}</div>}
@@ -25,16 +28,16 @@ export function FieldRow({ field, onCommand }: Props): ReactElement {
       </div>
       <div className="row-ctl">
         {field.control.kind === "number" && (
-          <NumberControl field={field} onCommand={onCommand} />
+          <NumberControl field={field} disabled={locked} onCommand={onCommand} />
         )}
         {field.control.kind === "color" && (
-          <ColorSwatch field={field} onCommand={onCommand} />
+          <ColorSwatch field={field} disabled={locked} onCommand={onCommand} />
         )}
         {field.control.kind === "choice" && (
-          <ChoiceControl field={field} onCommand={onCommand} />
+          <ChoiceControl field={field} disabled={locked} onCommand={onCommand} />
         )}
         {field.control.kind === "path" && (
-          <PathControl field={field} onCommand={onCommand} />
+          <PathControl field={field} disabled={locked} onCommand={onCommand} />
         )}
       </div>
     </div>
@@ -42,7 +45,7 @@ export function FieldRow({ field, onCommand }: Props): ReactElement {
 }
 
 /** 拖动的过程中只动本地显示，松手才发命令——否则一次拖动会打出几十条命令。 */
-function NumberControl({ field, onCommand }: Props): ReactElement {
+function NumberControl({ field, disabled = false, onCommand }: Props): ReactElement {
   if (field.control.kind !== "number") {
     return <span />;
   }
@@ -66,7 +69,7 @@ function NumberControl({ field, onCommand }: Props): ReactElement {
         max={max}
         step={step}
         value={local}
-        disabled={!field.available}
+        disabled={!field.available || disabled}
         aria-label={field.label}
         onChange={(e) => setLocal(Number(e.target.value))}
         onPointerUp={commit}
@@ -90,6 +93,7 @@ function NumberControl({ field, onCommand }: Props): ReactElement {
  */
 export function ColorSwatch({
   field,
+  disabled = false,
   onCommand,
   caption,
 }: Props & { caption?: string }): ReactElement {
@@ -123,7 +127,7 @@ export function ColorSwatch({
       type="color"
       className="color-ctl"
       value={local}
-      disabled={!field.available}
+      disabled={!field.available || disabled}
       aria-label={caption === undefined ? field.label : `${field.label} · ${caption}`}
       onChange={(e) => {
         const hex = e.target.value;
@@ -161,10 +165,11 @@ export function ColorSwatch({
  * 打开的是产品自己的数据目录（`ui_open_data_dir`）；「更改…」只发 `pickPath`，
  * 具体弹框与搬家由后端负责——前端不知道"路径项"背后是什么。
  */
-function PathControl({ field, onCommand }: Props): ReactElement {
+function PathControl({ field, disabled = false, onCommand }: Props): ReactElement {
   if (field.control.kind !== "path") {
     return <span />;
   }
+  const locked = !field.available || disabled;
   return (
     <div className="path-ctl">
       <span className="path-val mono" title={field.control.value}>
@@ -173,7 +178,7 @@ function PathControl({ field, onCommand }: Props): ReactElement {
       <button
         type="button"
         className="btn"
-        disabled={!field.available}
+        disabled={locked}
         onClick={() => {
           void openDataDir().catch(() => {
             // 打开失败不打断设置页；用户还能手动去资源管理器里找。
@@ -185,7 +190,7 @@ function PathControl({ field, onCommand }: Props): ReactElement {
       <button
         type="button"
         className="btn"
-        disabled={!field.available}
+        disabled={locked}
         onClick={() => onCommand({ kind: "pickPath", id: field.id })}
       >
         更改…
@@ -194,7 +199,7 @@ function PathControl({ field, onCommand }: Props): ReactElement {
   );
 }
 
-function ChoiceControl({ field, onCommand }: Props): ReactElement {
+function ChoiceControl({ field, disabled = false, onCommand }: Props): ReactElement {
   if (field.control.kind !== "choice") {
     return <span />;
   }
@@ -202,7 +207,7 @@ function ChoiceControl({ field, onCommand }: Props): ReactElement {
     <select
       className="choice-ctl"
       value={field.control.value}
-      disabled={!field.available}
+      disabled={!field.available || disabled}
       aria-label={field.label}
       onChange={(e) => onCommand({ kind: "setChoice", id: field.id, choice: e.target.value })}
     >

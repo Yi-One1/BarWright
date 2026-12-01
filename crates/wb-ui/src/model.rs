@@ -172,6 +172,12 @@ pub struct Toggle {
     ///
     /// **`available == false` 时必须有值**——否则用户看到灰掉的开关却不知道为什么。
     pub unavailable_reason: Option<String>,
+    /// 只有这些开关全部打开时，本开关才可操作（灰显但保持可见）。空 = 不受影响。
+    ///
+    /// 与 [`Self::available`] 的分工：`available` 是"功能本身不可用"、要写明原因；
+    /// 本字段是"总开关关着"这类联动禁用，界面只灰显、不解释原因。
+    /// 用列表是因为存在"总开关 **且** 所属分区都打开才可调"的组合（图标区参数）。
+    pub enabled_when: Vec<ItemId>,
 }
 
 impl Toggle {
@@ -185,6 +191,7 @@ impl Toggle {
             on,
             available: true,
             unavailable_reason: None,
+            enabled_when: Vec::new(),
         }
     }
 
@@ -203,6 +210,7 @@ impl Toggle {
             on,
             available: false,
             unavailable_reason: Some(reason.into()),
+            enabled_when: Vec::new(),
         }
     }
 
@@ -210,6 +218,13 @@ impl Toggle {
     #[must_use]
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    /// 指定"只有这个开关打开时才可操作"（灰显但保持可见）。可多次调用叠加条件。
+    #[must_use]
+    pub fn enabled_when(mut self, toggle: impl Into<ItemId>) -> Self {
+        self.enabled_when.push(toggle.into());
         self
     }
 }
@@ -852,6 +867,10 @@ mod tests {
         assert!(
             row.get("unavailableReason").is_some(),
             "unavailableReason 键必须存在"
+        );
+        assert!(
+            row.get("enabledWhen").is_some(),
+            "enabledWhen 键必须存在（None 也要序列化为 null）"
         );
         assert_eq!(row["label"], "合并任务栏图标");
     }

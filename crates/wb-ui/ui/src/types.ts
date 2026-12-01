@@ -23,6 +23,8 @@ export interface Toggle {
   available: boolean;
   /** `available === false` 时必有值：界面要能回答"为什么它是灰的"。 */
   unavailableReason: string | null;
+  /** 只有这些开关全部打开时才可操作（灰显但保持可见）；空数组 = 不受影响。 */
+  enabledWhen: ToggleId[];
 }
 
 export type Control =
@@ -45,6 +47,8 @@ export interface Field {
   unavailableReason: string | null;
   /** 只有这个开关打开时才显示（只影响显示，值仍然保存）。 */
   visibleWhen: string | null;
+  /** 只有这些开关全部打开时才可操作（灰显但保持可见）。 */
+  enabledWhen: string[];
   control: Control;
 }
 
@@ -58,7 +62,7 @@ export interface ColorPair {
 
 /** 卡片里的一行。顺序即显示顺序。 */
 export type Row =
-  | { kind: "toggle"; id: string; label: string; hint: string | null; on: boolean; available: boolean; unavailableReason: string | null }
+  | { kind: "toggle"; id: string; label: string; hint: string | null; on: boolean; available: boolean; unavailableReason: string | null; enabledWhen: string[] }
   | ({ kind: "field" } & Field)
   | ({ kind: "colors" } & ColorPair);
 

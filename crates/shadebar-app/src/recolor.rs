@@ -70,10 +70,10 @@ pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
     }
 }
 
-/// 由用户配置派生策略（S-10/S-12/S-13/S-14/S-15/S-18）。
+/// 由用户配置派生策略（S-12/S-13/S-14/S-15/S-18）。
 ///
 /// 判定始终是自动的；S-13/S-14/S-15 只影响"暗背景用哪种浅色 / 亮背景用哪种深色"，
-/// 不构成手动指定颜色的路径。
+/// 不构成手动指定颜色的路径。S-10「强制配色方向」已删除：槽位保留但值一律忽略。
 fn policy_from_config(c: &Config) -> PolicyCfg {
     let mut p = PolicyCfg::default();
     p.threshold = c.get(SettingKey::S12) as f32 / 1000.0;
@@ -83,13 +83,6 @@ fn policy_from_config(c: &Config) -> PolicyCfg {
         p.on_dark = argb_to_rgba(c.get(SettingKey::S14));
         p.on_light = argb_to_rgba(c.get(SettingKey::S15));
     }
-    // S-10：强制端色。用"直接返回端色"实现，而不是把阈值推到 0/1 ——
-    // 阈值加减迟滞带后仍会落进区间，实测强制不彻底（v1.1 修）。
-    p.force = match c.get(SettingKey::S10) {
-        1 => 1,
-        2 => 2,
-        _ => 0,
-    };
     p
 }
 
