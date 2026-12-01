@@ -300,7 +300,7 @@ flowchart TB
   - 与 TranslucentTB（横向任务栏条 + 弧形高光）在**轮廓（方 vs 横条）与分割方向（竖 vs 横）**上都不同，满足 A-06。
 - 尺寸：16/20/24/32/40/48/64 × {100%,125%,150%,175%,200%}，按需生成并缓存（`CreateIconIndirect`，38 个 `HBITMAP` 上限，约 120 KB DIB）。
 - S-43 判定色点：右下角 30% 直径实心圆，颜色 = 当前判定色，描边 = 其反色。开启/关闭只叠加绘制差异，不影响主轮廓。
-- exe 文件图标：内嵌 `resources/app.ico`（16/24/32/48/256，256 用 PNG 压缩，合计 ~18 KB），仅用于资源管理器显示。
+- exe 文件图标：C 组起与栏匠统一，内嵌 `resources/barwright.ico`（多尺寸，256 用 PNG 压缩），仅用于资源管理器显示；`resources/app.ico` 保留为历史与生成脚本输入，不再进 exe。
 
 #### D12 单实例
 
@@ -412,7 +412,7 @@ flowchart TB
 | 3 | `rust-toolchain.toml` | 固定 `channel` 与 `x86_64-pc-windows-msvc` | 8 | T01 | L1 |
 | 4 | `build.ps1` | 顺序构建 DLL → 生成 `include_bytes` 输入 → 构建 exe → 文件改名与体积校验 | 90 | T01 | L1 |
 | 5 | `resources/app.rc` | `VERSIONINFO`（1.0.0.0、产品名、原始文件名）+ `ICON` | 45 | T01 | L1 |
-| 6 | `resources/app.ico` | 多尺寸文件图标（二进制） | — | T01 | L1 |
+| 6 | `resources/barwright.ico` | 多尺寸文件图标（二进制）；C 组起随影与栏匠共用，`app.ico` 仅保留为历史 | — | T01 | L1 |
 | 7 | `resources/app.manifest` | `PerMonitorV2`、`asInvoker`、`supportedOS` Win10/11、`longPathAware` | 40 | T01 | L1 |
 | 8 | `resources/i18n/zh-CN.tsv` | 中文文案（420 键） | 440 | T01 | L1 |
 | 9 | `resources/i18n/en.tsv` | 英文文案（420 键） | 440 | T01 | L1 |
@@ -1277,7 +1277,7 @@ sequenceDiagram
 - **复杂度**：3 人日
 
 #### T01.1 工作区与构建骨架
-- **涉及文件**：#1 `Cargo.toml`、#2 `.cargo/config.toml`、#3 `rust-toolchain.toml`、#4 `build.ps1`、#5 `resources/app.rc`、#6 `app.ico`、#7 `app.manifest`
+- **涉及文件**：#1 `Cargo.toml`、#2 `.cargo/config.toml`、#3 `rust-toolchain.toml`、#4 `build.ps1`、#5 `resources/app.rc`、#6 `barwright.ico`（C 组起两产品共用）、#7 `app.manifest`
 - **依赖**：无
 - **完成判据**：`powershell -File build.ps1` 一条命令产出可运行的 `target/release/随影_ShadeBar_v1.0.0.exe`；`dumpbin /headers` 显示静态 CRT（无 `VCRUNTIME140.dll` 导入）；Manifest 含 `PerMonitorV2`；exe 属性"文件版本 = 1.0.0.0"；空壳体积 ≤ 400 KB
 - **复杂度**：1.5 人日

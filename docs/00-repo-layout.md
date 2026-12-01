@@ -4,8 +4,8 @@
 
 ## 1. 一页看懂
 
-`# 现状` 标记当前代码形状。共享壳迁移（旧称「阶段二」）G1–G5b 已完成，
-现在处于窗口换代的 C 组（随影换新窗、删旧窗、统一图标），剩余项见 `progress.md` §4.3。
+`# 现状` 标记当前代码形状。共享壳迁移（旧称「阶段二」）G1–G5b 已完成；
+窗口换代 C 组（随影换新窗、删旧窗、统一图标）已完成；剩余项见 `progress.md` §4.3。
 
 ```text
 BarWright/                     家族仓库：两个产品共用一份代码，各自能单独出包、单独发版
@@ -15,13 +15,13 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 │  ├─ wb-core/                 # 现状 纯逻辑核心：color/engine/win/error + identity + data_dir + feature 契约；将来只加"两产品都要"的东西，不加 UI 与窗口
 │  ├─ wb-glom/                 # 现状 栏匠功能：不合并（注册表 + 广播）+ 隐藏标签（已并入着色载荷，走 IPC reserved[3]），可用性按内部版本判定
 │  ├─ barwright-app/           # 现状 栏匠 exe 0.3.0：常驻托盘 + 单窗口（功能页：任务栏图标 / 颜色自适应；设置页：通用 / 外观 / 关于）；图标 / VERSIONINFO / manifest 已接入；含安装版识别与自动更新（update.rs）
-│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 ui/ tray/ config.rs engine/；着色只剩装配适配层 recolor.rs（载荷内嵌 + 设置换算）
+│  ├─ shadebar-app/            # 现状 随影 exe 1.5.6（开发版）：装配 wb-recolor + wb-ui；保留 tray/ autostart/ config.rs/ engine/（engine 仅 --verify 使用）；旧 ui/ render.rs window.rs 已物理删除
 │  ├─ wb-ui/                   # 现状 共享窗口层：Tauri 2 窗口 + 节清单 + IPC（model/host 两层不依赖 Tauri，可单测）+ 内嵌前端 ui/；关于页有可选的更新卡片（UpdateInfo）
 │  ├─ wb-shell/                # 现状 壳：配置落盘、数据目录文件操作、系统文件夹选择框、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放、HTTPS（WinHTTP）与 SHA-256 已落地；不含窗口
 │  └─ wb-recolor/              # 现状 随影与栏匠共用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
 ├─ payload/                    注入 DLL 源码：ShadeBarTap（随影与栏匠共用，含隐藏标签）+ GlomTap（已停用，源码保留）；build.sh 一次构建
 ├─ installer/                  栏匠 NSIS 安装脚本（barwright.nsi）；由 build.ps1 调 makensis 生成 setup.exe，不属于任何 crate
-├─ resources/                  图标（app.ico / barwright.ico + 生成脚本）、清单（app.manifest / barwright.manifest）、资源脚本（app.rc / barwright.rc）、中英 TSV 文案（按产品组织）
+├─ resources/                  图标（C 组起两产品统一 `barwright.ico`；`app.ico` 仅保留为历史与生成脚本输入）、清单（app.manifest / barwright.manifest）、资源脚本（app.rc / barwright.rc）、中英 TSV 文案（按产品组织）
 ├─ docs/                       需求、架构、发布说明；本文件是布局领域的唯一定义
 ├─ dist/ 与 evidence/          历史出包与真机取证输出，不是源码，删掉不影响构建
 └─ tools/                      验收与取证脚本，只读产物与注册表；compare-exe-builds.py 是 exe 比对专用工具
@@ -34,21 +34,21 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 ## 2. 依赖方向（最重要）
 
 ```text
-                 ┌──────────────────────────────────────────┐
-                 │  shadebar-app        barwright-app       │
-                 └───┬──────────┬────────────┬──────────────┘
-                     │          │            │
-        ┌────────────┘          │            └─────────────┐
-        ▼                       ▼                          ▼
-  ┌───────────┐        ┌───────────────┐          ┌──────────────┐
-  │  wb-shell │        │  wb-recolor   │          │   wb-glom    │
-  └─────┬─────┘        └───────┬───────┘          └──────┬───────┘
-        │                      │                         │
-        └──────────────────────┴─────────┬───────────────┘
-                                         ▼
-                                 ┌───────────────┐
-                                 │    wb-core    │
-                                 └───────────────┘
+                 ┌──────────────────────────────────────────────────┐
+                 │        shadebar-app            barwright-app     │
+                 └──┬──────────┬──────────┬───────────┬─────────────┘
+                    │          │          │           │
+        ┌───────────┘          │          │           └────────────┐
+        ▼                      ▼          ▼                        ▼
+  ┌───────────┐        ┌───────────────┐  ┌──────────────┐  ┌──────────────┐
+  │  wb-shell │        │  wb-recolor   │  │    wb-ui     │  │   wb-glom    │
+  └─────┬─────┘        └───────┬───────┘  └──────┬───────┘  └──────┬───────┘
+        │                      │                 │                 │
+        └──────────────────────┴────────┬────────┴─────────────────┘
+                                        ▼
+                                ┌───────────────┐
+                                │    wb-core    │
+                                └───────────────┘
 ```
 
 `wb-ui` = 两个产品共用的窗口层（只认"节/组/开关"这层抽象，不认识任何功能）；`shadebar-app`/`barwright-app` = 装配点，功能名只允许出现在这两个 `main.rs`；`wb-shell` = 产品无关的壳；`wb-recolor` = 随影的着色；`wb-glom` = 栏匠的不合并与隐藏标签；`wb-core` = 纯逻辑 + identity + Feature 契约。**功能契约的最终形状**（`crates/wb-core/src/feature.rs`，`Availability` 只有 `Ready` 与 `Unsupported(&'static str)` 两态，那句原因要能直接显示给用户）：
