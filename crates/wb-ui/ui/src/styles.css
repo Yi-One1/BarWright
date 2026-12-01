@@ -1,50 +1,49 @@
 /*
  * 栏匠家族共享窗口的视觉层。
  *
- * 定调（用户 2026-12-01 拍板，方向 A）：
- *   暖中性灰 + 橙强调（用户 2026-12-02 改：橙色更贴这套暖底色），
- *   不用冷蓝灰、不用绿色——绿色是 PointHub 的，两个软件放一起会像一个模子；
- *   不画任务栏模拟条、不做预览——效果在任务栏上看，窗口里不重复一遍。
+ * 主题三分工（G4 用户拍板）：
+ *   - 跟随系统 / 浅色模式 / 深色模式 → 与 Windows 11 系统风格一致的中性灰，
+ *     不再用偏橙的底色；
+ *   - 自定义 → 固定浅色底，由 `data-accent` 切到橙 / 粉 / 绿 / 蓝 / 紫五套 tint。
  *
- * 只有这一份样式表，两个产品共用。产品差异只体现在「带哪些节」，
- * 不体现在配色上——同族产品不该长得像两个软件。
+ * `data-accent="system"` 没有单独规则，直接沿用 `:root` 的中性配色。
+ * 只有这一份样式表，两个产品共用；产品差异只体现在「带哪些节」。
  */
 
 :root {
-  /* 底色：暖白，不是纯白。纯白在深色壁纸旁边会发灰。 */
-  --bg: #fbf9f6;
-  --rail: #f2efe9;
+  /* 系统风格（Win11 中性浅色）：跟随系统 / 浅色模式都走这套。 */
+  --bg: #f3f3f3;
+  --rail: #f3f3f3;
   --card: #ffffff;
 
-  --line: #e7e2d9;
-  --line-strong: #d6cfc4;
+  --line: #e5e5e5;
+  --line-strong: #d6d6d6;
 
-  --ink: #201d19;
-  --ink-2: #574f46;
-  --ink-3: #8b8277;
+  --ink: #1a1a1a;
+  --ink-2: #5c5c5c;
+  --ink-3: #8a8a8a;
 
-  /* 强调色：橙。--accent 用于滑块/开关/选中条（大面积），
-     --accent-ink 用于文字（比 #e8730c 深一档，白底上才够对比），
-     --accent-wash 是浅底强调块。 */
-  --accent: #e8730c;
-  --accent-ink: #b45309;
-  --accent-hover: #d9640a;
-  --accent-wash: #fdf0e3;
+  /* 强调色：系统蓝。--accent 用于滑块/开关/选中条（大面积），
+     --accent-ink 用于文字（白底上才够对比），--accent-wash 是浅底强调块。 */
+  --accent: #0067c0;
+  --accent-ink: #005a9e;
+  --accent-hover: #005a9e;
+  --accent-wash: #e8f2fb;
 
-  --warn: #a8621a;
-  --warn-wash: #fdf4e8;
-  --danger: #a33a2c;
-  --danger-wash: #fdf0ee;
-  --danger-line: #f2cbc4;
+  --warn: #9d5d00;
+  --warn-wash: #fff4e5;
+  --danger: #c42b1c;
+  --danger-wash: #fdf3f2;
+  --danger-line: #f3c9c5;
 
-  /* 交互态与装饰色也走变量：深色档只换这些值，组件规则一行不用改。 */
-  --hover: rgba(32, 29, 25, 0.045);
-  --btn-hover: #f7f4ef;
-  --btn-active: #f0ece5;
-  --switch-off: #d5cec3;
-  --mask: rgba(32, 29, 25, 0.32);
-  --scroll-thumb: #d8d2c8;
-  --scroll-thumb-hover: #c4bdb0;
+  /* 交互态与装饰色也走变量：深色档与自定义色只换这些值，组件规则一行不用改。 */
+  --hover: rgba(0, 0, 0, 0.045);
+  --btn-hover: #f7f7f7;
+  --btn-active: #eeeeee;
+  --switch-off: #c9c9c9;
+  --mask: rgba(0, 0, 0, 0.3);
+  --scroll-thumb: #c9c9c9;
+  --scroll-thumb-hover: #b0b0b0;
 
   --radius-card: 12px;
   --radius-ctl: 8px;
@@ -84,85 +83,127 @@ body {
   cursor: default;
 }
 
-/* ---------------------------------------------------------------- 主题色
+/* ---------------------------------------------------------------- 自定义主题
 
-   四套预设。切换只改 `data-accent`，因此**没有任何一处组件需要知道当前是什么颜色**
-   ——新增第五个颜色，只要在这里加一段，外加产品侧的选项表加一行。
+   五套浅色 tint。切换只改 `data-accent`，**没有任何一处组件需要知道当前是什么
+   颜色**——底色、侧栏、卡片、描边、强调色一起换，才不会出现"卡片还是灰的、
+   按钮已经是粉的"。
 
    `--accent-ink` 是"白底上能当文字用"的那一档，比 `--accent` 深；
-   `--accent-wash` 是选中底色。三个值必须一起换，否则会出现"按钮是蓝的、
-   旁边的说明文字还是橙的"。 */
-[data-accent="blue"] {
-  --accent: #2563eb;
-  --accent-ink: #1d4ed8;
-  --accent-hover: #1d4ed8;
-  --accent-wash: #eef4ff;
+   `--accent-wash` 是选中底色。 */
+[data-accent="orange"] {
+  --bg: #fdf6ef;
+  --rail: #f8efe4;
+  --line: #efe2d2;
+  --line-strong: #ddcbb6;
+  --accent: #e8730c;
+  --accent-ink: #b45309;
+  --accent-hover: #d9640a;
+  --accent-wash: #fdf0e3;
+  --btn-hover: #f9f1e8;
+  --btn-active: #f3e8db;
+  --scroll-thumb: #ddcbb6;
+  --scroll-thumb-hover: #c9b39a;
+}
+
+[data-accent="pink"] {
+  --bg: #fdf4f8;
+  --rail: #f9edf3;
+  --line: #f0dce7;
+  --line-strong: #e2c3d4;
+  --accent: #d6336c;
+  --accent-ink: #b02a5b;
+  --accent-hover: #bd2c60;
+  --accent-wash: #fdeef4;
+  --btn-hover: #faf0f5;
+  --btn-active: #f4e6ed;
+  --scroll-thumb: #e2c3d4;
+  --scroll-thumb-hover: #cfa5bc;
 }
 
 [data-accent="green"] {
+  --bg: #f3f8f4;
+  --rail: #eaf3ed;
+  --line: #dbe9df;
+  --line-strong: #c2d8c9;
   --accent: #15803d;
   --accent-ink: #166534;
   --accent-hover: #166534;
   --accent-wash: #eef7f0;
+  --btn-hover: #eff6f1;
+  --btn-active: #e3f0e7;
+  --scroll-thumb: #c2d8c9;
+  --scroll-thumb-hover: #a9c6b2;
+}
+
+[data-accent="blue"] {
+  --bg: #f2f6fc;
+  --rail: #e9f0f9;
+  --line: #dbe6f3;
+  --line-strong: #c3d5ea;
+  --accent: #2563eb;
+  --accent-ink: #1d4ed8;
+  --accent-hover: #1d4ed8;
+  --accent-wash: #eef4ff;
+  --btn-hover: #eff4fb;
+  --btn-active: #e3edf9;
+  --scroll-thumb: #c3d5ea;
+  --scroll-thumb-hover: #a7c1df;
 }
 
 [data-accent="purple"] {
+  --bg: #f7f4fd;
+  --rail: #efeaf9;
+  --line: #e4dcf3;
+  --line-strong: #d0c3ea;
   --accent: #7c5cd6;
   --accent-ink: #6d28d9;
   --accent-hover: #6d28d9;
   --accent-wash: #f3effc;
+  --btn-hover: #f2eefb;
+  --btn-active: #e9e2f7;
+  --scroll-thumb: #d0c3ea;
+  --scroll-thumb-hover: #b9a6df;
 }
 
 /* ---------------------------------------------------------------- 深色
 
-   暖深灰，不用纯黑或冷黑：纯黑在浅色壁纸旁边像一块洞，冷黑会把暖橙衬得发绿。
-   强调色的色相不变，只把「当文字用」的那一档提亮、把浅底强调块压深。
+   中性深灰，与系统深色一致：不用纯黑（在浅色壁纸旁边像一块洞），
+   也不再带暖橙倾向。三级文字与边框必须一起换——只换底色会让说明文字
+   在深色卡片上糊成一片。
 
-   三级文字（ink / ink-2 / ink-3）与边框必须一起换——只换底色会让说明文字
-   在深色卡片上糊成一片，那是最常见的"深色模式能看但难读"。 */
+   深色只与 `data-accent="system"` 同时出现（自定义主题固定浅色底），
+   所以这里不需要按强调色再写组合规则。 */
 [data-theme="dark"] {
-  --bg: #1b1a18;
-  --rail: #161513;
-  --card: #232120;
+  --bg: #202020;
+  --rail: #202020;
+  --card: #2b2b2b;
 
-  --line: #33302c;
-  --line-strong: #45413a;
+  --line: #3a3a3a;
+  --line-strong: #4a4a4a;
 
-  --ink: #f2efe9;
-  --ink-2: #c9c2b8;
-  --ink-3: #948c81;
+  --ink: #f5f5f5;
+  --ink-2: #c8c8c8;
+  --ink-3: #9a9a9a;
 
-  --accent-ink: #f0a35a;
-  --accent-wash: #3a2a18;
+  --accent: #4cc2ff;
+  --accent-ink: #6cd0ff;
+  --accent-hover: #5acaff;
+  --accent-wash: #22384a;
 
-  --warn: #e0a96b;
-  --warn-wash: #35281a;
-  --danger: #f0918a;
-  --danger-wash: #3a2320;
-  --danger-line: #5a3430;
+  --warn: #f0b357;
+  --warn-wash: #3a2f1c;
+  --danger: #ff99a4;
+  --danger-wash: #3a2327;
+  --danger-line: #5a3439;
 
-  --hover: rgba(242, 239, 233, 0.06);
-  --btn-hover: #2b2926;
-  --btn-active: #322f2b;
-  --switch-off: #4a453e;
+  --hover: rgba(255, 255, 255, 0.06);
+  --btn-hover: #323232;
+  --btn-active: #3a3a3a;
+  --switch-off: #4a4a4a;
   --mask: rgba(0, 0, 0, 0.55);
-  --scroll-thumb: #45403a;
-  --scroll-thumb-hover: #5a544c;
-}
-
-[data-theme="dark"][data-accent="blue"] {
-  --accent-ink: #8ab4ff;
-  --accent-wash: #1c2b45;
-}
-
-[data-theme="dark"][data-accent="green"] {
-  --accent-ink: #6fcf8f;
-  --accent-wash: #18301f;
-}
-
-[data-theme="dark"][data-accent="purple"] {
-  --accent-ink: #b9a2f0;
-  --accent-wash: #2a2340;
+  --scroll-thumb: #4a4a4a;
+  --scroll-thumb-hover: #5e5e5e;
 }
 
 /* ---------------------------------------------------------------- 骨架 */

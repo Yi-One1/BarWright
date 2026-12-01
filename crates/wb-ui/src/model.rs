@@ -58,11 +58,11 @@ pub struct Capabilities {
     pub taskbar: bool,
     /// 「颜色」节：自动/固定取色、四处颜色、判定与采样。栏匠与随影都有。
     pub color: bool,
-    /// 「外观」节：主题色。两个产品共用一套窗口，所以都该有。
+    /// 「外观」节：主题与强调色。两个产品共用一套窗口，所以都该有。
     pub appearance: bool,
-    /// 「通用」节：开机自启、关窗行为。
+    /// 「通用」节：开机自启动、启动时最小化、关窗行为与数据目录。
     pub app: bool,
-    /// 「关于」节：版本、数据目录与许可。
+    /// 「关于」节：版本、作者与许可。
     ///
     /// 默认有；产品若把功能页与设置页拆成两份模型，可以把它只放进设置页。
     pub about: bool,
@@ -108,7 +108,7 @@ pub enum SectionId {
     Taskbar,
     /// 文字与图标颜色（含折叠的判定与采样）。
     Color,
-    /// 外观：主题色（将来的深色模式、语言也在这里）。
+    /// 外观：主题与强调色（将来的语言也在这里）。
     Appearance,
     /// 通用：自启、关窗行为、语言、数据目录。
     App,
@@ -147,9 +147,9 @@ impl SectionId {
         match self {
             Self::Taskbar => "图标合并与标签显示。",
             Self::Color => "按壁纸明暗自动决定文字与图标的深浅，可微调判定区域。",
-            Self::Appearance => "窗口的配色。",
-            Self::App => "启动方式与关闭行为。",
-            Self::About => "版本、数据目录与许可。",
+            Self::Appearance => "主题与强调色。",
+            Self::App => "启动、关闭与数据目录。",
+            Self::About => "版本、作者与许可。",
         }
     }
 }
@@ -360,16 +360,17 @@ pub struct Model {
     pub product: ProductInfo,
     /// 按 [`SectionId::ALL`] 顺序排好的节。
     pub sections: Vec<Section>,
-    /// 窗口的强调色：`orange` / `blue` / `green` / `purple`。
+    /// 窗口的强调色：`orange` / `pink` / `green` / `blue` / `purple`。
     ///
-    /// 前端只把它写成根元素上的 `data-accent`，四套配色全在样式表里。
-    /// 窗口层不知道"为什么是这个色"，只知道"这一套窗口用哪个强调色"——
-    /// 加第五个颜色改的是产品侧的选项表，不是这里。
+    /// 只在主题=`custom` 时生效；其余主题下前端用 `system`（系统风格）。
+    /// 前端只把它写成根元素上的 `data-accent`，配色全在样式表里。
+    /// 窗口层不知道"为什么是这个色"，只知道"这一套窗口用哪个强调色"。
     pub accent: String,
-    /// 窗口明暗：`follow` / `light` / `dark`。
+    /// 窗口主题：`follow` / `light` / `dark` / `custom`。
     ///
     /// 前端按它决定 `data-theme`：`follow` 时用 `prefers-color-scheme` 解析成
-    /// 实际明暗，另外两档直接锁定。窗口层不认识"系统主题"这类概念。
+    /// 实际明暗；`custom` 固定浅色底、强调色取 [`Self::accent`]；
+    /// 另两档直接锁定。窗口层不认识"系统主题"这类概念。
     pub theme: String,
 }
 
@@ -872,6 +873,7 @@ mod tests {
             row.get("enabledWhen").is_some(),
             "enabledWhen 键必须存在（None 也要序列化为 null）"
         );
+        // `choiceWhen` 只属于非布尔控件，形状在 `field.rs` 的测试里锁定。
         assert_eq!(row["label"], "合并任务栏图标");
     }
 

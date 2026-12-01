@@ -6,7 +6,7 @@
 //! * **一个 Tauri 窗口**，跑在独立线程上，与栏匠共用同一套前端；窗口内分两页：
 //!   功能页（颜色自适应）与设置页（通用 / 外观 / 关于）；
 //! * 着色本体在 `wb-recolor`，本 crate 只做载荷释放与设置换算（`recolor.rs`）；
-//! * 配置落 `%LOCALAPPDATA%\ShadeBar\config.json`，日志落同目录；
+//! * 配置默认落在**程序所在目录**（用户可改），日志落同目录；
 //! * `--version` / `--main` / `--ui` / `--help` 保留，`--verify` 仍只在 `verify` 特性下编译。
 //!
 //! # 为什么窗口另起一条线程
@@ -33,6 +33,7 @@ mod config;
 mod engine;
 mod ipc_server;
 mod recolor;
+mod storage;
 mod tray;
 mod ui;
 
@@ -46,7 +47,7 @@ use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
 use wb_shell::tray::{is_left_click, is_left_double_click, TRAY_RBUTTONUP};
 use wb_shell::{config_store, logging};
-use wb_ui::{ItemId, Window, WindowSpec};
+use wb_ui::{Window, WindowSpec};
 
 use crate::config::SettingKey;
 use crate::ipc_server::MAIN_WINDOW_CLASS;
@@ -103,6 +104,10 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
         let _ = single_instance::activate_existing(MAIN_WINDOW_CLASS, host::ACTIVATE_MSG);
         return ExitCode::from(EXIT_OK);
     };
+
+    // 数据目录必须早于配置与日志：`App::start` 会读配置，晚一步就会读到旧位置。
+    // 与栏匠共用同一份策略（注册表指针 → exe 目录 → 回退，并迁移旧目录）。
+    storage::prepare();
 
     let mut app = App::start(id);
     let Some(host) = Host::create(MAIN_WINDOW_CLASS) else {

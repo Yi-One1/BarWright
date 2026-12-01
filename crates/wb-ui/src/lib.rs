@@ -33,12 +33,18 @@
 
 #![warn(missing_docs)]
 
+pub mod app_settings;
 pub mod field;
 pub mod host;
 pub mod model;
 pub mod window;
 
-pub use field::{ChoiceOption, Control, Field};
+pub use app_settings::{
+    accent_index, accent_key, accent_options, app_group, appearance_group, close_options,
+    theme_index, theme_key, theme_options, tray_click_index, tray_click_key, tray_click_options,
+    Accent, AppValues, AppearanceValues, CloseAction as AppCloseAction, ThemeChoice, TrayClick,
+};
+pub use field::{ChoiceCondition, ChoiceOption, Control, Field};
 pub use host::{dispatch, set_toggle_value, CloseAction, UiHost, WindowSpec};
 pub use model::{
     assemble, Capabilities, ColorPair, Group, ItemId, Model, ProductInfo, Row, Section,

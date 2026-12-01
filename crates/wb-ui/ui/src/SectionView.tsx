@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { ColorSwatch, FieldRow } from "./FieldRow";
-import type { Field, Row, Section, Toggle, ToggleId, UiCommand } from "./types";
+import type { ChoiceCondition, Field, Row, Section, Toggle, ToggleId, UiCommand } from "./types";
 
 interface Props {
   section: Section;
@@ -23,19 +23,26 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
 
   // 关着的开关 ID 集合：`visibleWhen` 指向它们时整行隐藏。
   const off = new Set<string>();
+  // 每个下拉的当前值：`choiceWhen` 用它判断"主题是不是自定义"这类联动。
+  const choices = new Map<string, string>();
   for (const group of section.groups) {
     for (const row of group.rows) {
       if (row.kind === "toggle" && !row.on) {
         off.add(row.id);
       }
+      if (row.kind === "field" && row.control.kind === "choice") {
+        choices.set(row.id, row.control.value);
+      }
     }
   }
   const shown = (field: Field): boolean =>
     field.visibleWhen === null || !off.has(field.visibleWhen);
-  // 联动禁用：`enabledWhen` 里的开关**全部打开**时才可操作（灰显但不隐藏）。
+  // 联动禁用：`enabledWhen` 里的开关**全部打开**、且 `choiceWhen` 里的下拉
+  // 全部等于指定值时，才可操作（灰显但不隐藏）。
   // 与 `visibleWhen` 是两回事：那个决定显不显示，这个只决定能不能操作。
-  const enabled = (when: string[]): boolean =>
-    when.every((id) => !off.has(id));
+  const enabled = (when: string[], conditions: ChoiceCondition[] = []): boolean =>
+    when.every((id) => !off.has(id)) &&
+    conditions.every((condition) => choices.get(condition.id) === condition.value);
 
   return (
     <>
@@ -76,7 +83,7 @@ interface RowProps {
   onToggle: (id: ToggleId, on: boolean) => void;
   onCommand: (command: UiCommand) => void;
   shown: (field: Field) => boolean;
-  enabled: (when: string[]) => boolean;
+  enabled: (when: string[], conditions?: ChoiceCondition[]) => boolean;
 }
 
 function RowView({ row, busy, onToggle, onCommand, shown, enabled }: RowProps): ReactElement | null {
@@ -92,14 +99,18 @@ function RowView({ row, busy, onToggle, onCommand, shown, enabled }: RowProps): 
   }
   if (row.kind === "field") {
     return shown(row) ? (
-      <FieldRow field={row} disabled={!enabled(row.enabledWhen)} onCommand={onCommand} />
+      <FieldRow
+        field={row}
+        disabled={!enabled(row.enabledWhen, row.choiceWhen)}
+        onCommand={onCommand}
+      />
     ) : null;
   }
   // 两个颜色并排：分两行时用户要来回扫两行才能确认"这是一对"。
   if (!shown(row.dark) || !shown(row.light)) {
     return null;
   }
-  const disabled = !enabled(row.dark.enabledWhen);
+  const disabled = !enabled(row.dark.enabledWhen, row.dark.choiceWhen);
   return (
     <div className={disabled ? "row row-disabled" : "row"}>
       <div className="row-main">

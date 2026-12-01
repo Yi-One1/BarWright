@@ -262,9 +262,17 @@ export default function App(): ReactElement {
 
   // 原生标题栏跟着页面一起换色：跟随系统时交给 Tauri（null），锁定档直接给值。
   const themePreference = model?.theme ?? "follow";
-  // 跟随系统时用媒体查询的结果，另两档就是用户锁定的值。
-  const effectiveTheme =
-    themePreference === "follow" ? (systemDark ? "dark" : "light") : themePreference;
+  const customTheme = themePreference === "custom";
+  // 跟随系统时用媒体查询的结果；自定义固定浅色底（用户要求，不跟系统明暗）。
+  const effectiveTheme = customTheme
+    ? "light"
+    : themePreference === "follow"
+      ? systemDark
+        ? "dark"
+        : "light"
+      : themePreference;
+  // 只有自定义主题用用户挑的强调色，其余三档一律系统风格。
+  const effectiveAccent = customTheme ? (model?.accent ?? "orange") : "system";
   useEffect(() => {
     const native = themePreference === "follow" ? null : themePreference === "dark" ? "dark" : "light";
     void getCurrentWindow()
@@ -362,7 +370,7 @@ export default function App(): ReactElement {
 
   if (model === null) {
     return (
-      <div className="app" data-theme={effectiveTheme}>
+      <div className="app" data-accent="system" data-theme={effectiveTheme}>
         <TitleBar product={null} maximized={maximized} />
         <div className="loading">
           {error === null ? "正在读取设置…" : `读取失败：${error}`}
@@ -387,7 +395,7 @@ export default function App(): ReactElement {
     (section.id === "app" || section.id === "appearance");
 
   return (
-    <div className="app" data-accent={model.accent} data-theme={effectiveTheme}>
+    <div className="app" data-accent={effectiveAccent} data-theme={effectiveTheme}>
       <TitleBar product={model.product} maximized={maximized} />
 
       <div className="shell">

@@ -163,7 +163,8 @@ impl SettingKey {
     pub const fn meta(self) -> SettingMeta {
         match self {
             Self::S01 => SettingMeta::toggle(1),
-            Self::S02 => SettingMeta::toggle(0),
+            // 开机自启动默认开（G4 用户拍板；显式写 0 的旧配置仍保持关）。
+            Self::S02 => SettingMeta::toggle(1),
             Self::S03 => SettingMeta::toggle(1),
             Self::S04 => SettingMeta::dropdown(0, 3),
             Self::S05 => SettingMeta::readonly(),
@@ -212,9 +213,10 @@ impl SettingKey {
             Self::S58 => SettingMeta::color(0xFFFF_FFFF),
             Self::S59 => SettingMeta::color(0xFF00_0000),
             Self::S60 => SettingMeta::slider(45, 0, 100, 1),
-            Self::S61 => SettingMeta::dropdown(0, 4),
-            // 0 跟随系统 / 1 浅色 / 2 深色。
-            Self::S62 => SettingMeta::dropdown(0, 3),
+            // 0 橙 / 1 蓝 / 2 绿 / 3 紫 / 4 粉（落盘下标保持旧映射，粉色追加）。
+            Self::S61 => SettingMeta::dropdown(0, 5),
+            // 0 跟随系统 / 1 浅色 / 2 深色 / 3 自定义。
+            Self::S62 => SettingMeta::dropdown(0, 4),
             // 0 单击打开主界面 / 1 双击打开主界面。
             Self::S63 => SettingMeta::dropdown(0, 2),
         }
@@ -479,7 +481,7 @@ mod tests {
     fn defaults_match_requirements_table() {
         let c = Config::default();
         assert_eq!(c.get(SettingKey::S01), 1);
-        assert_eq!(c.get(SettingKey::S02), 0);
+        assert_eq!(c.get(SettingKey::S02), 1, "开机自启动默认开");
         assert_eq!(c.get(SettingKey::S03), 1);
         assert_eq!(c.get(SettingKey::S04), 0);
         assert_eq!(c.get(SettingKey::S12), 500);

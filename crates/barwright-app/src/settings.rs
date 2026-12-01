@@ -7,6 +7,9 @@
 //! 数组长度与顺序一旦发布就不可变，新增项只能追加在尾部——否则旧配置文件里
 //! 的下标会整体错位，用户升级后会发现"我明明关了的开关自己开了"。
 //!
+//! 键名、选项与默认值来自 [`wb_ui::app_settings`]：随影用的是同一份定义，
+//! 本文件只负责"这些值怎么落盘"。
+//!
 //! 注意总开关**默认关闭**：功能装好不等于启用，用户显式打开才动系统。
 //! （着色项里只有总开关默认关，其余默认开，这样一打开总开关就是一套合理配置。）
 
@@ -15,9 +18,14 @@ use std::path::Path;
 use wb_core::SbResult;
 use wb_recolor::settings::ColorSettings;
 use wb_shell::config_store;
+pub use wb_ui::app_settings::{
+    accent_index, accent_key, theme_index, theme_key, tray_click_index, Accent, CloseAction,
+    ThemeChoice, TrayClick,
+};
+use wb_ui::app_settings;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_TRAY_CLICK + 1;
+pub const ITEM_COUNT: usize = ITEM_START_MINIMIZED + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -34,163 +42,34 @@ pub const ITEM_COLOR_BASE: usize = 2;
 /// 不需要迁移。
 pub const ITEM_ACCENT: usize = ITEM_COLOR_BASE + ColorSettings::TOTAL_COUNT;
 
-/// 开机自启的下标。
+/// 开机自启动的下标。
 ///
-/// 与主题色同理**追加在尾部**：老配置读进来时这一项缺失、取默认（关），
-/// 不需要迁移。
+/// 与主题色同理**追加在尾部**：老配置读进来时这一项缺失、取新默认值（开）。
 pub const ITEM_AUTOSTART: usize = ITEM_ACCENT + 1;
 
 /// 「关闭功能窗口时怎么做」的下标。追加在尾部，缺项取默认（隐藏到托盘）。
 pub const ITEM_CLOSE_ACTION: usize = ITEM_AUTOSTART + 1;
 
-/// 「窗口明暗模式」的下标。追加在尾部，缺项取默认（跟随系统）。
+/// 「窗口主题」的下标。追加在尾部，缺项取默认（跟随系统）。
 pub const ITEM_THEME: usize = ITEM_CLOSE_ACTION + 1;
 
 /// 「托盘左键动作」的下标。追加在尾部，缺项取默认（单击打开主界面）。
 pub const ITEM_TRAY_CLICK: usize = ITEM_THEME + 1;
 
-/// 点功能窗口右上角关闭按钮时的行为。
-///
-/// 只管**功能窗口**：设置窗口关闭永远只是关掉自己。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(i64)]
-pub enum CloseAction {
-    /// 隐藏到托盘，进程继续跑。默认值。
-    #[default]
-    HideToTray = 0,
-    /// 直接退出程序（托盘图标一起消失）。
-    Quit = 1,
-}
+/// 「启动时最小化」的下标。追加在尾部，缺项取默认（开）。
+pub const ITEM_START_MINIMIZED: usize = ITEM_TRAY_CLICK + 1;
 
-impl CloseAction {
-    /// 落盘值。
-    #[must_use]
-    pub const fn index(self) -> i64 {
-        self as i64
-    }
+/// 默认主题色下标。
+pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
 
-    /// 由落盘值还原；越界一律按默认（隐藏到托盘）处理。
-    #[must_use]
-    pub const fn from_index(value: i64) -> Self {
-        if value == Self::Quit as i64 {
-            Self::Quit
-        } else {
-            Self::HideToTray
-        }
-    }
+/// 默认主题下标。
+pub const DEFAULT_THEME: i64 = app_settings::DEFAULT_THEME.index();
 
-    /// 界面/命令里用的稳定键。
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::HideToTray => "hide",
-            Self::Quit => "quit",
-        }
-    }
-
-    /// 由稳定键反查；未知键返回 `None`。
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "hide" => Some(Self::HideToTray),
-            "quit" => Some(Self::Quit),
-            _ => None,
-        }
-    }
-}
-
-/// 关窗行为的选项：`(键, 界面上的名字, 值)`。顺序即下拉顺序。
-pub const CLOSE_OPTIONS: [(&str, &str, CloseAction); 2] = [
-    ("hide", "隐藏到托盘", CloseAction::HideToTray),
-    ("quit", "退出程序", CloseAction::Quit),
-];
-
-/// 主题色选项：`(落盘值用的键, 界面上的名字)`。下标即落盘值。
-pub const ACCENT_OPTIONS: [(&str, &str); 4] = [
-    ("orange", "橙"),
-    ("blue", "蓝"),
-    ("green", "绿"),
-    ("purple", "紫"),
-];
-
-/// 默认主题色：橙（2026-12-01 用户拍板，比紫色更贴暖中性灰底）。
-pub const DEFAULT_ACCENT: i64 = 0;
-
-/// 明暗模式选项：`(落盘值用的键, 界面上的名字)`。下标即落盘值。
-pub const THEME_OPTIONS: [(&str, &str); 3] = [
-    ("follow", "跟随系统"),
-    ("light", "浅色"),
-    ("dark", "深色"),
-];
-
-/// 默认明暗：跟随系统。
-pub const DEFAULT_THEME: i64 = 0;
-
-/// 托盘左键动作：`(落盘值用的键, 界面上的名字)`。下标即落盘值。
-pub const TRAY_CLICK_OPTIONS: [(&str, &str); 2] = [
-    ("single", "单击打开主界面"),
-    ("double", "双击打开主界面"),
-];
-
-/// 默认托盘左键动作：单击。
-pub const DEFAULT_TRAY_CLICK: i64 = 0;
-
-/// 由键反查托盘左键动作的下标；未知键返回 `None`。
-#[must_use]
-pub fn tray_click_index(key: &str) -> Option<i64> {
-    TRAY_CLICK_OPTIONS
-        .iter()
-        .position(|(k, _)| *k == key)
-        .map(|i| i as i64)
-}
-
-/// 由下标取托盘左键动作的键；越界返回默认（单击）。
-#[must_use]
-pub fn tray_click_key(index: i64) -> &'static str {
-    TRAY_CLICK_OPTIONS
-        .get(usize::try_from(index).unwrap_or(usize::MAX))
-        .unwrap_or(&TRAY_CLICK_OPTIONS[0])
-        .0
-}
-
-/// 由键反查明暗模式的下标；未知键返回 `None`。
-#[must_use]
-pub fn theme_index(key: &str) -> Option<i64> {
-    THEME_OPTIONS
-        .iter()
-        .position(|(k, _)| *k == key)
-        .map(|i| i as i64)
-}
-
-/// 由下标取明暗模式的键；越界返回默认（跟随系统）。
-#[must_use]
-pub fn theme_key(index: i64) -> &'static str {
-    THEME_OPTIONS
-        .get(usize::try_from(index).unwrap_or(usize::MAX))
-        .unwrap_or(&THEME_OPTIONS[0])
-        .0
-}
-
-/// 由键反查强调色的下标；未知键返回 `None`。
-#[must_use]
-pub fn accent_index(key: &str) -> Option<i64> {
-    ACCENT_OPTIONS
-        .iter()
-        .position(|(k, _)| *k == key)
-        .map(|i| i as i64)
-}
-
-/// 由下标取键；越界返回默认色。
-#[must_use]
-pub fn accent_key(index: i64) -> &'static str {
-    ACCENT_OPTIONS
-        .get(usize::try_from(index).unwrap_or(0))
-        .unwrap_or(&ACCENT_OPTIONS[0])
-        .0
-}
+/// 默认托盘左键动作下标。
+pub const DEFAULT_TRAY_CLICK: i64 = app_settings::DEFAULT_TRAY_CLICK.index();
 
 /// 栏匠的配置值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     /// 任务栏按钮不合并。
     pub unmerge: bool,
@@ -198,27 +77,49 @@ pub struct Settings {
     pub hide_labels: bool,
     /// 着色功能的布尔项。
     pub color: ColorSettings,
-    /// 主题色下标（见 [`ACCENT_OPTIONS`]）。
+    /// 主题色下标（见 [`Accent`]）。
     pub accent: i64,
-    /// 开机自启。
+    /// 开机自启动。
     pub autostart: bool,
     /// 关闭功能窗口时的行为。
     pub close_action: CloseAction,
-    /// 窗口明暗模式下标（见 [`THEME_OPTIONS`]）。
+    /// 窗口主题下标（见 [`ThemeChoice`]）。
     pub theme: i64,
-    /// 托盘左键动作下标（见 [`TRAY_CLICK_OPTIONS`]）：0 单击、1 双击。
+    /// 托盘左键动作下标（见 [`TrayClick`]）：0 单击、1 双击。
     pub tray_click: i64,
+    /// 启动时最小化（只进托盘）。
+    pub start_minimized: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            unmerge: false,
+            hide_labels: false,
+            color: ColorSettings::default(),
+            accent: DEFAULT_ACCENT,
+            autostart: app_settings::DEFAULT_AUTOSTART,
+            close_action: CloseAction::default(),
+            theme: DEFAULT_THEME,
+            tray_click: DEFAULT_TRAY_CLICK,
+            start_minimized: app_settings::DEFAULT_START_MINIMIZED,
+        }
+    }
 }
 
 impl Settings {
-    /// 由位置数组还原配置；缺项按默认值（关闭）处理。
+    /// 由位置数组还原配置；缺项按默认值处理。
     ///
     /// 缺项不做补齐写回：写回由调用方在用户改动时触发，避免启动即改写用户文件。
+    ///
+    /// 「开机自启动」「启动时最小化」缺失时取**新默认（开）**，而显式写成 0 的
+    /// 仍然保持关——用户的明确选择不能被一次升级覆盖。
     #[must_use]
     pub fn from_values(values: &[i64]) -> Self {
         // 切片越界由 `ColorSettings::from_values` 自己处理（缺项取默认值），
         // 所以旧的两项配置文件读进来仍是"两项按原值、着色按默认"。
         let tail = values.get(ITEM_COLOR_BASE..).unwrap_or(&[]);
+        let defaults = Self::default();
         Self {
             unmerge: is_on(values.get(ITEM_UNMERGE)),
             hide_labels: is_on(values.get(ITEM_HIDE_LABELS)),
@@ -228,22 +129,23 @@ impl Settings {
                 .get(ITEM_ACCENT)
                 .copied()
                 .unwrap_or(DEFAULT_ACCENT)
-                .clamp(0, ACCENT_OPTIONS.len() as i64 - 1),
-            autostart: is_on(values.get(ITEM_AUTOSTART)),
+                .clamp(0, Accent::Pink.index()),
+            autostart: value_or(values.get(ITEM_AUTOSTART), defaults.autostart),
             close_action: CloseAction::from_index(
                 values.get(ITEM_CLOSE_ACTION).copied().unwrap_or(0),
             ),
-            // 越界值夹回选项表范围：手工改坏的配置不该让窗口显示一个不存在的明暗。
+            // 越界值夹回选项表范围：手工改坏的配置不该让窗口显示一个不存在的主题。
             theme: values
                 .get(ITEM_THEME)
                 .copied()
                 .unwrap_or(DEFAULT_THEME)
-                .clamp(0, THEME_OPTIONS.len() as i64 - 1),
+                .clamp(0, ThemeChoice::Custom.index()),
             tray_click: values
                 .get(ITEM_TRAY_CLICK)
                 .copied()
                 .unwrap_or(DEFAULT_TRAY_CLICK)
-                .clamp(0, TRAY_CLICK_OPTIONS.len() as i64 - 1),
+                .clamp(0, TrayClick::Double.index()),
+            start_minimized: value_or(values.get(ITEM_START_MINIMIZED), defaults.start_minimized),
         }
     }
 
@@ -257,6 +159,7 @@ impl Settings {
         values.push(self.close_action.index());
         values.push(self.theme);
         values.push(self.tray_click);
+        values.push(on_off(self.start_minimized));
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -288,6 +191,11 @@ fn is_on(value: Option<&i64>) -> bool {
     value.is_some_and(|v| *v != 0)
 }
 
+/// 缺项时取默认；显式写过就按写下的值。
+fn value_or(value: Option<&i64>, default: bool) -> bool {
+    value.map_or(default, |v| *v != 0)
+}
+
 fn on_off(value: bool) -> i64 {
     if value {
         1
@@ -309,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_both_off() {
+    fn defaults_match_shared_definition() {
         assert_eq!(Settings::default(), Settings::from_values(&[]));
         let values = Settings::default().to_values();
         assert_eq!(values.len(), ITEM_COUNT, "落盘数组长度必须等于项数");
@@ -328,23 +236,24 @@ mod tests {
             "数值与颜色项的默认值必须原样落盘"
         );
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
-        assert_eq!(values[ITEM_AUTOSTART], 0, "开机自启默认关");
+        assert_eq!(values[ITEM_AUTOSTART], 1, "开机自启动默认开");
         assert_eq!(
             values[ITEM_CLOSE_ACTION], 0,
             "关窗行为默认隐藏到托盘"
         );
-        assert_eq!(values[ITEM_THEME], DEFAULT_THEME, "明暗默认跟随系统");
+        assert_eq!(values[ITEM_THEME], DEFAULT_THEME, "主题默认跟随系统");
         assert_eq!(
             values[ITEM_TRAY_CLICK], DEFAULT_TRAY_CLICK,
             "托盘左键默认单击打开主界面"
         );
+        assert_eq!(values[ITEM_START_MINIMIZED], 1, "启动时最小化默认开");
     }
 
-    /// 开机自启与关窗行为必须能原样往返，且未知键不许被猜成某个值。
+    /// 开机自启动与关窗行为必须能原样往返，且未知键不许被猜成某个值。
     #[test]
     fn autostart_and_close_action_roundtrip() {
         let settings = Settings {
-            autostart: true,
+            autostart: false,
             close_action: CloseAction::Quit,
             ..Settings::default()
         };
@@ -367,23 +276,45 @@ mod tests {
         );
     }
 
-    /// 老配置（只到主题色）读进来：两个新项取默认，不判损坏。
+    /// 老配置（只到主题色）读进来：新项取默认，不判损坏。
     #[test]
     fn legacy_config_without_new_items_uses_defaults() {
         let mut values = Settings::default().to_values();
         values.truncate(ITEM_ACCENT + 1);
         let parsed = Settings::from_values(&values);
-        assert!(!parsed.autostart, "缺项时开机自启默认关");
+        assert!(parsed.autostart, "缺项时开机自启动默认开");
         assert_eq!(
             parsed.close_action,
             CloseAction::HideToTray,
             "缺项时关窗行为默认隐藏到托盘"
         );
-        assert_eq!(parsed.theme, DEFAULT_THEME, "缺项时明暗默认跟随系统");
+        assert_eq!(parsed.theme, DEFAULT_THEME, "缺项时主题默认跟随系统");
         assert_eq!(
             parsed.tray_click, DEFAULT_TRAY_CLICK,
             "缺项时托盘左键默认单击"
         );
+        assert!(parsed.start_minimized, "缺项时启动时最小化默认开");
+    }
+
+    /// 显式写成「关」的旧配置不能被升级改成「开」。
+    #[test]
+    fn explicit_off_autostart_is_preserved() {
+        let mut values = Settings::default().to_values();
+        values[ITEM_AUTOSTART] = 0;
+        values[ITEM_START_MINIMIZED] = 0;
+        let parsed = Settings::from_values(&values);
+        assert!(!parsed.autostart, "用户明确关掉的自启必须保持关");
+        assert!(!parsed.start_minimized, "用户明确关掉的最小化必须保持关");
+    }
+
+    /// 启动时最小化必须能原样往返。
+    #[test]
+    fn start_minimized_roundtrips() {
+        let settings = Settings {
+            start_minimized: false,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_values(&settings.to_values()), settings);
     }
 
     /// 托盘左键动作必须能原样往返，未知键不许被猜成某个值。
@@ -394,34 +325,48 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(Settings::from_values(&settings.to_values()), settings);
-        assert_eq!(tray_click_key(settings.tray_click), "double");
+        assert_eq!(TrayClick::from_index(settings.tray_click).key(), "double");
         assert_eq!(tray_click_index("triple"), None);
         // 手工改坏的配置夹回合法范围。
         let mut values = Settings::default().to_values();
         values[ITEM_TRAY_CLICK] = 99;
         assert_eq!(
             Settings::from_values(&values).tray_click,
-            TRAY_CLICK_OPTIONS.len() as i64 - 1
+            TrayClick::Double.index()
         );
     }
 
-    /// 明暗模式必须能原样往返，未知键不许被猜成某个值。
+    /// 主题必须能原样往返，未知键不许被猜成某个值。
     #[test]
     fn theme_roundtrips_and_rejects_unknown() {
         let settings = Settings {
-            theme: theme_index("dark").expect("深色是合法选项"),
+            theme: theme_index("custom").expect("自定义是合法选项"),
             ..Settings::default()
         };
         assert_eq!(Settings::from_values(&settings.to_values()), settings);
-        assert_eq!(theme_key(settings.theme), "dark");
+        assert_eq!(theme_key(settings.theme), "custom");
         assert_eq!(theme_index("sepia"), None);
         // 手工改坏的配置夹回合法范围（99 夹到最后一档）。
         let mut values = Settings::default().to_values();
         values[ITEM_THEME] = 99;
         assert_eq!(
             Settings::from_values(&values).theme,
-            THEME_OPTIONS.len() as i64 - 1
+            ThemeChoice::Custom.index()
         );
+    }
+
+    /// 强调色落盘下标保持旧映射，新增粉色只占下标 4。
+    #[test]
+    fn accent_indices_keep_legacy_meaning() {
+        assert_eq!(accent_index("orange"), Some(0));
+        assert_eq!(accent_index("blue"), Some(1));
+        assert_eq!(accent_index("green"), Some(2));
+        assert_eq!(accent_index("purple"), Some(3));
+        assert_eq!(accent_index("pink"), Some(4));
+        assert_eq!(accent_index("teal"), None);
+        let mut values = Settings::default().to_values();
+        values[ITEM_ACCENT] = 99;
+        assert_eq!(Settings::from_values(&values).accent, Accent::Pink.index());
     }
 
     #[test]

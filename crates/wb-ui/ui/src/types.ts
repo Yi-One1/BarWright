@@ -39,6 +39,12 @@ export interface ChoiceOption {
   label: string;
 }
 
+/** 「某个下拉当前等于某个值」的条件。 */
+export interface ChoiceCondition {
+  id: string;
+  value: string;
+}
+
 export interface Field {
   id: string;
   label: string;
@@ -49,6 +55,8 @@ export interface Field {
   visibleWhen: string | null;
   /** 只有这些开关全部打开时才可操作（灰显但保持可见）。 */
   enabledWhen: string[];
+  /** 只有这些下拉都等于指定值时才可操作（灰显但保持可见）。 */
+  choiceWhen: ChoiceCondition[];
   control: Control;
 }
 
@@ -105,9 +113,12 @@ export interface UpdateInfo {
 export interface Model {
   product: ProductInfo;
   sections: Section[];
-  /** 窗口强调色：`orange` / `blue` / `green` / `purple`。前端只写成一个 data 属性。 */
+  /**
+   * 窗口强调色：`orange` / `pink` / `green` / `blue` / `purple`。
+   * 只在主题=`custom` 时生效；其余主题下前端用 `system`。
+   */
   accent: string;
-  /** 窗口明暗：`follow`（跟随系统）/ `light` / `dark`。 */
+  /** 窗口主题：`follow`（跟随系统）/ `light` / `dark` / `custom`（固定浅色 + 强调色）。 */
   theme: string;
 }
 

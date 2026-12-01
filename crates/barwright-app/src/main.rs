@@ -9,7 +9,7 @@
 //!   左下角「设置」进入设置页，设置页同一位置「返回」；
 //! * 「不合并」= 写系统 `TaskbarGlomLevel=2` 并广播，关闭时还原用户原值；
 //! * 「隐藏标签」= 与着色共用同一个载荷，状态经 IPC 下发；
-//! * 配置落 `%LOCALAPPDATA%\BarWright\config.json`，日志落同目录；
+//! * 配置默认落 **exe 所在目录**（用户可在设置里更改），日志落同目录；
 //! * `--version` / `--status` / `--help` 保留，供脚本与验收使用。
 //!
 //! # 窗口为什么另起一条线程
@@ -153,7 +153,8 @@ fn main() -> ExitCode {
 
 /// 常驻形态：单实例守卫 → 隐藏窗口 → 托盘 → 消息循环。
 ///
-/// `open_view` 有值时，启动完就把对应窗口打开（`--settings` 走这条路）。
+/// `open_view` 有值时，启动完就把对应窗口打开（`--settings` 走这条路）；
+/// 无参数启动时按「启动时最小化」决定要不要打开主界面。
 fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> ExitCode {
     // 守卫必须活到消息循环结束；提前 drop 等于放弃单实例。
     let Some(_guard) = single_instance::acquire(id.mutex) else {
@@ -177,7 +178,16 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
 
     // 窗口必须在消息循环**之前**开：`Host::run` 一旦进去就不再返回，
     // 之后再也没有机会在本线程上执行启动逻辑。
-    if let Some(view) = open_view {
+    //
+    // 无参数启动时按「启动时最小化」决定：开（默认）就只留托盘。
+    let view = open_view.or_else(|| {
+        if app.lock().start_minimized() {
+            None
+        } else {
+            Some(ui::WindowView::Main)
+        }
+    });
+    if let Some(view) = view {
         app.open_view(view);
     }
 

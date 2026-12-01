@@ -86,6 +86,29 @@ impl ChoiceOption {
     }
 }
 
+/// 「某个下拉当前等于某个值」的条件。
+///
+/// 用在"强调色只在主题=自定义时可编辑"这类联动上：界面按它灰显，不隐藏。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChoiceCondition {
+    /// 被观察的下拉控件 ID。
+    pub id: ItemId,
+    /// 期望的当前值。
+    pub value: String,
+}
+
+impl ChoiceCondition {
+    /// 造一个条件。
+    #[must_use]
+    pub fn new(id: impl Into<ItemId>, value: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            value: value.into(),
+        }
+    }
+}
+
 /// 一个非布尔设置项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +133,11 @@ pub struct Field {
     /// 与 [`Self::visible_when`] 的区别：这个不隐藏，只禁用。总开关关闭时，
     /// 其下所有项都靠它灰显——用户看得见现状，但点不动。
     pub enabled_when: Vec<ItemId>,
+    /// 只有这些下拉**当前值都等于指定值**时才可操作（灰显但保持可见）。
+    ///
+    /// 与 [`Self::enabled_when`] 互补：那个看开关的开/关，这个看另一个下拉选到了
+    /// 哪一项。「强调色只在主题=自定义时可编辑」用的就是它。
+    pub choice_when: Vec<ChoiceCondition>,
     /// 控件本体。
     pub control: Control,
 }
@@ -124,6 +152,7 @@ impl Field {
             unavailable_reason: None,
             visible_when: None,
             enabled_when: Vec::new(),
+            choice_when: Vec::new(),
             control,
         }
     }
@@ -139,6 +168,18 @@ impl Field {
     #[must_use]
     pub fn enabled_when(mut self, toggle: impl Into<ItemId>) -> Self {
         self.enabled_when.push(toggle.into());
+        self
+    }
+
+    /// 指定"只有这个下拉等于这个值时才可操作"（灰显但保持可见）。可多次调用叠加条件。
+    #[must_use]
+    pub fn enabled_when_choice(
+        mut self,
+        choice: impl Into<ItemId>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.choice_when
+            .push(ChoiceCondition::new(choice, value));
         self
     }
 
@@ -286,6 +327,25 @@ mod tests {
         .expect("可序列化");
         assert_eq!(p["control"]["kind"], "path");
         assert_eq!(p["control"]["value"], r"C:\Apps\BarWright\");
+    }
+
+    /// 下拉联动条件要出现在 JSON 里，前端才能据此灰显。
+    #[test]
+    fn choice_condition_json_shape_is_stable() {
+        let field = Field::choice(
+            id("appearance.accent"),
+            "强调色",
+            "pink",
+            vec![ChoiceOption::new("pink", "粉")],
+        )
+        .enabled_when_choice("appearance.theme", "custom");
+        let value = serde_json::to_value(&field).expect("可序列化");
+        assert_eq!(value["choiceWhen"][0]["id"], "appearance.theme");
+        assert_eq!(value["choiceWhen"][0]["value"], "custom");
+        // 不设条件时也必须是数组（前端不用区分"键不存在"）。
+        let plain = Field::color(id("c"), "颜色", 0);
+        let value = serde_json::to_value(&plain).expect("可序列化");
+        assert_eq!(value["choiceWhen"], serde_json::json!([]));
     }
 
     /// 种类名要能说人话，命令类型不匹配时报错用得上。

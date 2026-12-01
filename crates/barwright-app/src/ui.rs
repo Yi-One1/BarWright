@@ -39,10 +39,11 @@ use wb_ui::{
     assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
     SectionContent, SectionId, Toggle, UiCommand, UiHost, UpdateInfo,
 };
+use wb_ui::app_settings::{self, AppValues, AppearanceValues};
 use wb_ui::CloseAction as WindowClose;
 
 use crate::autostart;
-use crate::settings::{self, ACCENT_OPTIONS, CLOSE_OPTIONS, THEME_OPTIONS};
+use crate::settings;
 use crate::update;
 
 use crate::VERSION;
@@ -51,19 +52,25 @@ use crate::VERSION;
 ///
 /// 它**不属于着色功能**（`wb-recolor` 不认识窗口配色），所以键不用 `color.` 前缀，
 /// 由本产品自己解释。
-const ACCENT_KEY: &str = "appearance.accent";
+const ACCENT_KEY: &str = wb_ui::app_settings::ACCENT_KEY;
 
 /// 「明暗模式」这一项的稳定键。
-const THEME_KEY: &str = "appearance.theme";
+const THEME_KEY: &str = wb_ui::app_settings::THEME_KEY;
 
 /// 「关闭窗口时怎么做」的稳定键。
-const CLOSE_ACTION_KEY: &str = "app.close-action";
+const CLOSE_ACTION_KEY: &str = wb_ui::app_settings::CLOSE_ACTION_KEY;
 
 /// 「托盘左键动作」的稳定键：单击或双击打开主界面。
-const TRAY_CLICK_KEY: &str = "app.tray-click";
+const TRAY_CLICK_KEY: &str = wb_ui::app_settings::TRAY_CLICK_KEY;
+
+/// 「开机自启动」的稳定键。
+const AUTOSTART_KEY: &str = wb_ui::app_settings::AUTOSTART_KEY;
+
+/// 「启动时最小化」的稳定键。
+const START_MINIMIZED_KEY: &str = wb_ui::app_settings::START_MINIMIZED_KEY;
 
 /// 「数据目录」的稳定键。
-pub(crate) const DATA_DIR_KEY: &str = "app.data-dir";
+pub(crate) const DATA_DIR_KEY: &str = wb_ui::app_settings::DATA_DIR_KEY;
 
 /// 内嵌的着色载荷。与随影是**同一个 DLL**，但释放到栏匠自己的数据目录，
 /// 文件名带栏匠的版本与内容指纹——两个产品各有一份拷贝，互不覆盖。
@@ -88,6 +95,8 @@ pub enum Key {
     HideLabels,
     /// 开机自启动。与任务栏功能无关，所以不受 glom 可用性影响。
     Autostart,
+    /// 启动时最小化（只进托盘）。
+    StartMinimized,
     /// 着色功能的一个布尔开关。
     Color(ColorSwitch),
 }
@@ -99,7 +108,8 @@ impl Key {
         match self {
             Self::Merge => "merge",
             Self::HideLabels => "hide-labels",
-            Self::Autostart => "autostart",
+            Self::Autostart => AUTOSTART_KEY,
+            Self::StartMinimized => START_MINIMIZED_KEY,
             Self::Color(switch) => switch.key(),
         }
     }
@@ -110,7 +120,8 @@ impl Key {
         match id {
             "merge" => Some(Self::Merge),
             "hide-labels" => Some(Self::HideLabels),
-            "autostart" => Some(Self::Autostart),
+            AUTOSTART_KEY => Some(Self::Autostart),
+            START_MINIMIZED_KEY => Some(Self::StartMinimized),
             other => ColorSwitch::from_key(other).map(Self::Color),
         }
     }
@@ -205,7 +216,13 @@ impl Runtime {
                 }
                 autostart::apply(on)?;
                 self.settings.autostart = on;
-                self.persist("开机自启", on);
+                self.persist("开机自启动", on);
+            }
+            Key::StartMinimized => {
+                if on != self.settings.start_minimized {
+                    self.settings.start_minimized = on;
+                    self.persist("启动时最小化", on);
+                }
             }
             Key::Color(switch) => {
                 if let Some(next) = apply_to_settings(self.settings, key, on) {
@@ -274,37 +291,33 @@ impl Runtime {
                 .ok_or_else(|| format!("关窗行为没有「{choice}」这个选项"))?;
             if self.settings.close_action != next {
                 self.settings.close_action = next;
-                let label = CLOSE_OPTIONS
-                    .iter()
-                    .find(|(value, _, _)| *value == next.key())
-                    .map_or(next.key(), |(_, label, _)| *label);
-                self.note("配置", &format!("关闭窗口时 → {label}，已保存"));
+                self.note("配置", &format!("关闭窗口时 → {}，已保存", next.label()));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
             }
             return Ok(());
         }
-        // 主题色是产品自己的选项（窗口层不认识它），所以先在这里拦一道。
+        // 强调色是产品自己的选项（窗口层只把它当普通下拉）。
         if key == ACCENT_KEY {
             let index = settings::accent_index(choice)
-                .ok_or_else(|| format!("主题色没有「{choice}」这个选项"))?;
+                .ok_or_else(|| format!("强调色没有「{choice}」这个选项"))?;
             if self.settings.accent != index {
                 self.settings.accent = index;
-                let label = settings::ACCENT_OPTIONS[index as usize].1;
-                self.note("配置", &format!("主题色 → {label}，已保存"));
+                let label = settings::Accent::from_index(index).label();
+                self.note("配置", &format!("强调色 → {label}，已保存"));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
             }
             return Ok(());
         }
-        // 明暗模式同理：它是产品自己的设置，不属于着色功能。
+        // 主题同理：它是产品自己的设置，不属于着色功能。
         if key == THEME_KEY {
             let index = settings::theme_index(choice)
-                .ok_or_else(|| format!("明暗模式没有「{choice}」这个选项"))?;
+                .ok_or_else(|| format!("主题没有「{choice}」这个选项"))?;
             if self.settings.theme != index {
                 self.settings.theme = index;
-                let label = THEME_OPTIONS[index as usize].1;
-                self.note("配置", &format!("明暗模式 → {label}，已保存"));
+                let label = settings::ThemeChoice::from_index(index).label();
+                self.note("配置", &format!("主题 → {label}，已保存"));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
             }
@@ -316,7 +329,7 @@ impl Runtime {
                 .ok_or_else(|| format!("托盘左键动作没有「{choice}」这个选项"))?;
             if self.settings.tray_click != index {
                 self.settings.tray_click = index;
-                let label = settings::TRAY_CLICK_OPTIONS[index as usize].1;
+                let label = settings::TrayClick::from_index(index).label();
                 self.note("配置", &format!("托盘左键动作 → {label}，已保存"));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
@@ -349,6 +362,12 @@ impl Runtime {
             settings::CloseAction::HideToTray => WindowClose::Hide,
             settings::CloseAction::Quit => WindowClose::Quit,
         }
+    }
+
+    /// 启动时是否只进托盘、不打开窗口。
+    #[must_use]
+    pub fn start_minimized(&self) -> bool {
+        self.settings.start_minimized
     }
 
     /// 更新状态的窗口形态。
@@ -421,11 +440,13 @@ impl Runtime {
                 self.settings.theme = defaults.theme;
             }
             SectionId::App => {
-                if self.settings.autostart {
-                    autostart::apply(false)?;
+                // 自启默认是「开」：恢复默认要把注册表也改过来。
+                if self.settings.autostart != defaults.autostart {
+                    autostart::apply(defaults.autostart)?;
                 }
-                self.settings.autostart = false;
-                self.settings.close_action = settings::CloseAction::HideToTray;
+                self.settings.autostart = defaults.autostart;
+                self.settings.start_minimized = defaults.start_minimized;
+                self.settings.close_action = defaults.close_action;
                 self.settings.tray_click = defaults.tray_click;
             }
             SectionId::About => {
@@ -448,7 +469,8 @@ impl Runtime {
         let label = match key {
             Key::Merge => "合并",
             Key::HideLabels => "隐藏标签",
-            Key::Autostart => "开机自启",
+            Key::Autostart => "开机自启动",
+            Key::StartMinimized => "启动时最小化",
             Key::Color(switch) => switch.label(),
         };
         self.persist(label, on);
@@ -617,6 +639,8 @@ fn apply_to_settings(
         Key::Merge => next.unmerge = !on,
         Key::HideLabels => next.hide_labels = on,
         Key::Autostart => next.autostart = on,
+        // 「启动时最小化」由 `set_key` 自己处理（不在通用映射里）。
+        Key::StartMinimized => return None,
         Key::Color(switch) => {
             if !next.color.set(switch, on) {
                 return None;
@@ -902,21 +926,17 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
 
     // 软件设置：通用（启动与关闭）与外观（主题色）。它们与功能开关在同一个
     // 模型里，由前端按页面分组显示——同一个窗口，不另开进程/窗口。
-    let app = vec![Group::new(
-        "app-behaviour",
-        "启动、关闭与数据",
-        vec![
-            Row::Toggle(autostart_toggle(rt)),
-            Row::Field(close_action_field(rt)),
-            Row::Field(tray_click_field(rt)),
-            Row::Field(data_dir_field()),
-        ],
-    )];
-    let appearance = vec![Group::new(
-        "appearance-theme",
-        "窗口配色",
-        vec![Row::Field(accent_field(rt)), Row::Field(theme_field(rt))],
-    )];
+    let app = vec![app_settings::app_group(&AppValues {
+        autostart: rt.settings.autostart,
+        start_minimized: rt.settings.start_minimized,
+        close_action: rt.settings.close_action,
+        tray_click: settings::TrayClick::from_index(rt.settings.tray_click),
+        data_dir: display_data_dir(),
+    })];
+    let appearance = vec![app_settings::appearance_group(&AppearanceValues {
+        theme: settings::ThemeChoice::from_index(rt.settings.theme),
+        accent: settings::Accent::from_index(rt.settings.accent),
+    })];
 
     assemble(
         product_info(rt),
@@ -945,83 +965,6 @@ fn product_info(rt: &Runtime) -> ProductInfo {
         version: VERSION.to_string(),
         data_dir: display_data_dir(),
     }
-}
-
-/// 开机自启开关。
-fn autostart_toggle(rt: &Runtime) -> Toggle {
-    Toggle::new(
-        ItemId::new(Key::Autostart.id()),
-        "开机自启",
-        rt.settings.autostart,
-    )
-    .with_hint("登录 Windows 后自动启动并常驻托盘。")
-}
-
-/// 关窗行为下拉。
-fn close_action_field(rt: &Runtime) -> Field {
-    let options: Vec<ChoiceOption> = CLOSE_OPTIONS
-        .iter()
-        .map(|(value, label, _)| ChoiceOption::new(*value, *label))
-        .collect();
-    Field::choice(
-        ItemId::new(CLOSE_ACTION_KEY),
-        "关闭窗口时",
-        rt.settings.close_action.key(),
-        options,
-    )
-}
-
-/// 托盘左键动作下拉。
-fn tray_click_field(rt: &Runtime) -> Field {
-    let options: Vec<ChoiceOption> = settings::TRAY_CLICK_OPTIONS
-        .iter()
-        .map(|(value, label)| ChoiceOption::new(*value, *label))
-        .collect();
-    Field::choice(
-        ItemId::new(TRAY_CLICK_KEY),
-        "托盘左键动作",
-        settings::tray_click_key(rt.settings.tray_click),
-        options,
-    )
-}
-
-/// 数据目录：只读路径 + 「打开」/「更改…」按钮。
-///
-/// 路径由 [`config_store::data_dir`] 解析（注册表指针 / exe 目录 / 回退），
-/// 窗口层按普通路径控件渲染，不认识其中的策略。
-fn data_dir_field() -> Field {
-    Field::path(ItemId::new(DATA_DIR_KEY), "数据目录", display_data_dir())
-        .with_hint("配置、日志与载荷都放在这里；更改时会把现有文件全部搬过去。")
-}
-
-/// 主题色下拉：四个预设色。
-///
-/// 选项表在 [`ACCENT_OPTIONS`]（产品侧），窗口层只把它当普通下拉渲染。
-fn accent_field(rt: &Runtime) -> Field {
-    let options: Vec<ChoiceOption> = ACCENT_OPTIONS
-        .iter()
-        .map(|(value, label)| ChoiceOption::new(*value, *label))
-        .collect();
-    Field::choice(
-        ItemId::new(ACCENT_KEY),
-        "强调色",
-        settings::accent_key(rt.settings.accent),
-        options,
-    )
-}
-
-/// 明暗模式下拉：跟随系统 / 浅色 / 深色。
-fn theme_field(rt: &Runtime) -> Field {
-    let options: Vec<ChoiceOption> = THEME_OPTIONS
-        .iter()
-        .map(|(value, label)| ChoiceOption::new(*value, *label))
-        .collect();
-    Field::choice(
-        ItemId::new(THEME_KEY),
-        "明暗模式",
-        settings::theme_key(rt.settings.theme),
-        options,
-    )
 }
 
 fn glom_rows(rt: &Runtime, availability: Availability) -> Vec<Row> {
@@ -1171,8 +1114,8 @@ mod tests {
         // 但 `Key` 仍认它们（旧配置文件里还在），所以这里是"至少"。
         assert_eq!(
             seen,
-            2 + 1 + 3 + 1,
-            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区 + 开机自启"
+            2 + 1 + 3 + 1 + 1,
+            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区 + 开机自启动 + 启动时最小化"
         );
     }
 
@@ -1365,8 +1308,8 @@ mod tests {
         assert_eq!(value, "orange");
         assert_eq!(
             options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
-            vec!["orange", "blue", "green", "purple"],
-            "四个预设色"
+            vec!["orange", "pink", "green", "blue", "purple"],
+            "展示顺序：橙、粉、绿、蓝、紫"
         );
 
         // 改一个、落盘、再读回来。
@@ -1391,7 +1334,7 @@ mod tests {
         assert_eq!(settings::theme_key(parsed.theme), "follow");
     }
 
-    /// 「明暗模式」默认跟随系统、三个选项齐全、改完能读回。
+    /// 「主题」默认跟随系统、四个选项齐全、改完能读回。
     #[test]
     fn theme_defaults_to_follow_and_roundtrips() {
         let mut rt = runtime(false, false);
@@ -1399,39 +1342,39 @@ mod tests {
         assert_eq!(model.theme, "follow", "默认跟随系统");
         let field = model
             .field(&ItemId::new(THEME_KEY))
-            .expect("明暗模式字段必须存在");
+            .expect("主题字段必须存在");
         let Control::Choice { value, options } = &field.control else {
-            panic!("明暗模式必须是下拉");
+            panic!("主题必须是下拉");
         };
         assert_eq!(value, "follow");
         assert_eq!(
             options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
-            vec!["follow", "light", "dark"]
+            vec!["follow", "light", "dark", "custom"]
         );
         rt.set_choice(&ItemId::new(THEME_KEY), "dark").expect("深色");
         assert_eq!(rt.settings.theme, settings::theme_index("dark").expect("深色"));
         assert_eq!(build_model(&rt).theme, "dark");
     }
 
-    /// 未知明暗模式必须被拒绝，且不改配置。
+    /// 未知主题必须被拒绝，且不改配置。
     #[test]
     fn unknown_theme_is_rejected() {
         let mut rt = runtime(false, false);
         let err = rt
             .set_choice(&ItemId::new(THEME_KEY), "sepia")
-            .expect_err("未知明暗模式必须被拒绝");
-        assert!(err.contains("明暗"), "错误要说清楚：{err}");
+            .expect_err("未知主题必须被拒绝");
+        assert!(err.contains("主题"), "错误要说清楚：{err}");
         assert_eq!(rt.settings.theme, 0);
     }
 
-    /// 定一个未知的主题色必须被拒绝，且不改配置。
+    /// 定一个未知的强调色必须被拒绝，且不改配置。
     #[test]
     fn unknown_accent_is_rejected() {
         let mut rt = runtime(false, false);
         let err = rt
             .set_choice(&ItemId::new(ACCENT_KEY), "chartreuse")
-            .expect_err("未知主题色必须被拒绝");
-        assert!(err.contains("主题色"), "错误要说清楚：{err}");
+            .expect_err("未知强调色必须被拒绝");
+        assert!(err.contains("强调色"), "错误要说清楚：{err}");
         assert_eq!(rt.settings.accent, 0, "被拒绝的命令不得改配置");
         assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
     }
@@ -1496,8 +1439,22 @@ mod tests {
                 Row::Colors(p) => p.id.as_str(),
             })
             .collect();
-        assert_eq!(ids, vec!["autostart", CLOSE_ACTION_KEY, TRAY_CLICK_KEY, DATA_DIR_KEY]);
-        assert_eq!(on(&model, "autostart"), Some(false), "开机自启默认关");
+        assert_eq!(
+            ids,
+            vec![
+                AUTOSTART_KEY,
+                START_MINIMIZED_KEY,
+                CLOSE_ACTION_KEY,
+                TRAY_CLICK_KEY,
+                DATA_DIR_KEY,
+            ]
+        );
+        assert_eq!(on(&model, "autostart"), Some(true), "开机自启动默认开");
+        assert_eq!(
+            on(&model, "app.start-minimized"),
+            Some(true),
+            "启动时最小化默认开"
+        );
 
         // 数据目录以只读路径控件出现，值与后端解析出的目录一致。
         let field = model
@@ -1567,7 +1524,8 @@ mod tests {
             settings::CloseAction::HideToTray,
             "通用恢复默认关窗行为"
         );
-        assert!(!rt.settings.autostart, "通用恢复默认关闭开机自启");
+        assert!(rt.settings.autostart, "通用恢复默认开启开机自启动");
+        assert!(rt.settings.start_minimized, "通用恢复默认开启启动时最小化");
         assert_eq!(rt.settings.tray_click, 0, "通用恢复默认单击打开主界面");
         assert!(!rt.settings.unmerge, "恢复通用不许碰任务栏");
         assert!(!rt.settings.hide_labels, "恢复通用不许碰任务栏");
