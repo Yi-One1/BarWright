@@ -14,7 +14,7 @@ BarWright/                     家族仓库：两个产品共用一份代码，�
 ├─ crates/
 │  ├─ wb-core/                 # 现状 纯逻辑核心：color/engine/win/error + identity + feature 契约；将来只加"两产品都要"的东西，不加 UI 与窗口
 │  ├─ wb-glom/                 # 现状 栏匠功能：不合并（注册表 + 广播）+ 隐藏标签（已并入着色载荷，走 IPC reserved[3]），可用性按内部版本判定
-│  ├─ barwright-app/           # 现状 栏匠 exe 0.3.0：常驻托盘 + 功能窗口（任务栏图标 / 颜色自适应）+ 独立设置窗口（通用 / 外观 / 关于）；图标 / VERSIONINFO / manifest 已接入
+│  ├─ barwright-app/           # 现状 栏匠 exe 0.3.0：常驻托盘 + 单窗口（功能页：任务栏图标 / 颜色自适应；设置页：通用 / 外观 / 关于）；图标 / VERSIONINFO / manifest 已接入
 │  ├─ shadebar-app/            # 现状 随影 exe 1.5.6：仍自带 ui/ tray/ config.rs engine/；着色只剩装配适配层 recolor.rs（载荷内嵌 + 设置换算）
 │  ├─ wb-ui/                   # 现状 共享窗口层：Tauri 2 窗口 + 节清单 + IPC（model/host 两层不依赖 Tauri，可单测）+ 内嵌前端 ui/
 │  ├─ wb-shell/                # 现状 壳：配置落盘、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放已落地；不含窗口
