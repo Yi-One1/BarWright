@@ -33,13 +33,17 @@ use wb_recolor::settings::{
     NUMBER_RANGES,
 };
 use wb_recolor::{Hooks, RecolorService};
+use wb_shell::host;
 use wb_shell::{config_store, logging};
 use wb_ui::{
     assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
     SectionContent, SectionId, Toggle, UiCommand, UiHost,
 };
+use wb_ui::CloseAction as WindowClose;
 
-use crate::settings::{self, ACCENT_OPTIONS};
+use crate::autostart;
+use crate::settings::{self, ACCENT_OPTIONS, CLOSE_OPTIONS};
+
 use crate::VERSION;
 
 /// 「主题色」这一项的稳定键。
@@ -47,6 +51,9 @@ use crate::VERSION;
 /// 它**不属于着色功能**（`wb-recolor` 不认识窗口配色），所以键不用 `color.` 前缀，
 /// 由本产品自己解释。
 const ACCENT_KEY: &str = "appearance.accent";
+
+/// 「关闭功能窗口时怎么做」的稳定键。
+const CLOSE_ACTION_KEY: &str = "app.close-action";
 
 /// 内嵌的着色载荷。与随影是**同一个 DLL**，但释放到栏匠自己的数据目录，
 /// 文件名带栏匠的版本与内容指纹——两个产品各有一份拷贝，互不覆盖。
@@ -69,6 +76,8 @@ pub enum Key {
     Merge,
     /// 隐藏任务栏标签。
     HideLabels,
+    /// 开机自启动。与任务栏功能无关，所以不受 glom 可用性影响。
+    Autostart,
     /// 着色功能的一个布尔开关。
     Color(ColorSwitch),
 }
@@ -80,6 +89,7 @@ impl Key {
         match self {
             Self::Merge => "merge",
             Self::HideLabels => "hide-labels",
+            Self::Autostart => "autostart",
             Self::Color(switch) => switch.key(),
         }
     }
@@ -90,6 +100,7 @@ impl Key {
         match id {
             "merge" => Some(Self::Merge),
             "hide-labels" => Some(Self::HideLabels),
+            "autostart" => Some(Self::Autostart),
             other => ColorSwitch::from_key(other).map(Self::Color),
         }
     }
@@ -107,6 +118,8 @@ pub struct Runtime {
     config_version: u64,
     /// 着色服务。`None` = 没在跑（总开关关着，或启动失败）。
     service: Option<RecolorService>,
+    /// 配置落盘路径。`None` = 不落盘（单测用：绝不能改用户真实配置）。
+    config_path: Option<PathBuf>,
 }
 
 impl Runtime {
@@ -119,6 +132,7 @@ impl Runtime {
             settings,
             config_version: 1,
             service: None,
+            config_path: Some(config_store::config_path()),
         }
     }
 
@@ -169,6 +183,16 @@ impl Runtime {
                 } else {
                     self.apply_hide_labels(on);
                 }
+            }
+            Key::Autostart => {
+                // 先把注册表改成功，再记"用户意愿"：写失败时开关必须留在原位，
+                // 不能出现"界面开着、开机却不启动"的假象。
+                if on == self.settings.autostart {
+                    return Ok(());
+                }
+                autostart::apply(on)?;
+                self.settings.autostart = on;
+                self.persist("开机自启", on);
             }
             Key::Color(switch) => {
                 if let Some(next) = apply_to_settings(self.settings, key, on) {
@@ -231,6 +255,22 @@ impl Runtime {
     /// 未知键，或值不在选项里。
     pub fn set_choice(&mut self, id: &ItemId, choice: &str) -> Result<(), String> {
         let key = id.as_str();
+        // 关窗行为是产品自己的选项（窗口层只把它当普通下拉），先在这里拦一道。
+        if key == CLOSE_ACTION_KEY {
+            let next = settings::CloseAction::from_key(choice)
+                .ok_or_else(|| format!("关窗行为没有「{choice}」这个选项"))?;
+            if self.settings.close_action != next {
+                self.settings.close_action = next;
+                let label = CLOSE_OPTIONS
+                    .iter()
+                    .find(|(value, _, _)| *value == next.key())
+                    .map_or(next.key(), |(_, label, _)| *label);
+                self.note("配置", &format!("关闭功能窗口时 → {label}，已保存"));
+                self.config_version = self.config_version.saturating_add(1);
+                self.save_quietly();
+            }
+            return Ok(());
+        }
         // 主题色是产品自己的选项（窗口层不认识它），所以先在这里拦一道。
         if key == ACCENT_KEY {
             let index = settings::accent_index(choice)
@@ -263,6 +303,59 @@ impl Runtime {
         Ok(())
     }
 
+    /// 功能窗口点关闭按钮时该怎么做。设置窗口永远隐藏自己，不读这个值。
+    #[must_use]
+    pub fn close_action(&self) -> WindowClose {
+        match self.settings.close_action {
+            settings::CloseAction::HideToTray => WindowClose::Hide,
+            settings::CloseAction::Quit => WindowClose::Quit,
+        }
+    }
+
+    /// 把某一节恢复成出厂默认值。**只动这一节**，其它节一个字节都不碰。
+    ///
+    /// # Errors
+    ///
+    /// 「关于」没有可恢复的设置；或恢复任务栏开关时功能当前不可用；或注册表写入失败。
+    pub fn reset_section(&mut self, section: SectionId) -> Result<(), String> {
+        let defaults = settings::Settings::default();
+        match section {
+            SectionId::Taskbar => {
+                if !self.ready() {
+                    return Err(format!(
+                        "{} 当前不可用：{}",
+                        GlomFeature.display_name(),
+                        GlomFeature.availability().describe()
+                    ));
+                }
+                self.settings.unmerge = defaults.unmerge;
+                self.settings.hide_labels = defaults.hide_labels;
+                self.apply_merge(!self.settings.unmerge);
+                self.apply_color();
+            }
+            SectionId::Color => {
+                self.settings.color = defaults.color;
+                self.apply_color();
+            }
+            SectionId::Appearance => {
+                self.settings.accent = defaults.accent;
+            }
+            SectionId::App => {
+                if self.settings.autostart {
+                    autostart::apply(false)?;
+                }
+                self.settings.autostart = false;
+                self.settings.close_action = settings::CloseAction::HideToTray;
+            }
+            SectionId::About => {
+                return Err(String::from("「关于」没有可恢复的默认设置"));
+            }
+        }
+        self.config_version = self.config_version.saturating_add(1);
+        self.save_quietly();
+        Ok(())
+    }
+
     /// 把新值写进配置并落盘；值没变就什么都不做。
     ///
     /// **只碰配置，不碰系统**——系统那一步在调用方，测试因此可以只测这一段。
@@ -274,6 +367,7 @@ impl Runtime {
         let label = match key {
             Key::Merge => "合并",
             Key::HideLabels => "隐藏标签",
+            Key::Autostart => "开机自启",
             Key::Color(switch) => switch.label(),
         };
         self.persist(label, on);
@@ -391,23 +485,21 @@ impl Runtime {
 
     /// 只落盘、不写"→ 开/关"那行日志。数值与颜色项用它（值不是布尔，写不出"开/关"）。
     fn save_quietly(&mut self) {
-        if let Err(e) = settings::save(
-            &config_store::config_path(),
-            self.config_version,
-            self.settings,
-        ) {
+        let Some(path) = self.config_path.clone() else {
+            return; // 单测：不碰真实配置。
+        };
+        if let Err(e) = settings::save(&path, self.config_version, self.settings) {
             self.note("配置", &format!("保存失败：{e}"));
         }
     }
 
     fn persist(&mut self, what: &str, on: bool) {
         self.config_version = self.config_version.saturating_add(1);
+        let Some(path) = self.config_path.clone() else {
+            return; // 单测：不碰真实配置。
+        };
         let state = if on { "开" } else { "关" };
-        match settings::save(
-            &config_store::config_path(),
-            self.config_version,
-            self.settings,
-        ) {
+        match settings::save(&path, self.config_version, self.settings) {
             Ok(()) => self.note("配置", &format!("{what} → {state}，已保存")),
             Err(e) => self.note("配置", &format!("{what} → {state}，保存失败：{e}")),
         }
@@ -443,6 +535,7 @@ fn apply_to_settings(
     match key {
         Key::Merge => next.unmerge = !on,
         Key::HideLabels => next.hide_labels = on,
+        Key::Autostart => next.autostart = on,
         Key::Color(switch) => {
             if !next.color.set(switch, on) {
                 return None;
@@ -471,12 +564,39 @@ fn ensure_tap_dll(_id: &ProductIdentity) -> Option<PathBuf> {
     wb_shell::payload::ensure_embedded(&name, TAP_DLL)
 }
 
+/// 一个窗口看到的视图。两个窗口共用同一份运行期状态，但模型不同。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowView {
+    /// 功能窗口：任务栏图标 + 颜色自适应。
+    Main,
+    /// 设置窗口：通用 + 外观 + 关于。
+    Settings,
+}
+
+impl WindowView {
+    /// 窗口标签。与 `wb_ui` 里的常量保持一致（那边是唯一来源）。
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Main => wb_ui::MAIN_LABEL,
+            Self::Settings => wb_ui::SETTINGS_LABEL,
+        }
+    }
+}
+
 /// 窗口那头看到的装配点。
 ///
 /// 它只做两件事：读模型、转发命令。真正的系统操作在 [`Runtime`] 里，
 /// 与托盘共用同一份实现——**两条入口不会各写一套逻辑**。
 pub struct WindowHost {
     runtime: Arc<Mutex<Runtime>>,
+    /// 这个装配点服务哪个窗口。
+    view: WindowView,
+    /// 宿主窗口句柄（整数形态）。功能窗口的「关闭时退出」要靠它把退出消息送回主线程。
+    ///
+    /// 存 `isize` 而不是 `HWND`：`HWND` 是裸指针、不满足 `Send`，而窗口线程的
+    /// 装配点必须 `Send + Sync`。
+    hwnd: Option<isize>,
     /// 前端第一次取模型时置位。用来把"窗口开出来了"和"页面真的渲染了"分开记：
     /// 只有前者成功时日志会停在「设置窗口已打开」，之后再没有下文——
     /// 那正是白屏的样子，排查时没有这一行会走很多弯路。
@@ -486,9 +606,15 @@ pub struct WindowHost {
 impl WindowHost {
     /// 用共享状态造一个装配点。
     #[must_use]
-    pub fn new(runtime: Arc<Mutex<Runtime>>) -> Self {
+    pub fn new(
+        runtime: Arc<Mutex<Runtime>>,
+        view: WindowView,
+        hwnd: Option<isize>,
+    ) -> Self {
         Self {
             runtime,
+            view,
+            hwnd,
             frontend_ready: AtomicBool::new(false),
         }
     }
@@ -506,7 +632,11 @@ impl UiHost for WindowHost {
         if !self.frontend_ready.swap(true, Ordering::Relaxed) {
             self.lock().note("窗口", "前端已就绪（读到了模型）");
         }
-        build_model(&self.lock())
+        let runtime = self.lock();
+        match self.view {
+            WindowView::Main => build_model(&runtime),
+            WindowView::Settings => build_settings_model(&runtime),
+        }
     }
 
     fn command(&self, cmd: UiCommand) -> Result<(), String> {
@@ -516,11 +646,30 @@ impl UiHost for WindowHost {
             UiCommand::SetNumber { id, value } => runtime.set_number(&id, value),
             UiCommand::SetColor { id, argb } => runtime.set_color(&id, argb),
             UiCommand::SetChoice { id, choice } => runtime.set_choice(&id, &choice),
+            UiCommand::ResetSection { section } => runtime.reset_section(section),
         }
     }
 
     fn data_dir(&self) -> Option<PathBuf> {
         data_dir_of(self.lock().id)
+    }
+
+    fn close_action(&self) -> WindowClose {
+        match self.view {
+            // 关窗行为只管功能窗口；设置窗口关闭永远只是关掉自己。
+            WindowView::Main => self.lock().close_action(),
+            WindowView::Settings => WindowClose::Hide,
+        }
+    }
+
+    fn request_quit(&self) {
+        // 窗口线程不能自己退出：托盘图标与系统还原都在主线程上。
+        // 投递一条"托盘退出"命令，让主线程走与菜单完全相同的路径。
+        if self.view == WindowView::Main {
+            if let Some(hwnd) = self.hwnd {
+                host::post_command_raw(hwnd, crate::CMD_QUIT);
+            }
+        }
     }
 }
 
@@ -588,6 +737,37 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
 
     let color = vec![basic, palette, regions];
 
+    assemble(
+        product_info(rt),
+        Capabilities {
+            taskbar: true,
+            color: true,
+            about: false,
+            ..Capabilities::none()
+        },
+        vec![
+            SectionContent::new(SectionId::Taskbar, taskbar),
+            SectionContent::new(SectionId::Color, color),
+        ],
+    )
+    .with_accent(settings::accent_key(rt.settings.accent))
+}
+
+/// 设置窗口的模型：通用 / 外观 / 关于。
+///
+/// 功能开关（任务栏、颜色）不在这里——它们属于功能窗口。同一个产品开两个窗口，
+/// 各自看到自己的那份，互不干扰。
+#[must_use]
+pub fn build_settings_model(rt: &Runtime) -> Model {
+    let app = vec![Group::new(
+        "app-behaviour",
+        "启动与关闭",
+        vec![
+            Row::Toggle(autostart_toggle(rt)),
+            Row::Field(close_action_field(rt)),
+        ],
+    )];
+
     // 外观：只有主题色一项。深色模式与语言将来也落在这一节。
     let appearance = vec![Group::new(
         "appearance-theme",
@@ -596,24 +776,51 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     )];
 
     assemble(
-        ProductInfo {
-            name: rt.id.full_name().to_string(),
-            version: VERSION.to_string(),
-            data_dir: display_data_dir(rt.id),
-        },
+        product_info(rt),
         Capabilities {
-            taskbar: true,
-            color: true,
+            app: true,
             appearance: true,
             ..Capabilities::none()
         },
         vec![
-            SectionContent::new(SectionId::Taskbar, taskbar),
-            SectionContent::new(SectionId::Color, color),
+            SectionContent::new(SectionId::App, app),
             SectionContent::new(SectionId::Appearance, appearance),
         ],
     )
     .with_accent(settings::accent_key(rt.settings.accent))
+}
+
+/// 两个窗口共用的产品信息。
+fn product_info(rt: &Runtime) -> ProductInfo {
+    ProductInfo {
+        name: rt.id.full_name().to_string(),
+        version: VERSION.to_string(),
+        data_dir: display_data_dir(rt.id),
+    }
+}
+
+/// 开机自启开关。
+fn autostart_toggle(rt: &Runtime) -> Toggle {
+    Toggle::new(
+        ItemId::new(Key::Autostart.id()),
+        "开机自启",
+        rt.settings.autostart,
+    )
+    .with_hint("登录 Windows 后自动启动并常驻托盘。")
+}
+
+/// 关窗行为下拉。
+fn close_action_field(rt: &Runtime) -> Field {
+    let options: Vec<ChoiceOption> = CLOSE_OPTIONS
+        .iter()
+        .map(|(value, label, _)| ChoiceOption::new(*value, *label))
+        .collect();
+    Field::choice(
+        ItemId::new(CLOSE_ACTION_KEY),
+        "关闭功能窗口时",
+        rt.settings.close_action.key(),
+        options,
+    )
 }
 
 /// 主题色下拉：四个预设色。
@@ -735,14 +942,17 @@ mod tests {
     use wb_ui::Control;
 
     fn runtime(unmerge: bool, hide_labels: bool) -> Runtime {
-        Runtime::new(
+        let mut rt = Runtime::new(
             &BARWRIGHT,
             settings::Settings {
                 unmerge,
                 hide_labels,
                 ..settings::Settings::default()
             },
-        )
+        );
+        // 单测绝不能写用户的真实配置。
+        rt.config_path = None;
+        rt
     }
 
     fn on(model: &Model, key: &str) -> Option<bool> {
@@ -807,8 +1017,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 3 + 1,
-            "字段数量 = 三个滑块 + 八个分项色 + 三个下拉 + 主题色"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 3,
+            "字段数量 = 三个滑块 + 八个分项色 + 三个下拉"
         );
     }
 
@@ -931,7 +1141,7 @@ mod tests {
             );
             seen += 1;
         }
-        assert_eq!(seen, 5, "任务栏一张 + 颜色三张 + 外观一张");
+        assert_eq!(seen, 4, "功能窗口：任务栏一张 + 颜色三张");
     }
 
     /// 「外观」节：主题色默认橙，四个选项齐全，改完能落盘再读回来。
@@ -941,7 +1151,7 @@ mod tests {
     #[test]
     fn accent_theme_defaults_to_orange_and_roundtrips() {
         let rt = runtime(false, false);
-        let model = build_model_with(&rt, Availability::Ready);
+        let model = build_settings_model(&rt);
         assert_eq!(model.accent, "orange", "默认橙");
 
         let field = model
@@ -990,24 +1200,118 @@ mod tests {
         assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
     }
 
-    /// 栏匠的窗口：任务栏 + 颜色 + 外观 + 关于，没有「程序」。
+    /// 功能窗口只要功能：任务栏 + 颜色；设置与关于都不在这里。
     #[test]
-    fn model_exposes_taskbar_color_and_about() {
+    fn main_model_exposes_only_function_sections() {
         let model = build_model(&runtime(false, false));
+        let ids: Vec<SectionId> = model.sections.iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![SectionId::Taskbar, SectionId::Color]);
+        for hidden in [
+            SectionId::App,
+            SectionId::Appearance,
+            SectionId::About,
+        ] {
+            assert!(
+                !model.has_section(hidden),
+                "{} 应该只出现在设置窗口",
+                hidden.title()
+            );
+        }
+    }
+
+    /// 设置窗口：通用 + 外观 + 关于，顺序固定。
+    #[test]
+    fn settings_model_has_general_appearance_and_about() {
+        let model = build_settings_model(&runtime(false, false));
         let ids: Vec<SectionId> = model.sections.iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
-            vec![
-                SectionId::Taskbar,
-                SectionId::Color,
-                SectionId::Appearance,
-                SectionId::About
-            ]
+            vec![SectionId::App, SectionId::Appearance, SectionId::About]
         );
         assert!(
-            !model.has_section(SectionId::App),
-            "「程序」节要等自启与语言接进来才出现"
+            !model.has_section(SectionId::Taskbar) && !model.has_section(SectionId::Color),
+            "功能开关不该出现在设置窗口"
         );
+        assert_eq!(model.sections[0].title, "通用");
+    }
+
+    /// 「通用」节的两行：开机自启、关闭功能窗口时。顺序即界面顺序。
+    #[test]
+    fn settings_general_group_lists_startup_then_close_behaviour() {
+        let model = build_settings_model(&runtime(false, false));
+        let group = model
+            .sections
+            .iter()
+            .find(|s| s.id == SectionId::App)
+            .and_then(|s| s.groups.first())
+            .expect("通用节必须有一张卡片");
+        let ids: Vec<&str> = group
+            .rows
+            .iter()
+            .map(|row| match row {
+                Row::Toggle(t) => t.id.as_str(),
+                Row::Field(f) => f.id.as_str(),
+                Row::Colors(p) => p.id.as_str(),
+            })
+            .collect();
+        assert_eq!(ids, vec!["autostart", CLOSE_ACTION_KEY]);
+        assert_eq!(on(&model, "autostart"), Some(false), "开机自启默认关");
+    }
+
+    /// 关窗行为的默认值与切换：默认隐藏到托盘，设为「退出程序」后
+    /// 窗口层拿到的是 `Quit`。
+    #[test]
+    fn close_action_follows_settings() {
+        let mut rt = runtime(false, false);
+        assert_eq!(rt.close_action(), WindowClose::Hide);
+        rt.set_choice(&ItemId::new(CLOSE_ACTION_KEY), "quit")
+            .expect("退出程序是合法选项");
+        assert_eq!(rt.settings.close_action, settings::CloseAction::Quit);
+        assert_eq!(rt.close_action(), WindowClose::Quit);
+
+        let err = rt
+            .set_choice(&ItemId::new(CLOSE_ACTION_KEY), "nope")
+            .expect_err("未知行为必须被拒绝");
+        assert!(err.contains("关窗行为"), "错误要说清楚：{err}");
+        assert_eq!(rt.settings.close_action, settings::CloseAction::Quit);
+    }
+
+    /// 恢复默认只动自己那一节：外观变回橙，通用变回默认，任务栏配置不受影响。
+    #[test]
+    fn reset_section_only_touches_its_own_section() {
+        let mut rt = runtime(false, false);
+        rt.settings.accent = 3;
+        rt.settings.close_action = settings::CloseAction::Quit;
+        rt.settings.autostart = true;
+
+        rt.reset_section(SectionId::Appearance).expect("外观可恢复默认");
+        assert_eq!(rt.settings.accent, 0, "外观恢复成默认橙");
+        assert_eq!(
+            rt.settings.close_action,
+            settings::CloseAction::Quit,
+            "恢复外观不许碰通用"
+        );
+
+        rt.reset_section(SectionId::App).expect("通用可恢复默认");
+        assert_eq!(
+            rt.settings.close_action,
+            settings::CloseAction::HideToTray,
+            "通用恢复默认关窗行为"
+        );
+        assert!(!rt.settings.autostart, "通用恢复默认关闭开机自启");
+        assert!(!rt.settings.unmerge, "恢复通用不许碰任务栏");
+        assert!(!rt.settings.hide_labels, "恢复通用不许碰任务栏");
+    }
+
+    /// 「关于」没有可恢复项，必须明确拒绝而不是悄悄成功。
+    #[test]
+    fn reset_about_section_is_rejected() {
+        let mut rt = runtime(false, false);
+        let err = rt
+            .reset_section(SectionId::About)
+            .expect_err("关于没有可恢复的默认值");
+        assert!(err.contains("关于"), "错误要说清楚：{err}");
+        assert_eq!(rt.config_version, 1, "被拒绝的恢复不得落盘");
     }
 
     /// 窗口上看到的开关状态必须就是配置里的值，不能各存一份。

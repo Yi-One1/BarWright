@@ -37,6 +37,7 @@
 // 窗口子系统：双击时不弹控制台；管道里的 stdout 仍可被脚本读到。
 #![windows_subsystem = "windows"]
 
+mod autostart;
 mod icon;
 mod settings;
 mod ui;
@@ -51,7 +52,7 @@ use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
 use wb_shell::tray::{IconPixels, MenuItem, TrayIcon, TrayOutcome, TrayRequest, TRAY_LBUTTONUP};
 use wb_shell::{config_store, logging};
-use wb_ui::{ItemId, Window, WindowSpec};
+use wb_ui::{ItemId, Window, WindowDef, WindowSpec};
 
 /// 本 exe 的版本。**唯一来源是本 crate 的 `Cargo.toml`**，不读 workspace，
 /// 也不读 `wb_core::VERSION`（那是家族共享库的版本，与产品版本不同）。
@@ -70,13 +71,18 @@ const TRAY_UID: u32 = 1;
 const CMD_TOGGLE_UNMERGE: u32 = 1;
 /// 菜单命令：切换「隐藏标签」。
 const CMD_TOGGLE_HIDE_LABELS: u32 = 2;
-/// 菜单命令：打开设置窗口。
+/// 菜单命令：打开功能窗口。
 const CMD_OPEN_WINDOW: u32 = 4;
+/// 菜单命令：打开设置窗口。
+const CMD_SETTINGS: u32 = 5;
 /// 菜单命令：退出。
 ///
 /// 新命令**只能追加编号**，不要重排既有的：编号会随日志与验收记录对账，
-/// 挪一次就再也对不上历史。所以「打开设置」拿 4，退出仍是 3。
-const CMD_QUIT: u32 = 3;
+/// 挪一次就再也对不上历史。所以「打开功能窗口」拿 4、「设置」拿 5，退出仍是 3。
+///
+/// 窗口线程的「关闭时退出」也靠投递这条命令回到主线程（见 `ui::WindowHost`），
+/// 所以它对 crate 内可见。
+pub(crate) const CMD_QUIT: u32 = 3;
 
 /// 身份绑定失败。
 const EXIT_IDENTITY: u8 = 1;
@@ -96,10 +102,10 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         // 无参数 = 常驻托盘（双击 exe 的默认形态）。
-        None => run_app(id, false),
-        // 带着设置窗口启动。给快捷方式用：用户可以把「打开设置」钉到任务栏，
+        None => run_app(id, None),
+        // 带着设置窗口启动。给快捷方式用：用户可以把「设置」钉到任务栏，
         // 一键直达，不必先去点托盘图标。
-        Some("--settings") => run_app(id, true),
+        Some("--settings") => run_app(id, Some(ui::WindowView::Settings)),
         Some("--help" | "-h") => {
             println!("{}", help_text(id));
             ExitCode::SUCCESS
@@ -127,8 +133,8 @@ fn main() -> ExitCode {
 
 /// 常驻形态：单实例守卫 → 隐藏窗口 → 托盘 → 消息循环。
 ///
-/// `open_window` 为真时，启动完就把设置窗口打开（`--settings` 走这条路）。
-fn run_app(id: &'static ProductIdentity, open_window: bool) -> ExitCode {
+/// `open_view` 有值时，启动完就把对应窗口打开（`--settings` 走这条路）。
+fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> ExitCode {
     // 守卫必须活到消息循环结束；提前 drop 等于放弃单实例。
     let Some(_guard) = single_instance::acquire(id.mutex) else {
         // 第二实例：唤醒既有窗口后立即退出。窗口可能尚未建好，投递失败也照常退出。
@@ -145,11 +151,12 @@ fn run_app(id: &'static ProductIdentity, open_window: bool) -> ExitCode {
     app.hwnd = Some(host.hwnd());
     app.ensure_tray();
     app.sync_from_settings();
+    app.reconcile_autostart();
 
     // 窗口必须在消息循环**之前**开：`Host::run` 一旦进去就不再返回，
     // 之后再也没有机会在本线程上执行启动逻辑。
-    if open_window {
-        app.open_window();
+    if let Some(view) = open_view {
+        app.open_view(view);
     }
 
     // 处理函数接管 App 的所有权；消息循环结束时一并释放。
@@ -238,7 +245,11 @@ impl App {
                 HostAction::Continue
             }
             CMD_OPEN_WINDOW => {
-                self.open_window();
+                self.open_view(ui::WindowView::Main);
+                HostAction::Continue
+            }
+            CMD_SETTINGS => {
+                self.open_view(ui::WindowView::Settings);
                 HostAction::Continue
             }
             CMD_QUIT => {
@@ -269,7 +280,8 @@ impl App {
         let settings = self.lock().settings;
         let unmerge_label = String::from("合并任务栏图标");
         let hide_label = String::from("隐藏标签");
-        let window_label = String::from("打开设置…");
+        let window_label = String::from("打开功能窗口…");
+        let settings_label = String::from("设置…");
         let quit_label = String::from("退出");
         let (checked, grayed) = menu_flags(&settings, ready);
         let items = [
@@ -292,6 +304,12 @@ impl App {
                 grayed: false,
             },
             MenuItem {
+                id: CMD_SETTINGS,
+                text: &settings_label,
+                checked: false,
+                grayed: false,
+            },
+            MenuItem {
                 id: CMD_QUIT,
                 text: &quit_label,
                 checked: false,
@@ -310,6 +328,8 @@ impl App {
                 // 界面上的「合并」是落盘位的反：勾选状态 = !unmerge。
                 ui::Key::Merge => !runtime.settings.unmerge,
                 ui::Key::HideLabels => runtime.settings.hide_labels,
+                // 托盘菜单没有「开机自启」项；这里只为穷尽匹配。
+                ui::Key::Autostart => runtime.settings.autostart,
                 ui::Key::Color(switch) => runtime.settings.color.get(switch),
             };
             if let Err(e) = runtime.set_toggle(&ItemId::new(key.id()), !current) {
@@ -321,31 +341,57 @@ impl App {
         self.publish_model();
     }
 
-    /// 打开设置窗口。已经开过就只叫到前面，不重建。
-    fn open_window(&mut self) {
+    /// 打开某个窗口。两个窗口共用一条 Tauri 线程，第一次打开时一起建好，
+    /// 之后只把用户要的那个叫到前面。
+    fn open_view(&mut self, view: ui::WindowView) {
         if let Some(window) = &self.window {
-            window.show();
+            window.show_window(view.label());
             return;
         }
-        let host = Arc::new(ui::WindowHost::new(Arc::clone(&self.runtime)));
-        match Window::open(host, WindowSpec::new(self.id.full_name())) {
+        let hwnd = self.hwnd.map(|h| h.0 as isize);
+        let main_host = Arc::new(ui::WindowHost::new(
+            Arc::clone(&self.runtime),
+            ui::WindowView::Main,
+            hwnd,
+        ));
+        let settings_host = Arc::new(ui::WindowHost::new(
+            Arc::clone(&self.runtime),
+            ui::WindowView::Settings,
+            hwnd,
+        ));
+        let main_spec = WindowSpec::new(self.id.full_name());
+        let settings_spec = WindowSpec::new(format!("{} 设置", self.id.full_name()))
+            .with_label(ui::WindowView::Settings.label())
+            .with_size(920.0, 660.0);
+        let mut defs = vec![
+            WindowDef::new(main_spec, main_host),
+            WindowDef::new(settings_spec, settings_host),
+        ];
+        // 只显示用户要的那个，另一个建好但先藏着——省的以后再建一次 WebView2。
+        for def in &mut defs {
+            def.visible = def.spec.label == view.label();
+        }
+        match Window::open_many(defs) {
             Ok(window) => {
-                window.show();
                 self.window = Some(window);
-                self.note("窗口", "设置窗口已打开");
+                self.note("窗口", &format!("{}已打开", view_name(view)));
             }
-            Err(e) => self.note("窗口", &format!("设置窗口打不开：{e}")),
+            Err(e) => self.note("窗口", &format!("{}打不开：{e}", view_name(view))),
         }
     }
 
-    /// 把当前状态推给窗口（窗口没开着时是空操作）。
+    /// 把当前状态推给两个窗口（窗口没开着时是空操作）。
     fn publish_model(&self) {
-        let model = {
+        let (main, settings) = {
             let runtime = self.lock();
-            ui::build_model(&runtime)
+            (
+                ui::build_model(&runtime),
+                ui::build_settings_model(&runtime),
+            )
         };
         if let Some(window) = &self.window {
-            window.publish(&model);
+            window.publish_to(wb_ui::MAIN_LABEL, &main);
+            window.publish_to(wb_ui::SETTINGS_LABEL, &settings);
         }
     }
 
@@ -353,6 +399,14 @@ impl App {
     fn sync_from_settings(&mut self) {
         let mut runtime = self.lock();
         runtime.sync_from_settings();
+    }
+
+    /// 启动时按配置对齐开机自启项（用户可能挪过 exe 或在任务管理器里禁用了）。
+    fn reconcile_autostart(&mut self) {
+        let want = self.lock().settings.autostart;
+        if autostart::reconcile(want) {
+            self.note("启动", "开机自启项已按配置对齐");
+        }
     }
 
     /// explorer 重启后：注册表设置由系统自己重读，但托盘图标要重挂、
@@ -423,6 +477,14 @@ impl App {
     }
 }
 
+/// 窗口的中文名，只用于日志。
+fn view_name(view: ui::WindowView) -> &'static str {
+    match view {
+        ui::WindowView::Main => "功能窗口",
+        ui::WindowView::Settings => "设置窗口",
+    }
+}
+
 /// 菜单项状态：`(勾选, 灰显)`，下标与菜单顺序一致。
 ///
 /// 功能不可用时不隐藏开关（用户要知道有这个功能），但一律灰显——
@@ -458,7 +520,7 @@ fn status_lines(
     vec![
         format!("产品        : {}", id.full_name()),
         format!("版本        : v{VERSION}"),
-        String::from("启动形态    : 常驻托盘 + 设置窗口（G1）"),
+        String::from("启动形态    : 常驻托盘 + 功能窗口 / 设置窗口"),
         format!("数据目录    : {data_dir}"),
         format!("单实例互斥体: {}", id.mutex),
         format!("激活管道    : {}", id.activate_pipe),
@@ -489,7 +551,7 @@ fn help_text(id: &ProductIdentity) -> String {
     format!(
         "{name} v{version}\n\
          \n\
-         Windows 11 任务栏综合工具（常驻托盘：左键图标打开菜单，菜单里可打开设置窗口）。\n\
+         Windows 11 任务栏综合工具（常驻托盘：左键图标打开菜单，菜单里可打开功能窗口与设置窗口）。\n\
          \n\
          用法:\n\
          \x20 barwright-app             启动并常驻托盘\n\
@@ -517,6 +579,16 @@ mod tests {
             hide_labels: false,
             ..settings::Settings::default()
         }
+    }
+
+    /// 托盘菜单命令号只能追加，不能重排：日志与历史验收记录都按它对账。
+    #[test]
+    fn tray_menu_commands_are_stable() {
+        assert_eq!(CMD_TOGGLE_UNMERGE, 1);
+        assert_eq!(CMD_TOGGLE_HIDE_LABELS, 2);
+        assert_eq!(CMD_QUIT, 3);
+        assert_eq!(CMD_OPEN_WINDOW, 4);
+        assert_eq!(CMD_SETTINGS, 5);
     }
 
     #[test]

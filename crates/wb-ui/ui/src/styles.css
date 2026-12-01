@@ -223,6 +223,82 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------------------------------------------------------------- 设置窗口
+ *
+ * 「返回应用」与搜索只在设置窗口出现（前端按窗口标签判断）。它们放在
+ * 品牌下方、导航上方：用户先用返回离开，或先缩小范围，再选节。
+ */
+
+.settings-back {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 30px;
+  margin: 0 var(--s2) var(--s1);
+  padding: 0 var(--s2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: default;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.settings-back:hover {
+  background: rgba(32, 29, 25, 0.045);
+  color: var(--ink);
+}
+
+.settings-back svg {
+  flex: none;
+}
+
+.settings-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 30px;
+  margin: 0 var(--s2) var(--s2);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--card);
+  color: var(--ink-3);
+}
+
+.settings-search:focus-within {
+  border-color: var(--accent);
+}
+
+.settings-search svg {
+  flex: none;
+}
+
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+}
+
+.settings-search input::placeholder {
+  color: var(--ink-3);
+}
+
+.nav-empty {
+  padding: var(--s2);
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
 /* ---------------------------------------------------------------- 内容区 */
 
 .main {
@@ -237,7 +313,15 @@ body {
 }
 
 .page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s4);
   margin-bottom: var(--s5);
+}
+
+.page-head-text {
+  min-width: 0;
 }
 
 .page-title {
@@ -491,6 +575,44 @@ body {
   height: 100%;
   color: var(--ink-3);
   font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- 二次确认 */
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgba(32, 29, 25, 0.32);
+}
+
+.modal {
+  width: min(400px, calc(100vw - 48px));
+  padding: var(--s5);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: 0 18px 48px rgba(32, 29, 25, 0.22);
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.modal-text {
+  margin: var(--s2) 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.modal-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s5);
 }
 
 /* ---------------------------------------------------------------- 可达性 */

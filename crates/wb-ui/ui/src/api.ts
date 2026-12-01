@@ -20,3 +20,8 @@ export function openDataDir(): Promise<void> {
 export function hideWindow(): Promise<void> {
   return invoke<void>("ui_close");
 }
+
+/** 设置窗口的「返回应用」：收起设置窗口，显示功能窗口。 */
+export function backToApp(): Promise<void> {
+  return invoke<void>("ui_back_to_app");
+}

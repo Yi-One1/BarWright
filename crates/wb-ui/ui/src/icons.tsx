@@ -88,3 +88,22 @@ export const SECTION_ICON: Record<SectionId, () => React.ReactElement> = {
   app: AppIcon,
   about: AboutIcon,
 };
+
+/** 返回：左箭头。设置窗口左上角用。 */
+export function BackIcon() {
+  return (
+    <Frame>
+      <path d="M9.8 3.6 5.4 8l4.4 4.4" />
+    </Frame>
+  );
+}
+
+/** 搜索：放大镜。 */
+export function SearchIcon() {
+  return (
+    <Frame>
+      <circle cx="7.1" cy="7.1" r="3.9" />
+      <path d="m10.1 10.1 3.1 3.1" />
+    </Frame>
+  );
+}

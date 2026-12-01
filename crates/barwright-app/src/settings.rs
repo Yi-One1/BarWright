@@ -17,7 +17,7 @@ use wb_recolor::settings::ColorSettings;
 use wb_shell::config_store;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_ACCENT + 1;
+pub const ITEM_COUNT: usize = ITEM_CLOSE_ACTION + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -33,6 +33,71 @@ pub const ITEM_COLOR_BASE: usize = 2;
 /// **追加在尾部**：老配置只有前面那些项，读进来时这一项缺失、取默认（橙），
 /// 不需要迁移。
 pub const ITEM_ACCENT: usize = ITEM_COLOR_BASE + ColorSettings::TOTAL_COUNT;
+
+/// 开机自启的下标。
+///
+/// 与主题色同理**追加在尾部**：老配置读进来时这一项缺失、取默认（关），
+/// 不需要迁移。
+pub const ITEM_AUTOSTART: usize = ITEM_ACCENT + 1;
+
+/// 「关闭功能窗口时怎么做」的下标。追加在尾部，缺项取默认（隐藏到托盘）。
+pub const ITEM_CLOSE_ACTION: usize = ITEM_AUTOSTART + 1;
+
+/// 点功能窗口右上角关闭按钮时的行为。
+///
+/// 只管**功能窗口**：设置窗口关闭永远只是关掉自己。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i64)]
+pub enum CloseAction {
+    /// 隐藏到托盘，进程继续跑。默认值。
+    #[default]
+    HideToTray = 0,
+    /// 直接退出程序（托盘图标一起消失）。
+    Quit = 1,
+}
+
+impl CloseAction {
+    /// 落盘值。
+    #[must_use]
+    pub const fn index(self) -> i64 {
+        self as i64
+    }
+
+    /// 由落盘值还原；越界一律按默认（隐藏到托盘）处理。
+    #[must_use]
+    pub const fn from_index(value: i64) -> Self {
+        if value == Self::Quit as i64 {
+            Self::Quit
+        } else {
+            Self::HideToTray
+        }
+    }
+
+    /// 界面/命令里用的稳定键。
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::HideToTray => "hide",
+            Self::Quit => "quit",
+        }
+    }
+
+    /// 由稳定键反查；未知键返回 `None`。
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "hide" => Some(Self::HideToTray),
+            "quit" => Some(Self::Quit),
+            _ => None,
+        }
+    }
+}
+
+/// 关窗行为的选项：`(键, 界面上的名字, 值)`。顺序即下拉顺序。
+pub const CLOSE_OPTIONS: [(&str, &str, CloseAction); 2] = [
+    ("hide", "隐藏到托盘", CloseAction::HideToTray),
+    ("quit", "退出程序", CloseAction::Quit),
+];
 
 /// 主题色选项：`(落盘值用的键, 界面上的名字)`。下标即落盘值。
 pub const ACCENT_OPTIONS: [(&str, &str); 4] = [
@@ -74,6 +139,10 @@ pub struct Settings {
     pub color: ColorSettings,
     /// 主题色下标（见 [`ACCENT_OPTIONS`]）。
     pub accent: i64,
+    /// 开机自启。
+    pub autostart: bool,
+    /// 关闭功能窗口时的行为。
+    pub close_action: CloseAction,
 }
 
 impl Settings {
@@ -95,6 +164,10 @@ impl Settings {
                 .copied()
                 .unwrap_or(DEFAULT_ACCENT)
                 .clamp(0, ACCENT_OPTIONS.len() as i64 - 1),
+            autostart: is_on(values.get(ITEM_AUTOSTART)),
+            close_action: CloseAction::from_index(
+                values.get(ITEM_CLOSE_ACTION).copied().unwrap_or(0),
+            ),
         }
     }
 
@@ -104,6 +177,8 @@ impl Settings {
         let mut values = vec![on_off(self.unmerge), on_off(self.hide_labels)];
         values.extend(self.color.to_values());
         values.push(self.accent);
+        values.push(on_off(self.autostart));
+        values.push(self.close_action.index());
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -175,6 +250,52 @@ mod tests {
             "数值与颜色项的默认值必须原样落盘"
         );
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
+        assert_eq!(values[ITEM_AUTOSTART], 0, "开机自启默认关");
+        assert_eq!(
+            values[ITEM_CLOSE_ACTION], 0,
+            "关窗行为默认隐藏到托盘"
+        );
+    }
+
+    /// 开机自启与关窗行为必须能原样往返，且未知键不许被猜成某个值。
+    #[test]
+    fn autostart_and_close_action_roundtrip() {
+        let settings = Settings {
+            autostart: true,
+            close_action: CloseAction::Quit,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_values(&settings.to_values()), settings);
+        assert_eq!(CloseAction::from_key("hide"), Some(CloseAction::HideToTray));
+        assert_eq!(CloseAction::from_key("quit"), Some(CloseAction::Quit));
+        assert_eq!(CloseAction::from_key("nope"), None);
+        assert_eq!(CloseAction::HideToTray.key(), "hide");
+        assert_eq!(CloseAction::Quit.key(), "quit");
+    }
+
+    /// 手工改坏的下标按默认值处理，不能让界面出现一个不存在的行为。
+    #[test]
+    fn broken_close_action_falls_back_to_hide() {
+        let mut values = Settings::default().to_values();
+        values[ITEM_CLOSE_ACTION] = 99;
+        assert_eq!(
+            Settings::from_values(&values).close_action,
+            CloseAction::HideToTray
+        );
+    }
+
+    /// 老配置（只到主题色）读进来：两个新项取默认，不判损坏。
+    #[test]
+    fn legacy_config_without_new_items_uses_defaults() {
+        let mut values = Settings::default().to_values();
+        values.truncate(ITEM_ACCENT + 1);
+        let parsed = Settings::from_values(&values);
+        assert!(!parsed.autostart, "缺项时开机自启默认关");
+        assert_eq!(
+            parsed.close_action,
+            CloseAction::HideToTray,
+            "缺项时关窗行为默认隐藏到托盘"
+        );
     }
 
     #[test]

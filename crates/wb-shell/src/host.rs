@@ -17,8 +17,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, HMENU, MSG,
-    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetWindowLongPtrW, TranslateMessage,
-    GWLP_USERDATA, WM_APP, WM_COMMAND, WM_DESTROY, WNDCLASSW,
+    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetWindowLongPtrW,
+    TranslateMessage, GWLP_USERDATA, WM_APP, WM_COMMAND, WM_DESTROY, WNDCLASSW,
 };
 
 pub use windows::Win32::Foundation::HWND as HostHwnd;
@@ -198,6 +198,28 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
     // SAFETY: 未处理的消息交回系统默认过程。
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
+/// 从任意线程向宿主窗口投递一条菜单命令。
+///
+/// 用途：窗口线程（Tauri）要让主线程执行托盘级操作（例如"关闭时退出"）时，
+/// 走与菜单完全相同的 `WM_COMMAND` 路径，而不是自己另写一套退出逻辑。
+/// `PostMessageW` 是线程安全的，不要求调用方在窗口线程上。
+pub fn post_command(hwnd: HWND, command: u32) {
+    // SAFETY: PostMessageW 只把消息放进目标窗口所在线程的队列；
+    // hwnd 由调用方保证是 [`Host::create`] 创建的窗口。
+    unsafe {
+        let _ = PostMessageW(hwnd, WM_COMMAND, WPARAM(command as usize), LPARAM(0));
+    }
+}
+
+/// [`post_command`] 的整数句柄版本。
+///
+/// 给**不能持有 `HWND`** 的线程用：`HWND` 内部是裸指针，不满足 `Send`，
+/// 而窗口线程的装配点必须 `Send + Sync`。把句柄存成 `isize` 只跨线程搬运一个整数，
+/// 真正投递时再还原成 `HWND`。
+pub fn post_command_raw(hwnd: isize, command: u32) {
+    post_command(HWND(hwnd as *mut std::ffi::c_void), command);
 }
 
 /// 把窗口消息翻译成调用方关心的语义；无关消息返回 `None`。

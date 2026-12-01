@@ -39,9 +39,9 @@ pub mod model;
 pub mod window;
 
 pub use field::{ChoiceOption, Control, Field};
-pub use host::{dispatch, set_toggle_value, UiHost, WindowSpec};
+pub use host::{dispatch, set_toggle_value, CloseAction, UiHost, WindowSpec};
 pub use model::{
     assemble, Capabilities, ColorPair, Group, ItemId, Model, ProductInfo, Row, Section,
     SectionContent, SectionId, Toggle, UiCommand,
 };
-pub use window::Window;
+pub use window::{Window, WindowDef, MAIN_LABEL, SETTINGS_LABEL};

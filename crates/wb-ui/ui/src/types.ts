@@ -95,4 +95,6 @@ export type UiCommand =
   | { kind: "setToggle"; id: ToggleId; on: boolean }
   | { kind: "setNumber"; id: ToggleId; value: number }
   | { kind: "setColor"; id: ToggleId; argb: number }
-  | { kind: "setChoice"; id: ToggleId; choice: string };
+  | { kind: "setChoice"; id: ToggleId; choice: string }
+  /** 把某一节恢复成出厂默认值；只动这一节。 */
+  | { kind: "resetSection"; section: SectionId };

@@ -30,7 +30,7 @@ pub struct ProductInfo {
 /// 这个产品带哪些节。
 ///
 /// 「关于」不受控制——每个产品都有，否则用户连版本号都看不到。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     /// 「任务栏」节：不合并、隐藏标签。**只有栏匠有**。
@@ -39,8 +39,19 @@ pub struct Capabilities {
     pub color: bool,
     /// 「外观」节：主题色。两个产品共用一套窗口，所以都该有。
     pub appearance: bool,
-    /// 「程序」节：开机自启、关窗行为、语言、打开数据目录。
+    /// 「通用」节：开机自启、关窗行为。
     pub app: bool,
+    /// 「关于」节：版本、数据目录与许可。
+    ///
+    /// 默认有；栏匠的**功能窗口**把它关掉，只让设置窗口显示——「关于」属于
+    /// 软件本身的设置，不属于功能。
+    pub about: bool,
+}
+
+impl Default for Capabilities {
+    fn default() -> Self {
+        Self::none()
+    }
 }
 
 impl Capabilities {
@@ -52,6 +63,7 @@ impl Capabilities {
             color: false,
             appearance: false,
             app: false,
+            about: true,
         }
     }
 
@@ -63,12 +75,12 @@ impl Capabilities {
             SectionId::Color => self.color,
             SectionId::Appearance => self.appearance,
             SectionId::App => self.app,
-            SectionId::About => true,
+            SectionId::About => self.about,
         }
     }
 }
 
-/// 左侧导航的一项。枚举顺序**就是**导航顺序。
+/// 左侧导航的一项。导航顺序由 [`SectionId::ALL`] 决定，不是这里的声明顺序。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SectionId {
@@ -86,11 +98,14 @@ pub enum SectionId {
 
 impl SectionId {
     /// 全部节的**固定顺序**。导航按它排，与调用方传内容的顺序无关。
+    ///
+    /// 「通用」排在「外观」之前：软件设置窗口的阅读顺序是"启动与关闭 → 配色 →
+    /// 版本与许可"。功能窗口只带前两节（任务栏 / 颜色），不受这一处影响。
     pub const ALL: [Self; 5] = [
         Self::Taskbar,
         Self::Color,
-        Self::Appearance,
         Self::App,
+        Self::Appearance,
         Self::About,
     ];
 
@@ -101,7 +116,7 @@ impl SectionId {
             Self::Taskbar => "任务栏图标",
             Self::Color => "颜色自适应",
             Self::Appearance => "外观",
-            Self::App => "程序",
+            Self::App => "通用",
             Self::About => "关于",
         }
     }
@@ -113,7 +128,7 @@ impl SectionId {
             Self::Taskbar => "图标合并与标签显示。",
             Self::Color => "按壁纸明暗自动决定文字与图标的深浅，可微调判定区域。",
             Self::Appearance => "窗口的配色。",
-            Self::App => "启动方式、关窗行为与语言。",
+            Self::App => "启动方式与关闭行为。",
             Self::About => "版本、数据目录与许可。",
         }
     }
@@ -465,6 +480,14 @@ pub enum UiCommand {
         /// 目标值。
         on: bool,
     },
+    /// 把某一节的全部项目恢复成出厂默认值。
+    ///
+    /// 只重置这一节；其它节一个字节都不动。命令里带的是**节**而不是控件清单，
+    /// 因为"这一节有哪些默认值"属于装配点，窗口层不该知道。
+    ResetSection {
+        /// 要重置的节。
+        section: SectionId,
+    },
 }
 
 /// 开关的稳定 ID。
@@ -580,6 +603,25 @@ mod tests {
         );
     }
 
+    /// 「关于」可以关掉：栏匠的功能窗口只要功能，不要版本与许可。
+    #[test]
+    fn about_section_can_be_disabled() {
+        let model = assemble(
+            product(),
+            Capabilities {
+                taskbar: true,
+                about: false,
+                ..Capabilities::none()
+            },
+            vec![SectionContent::new(SectionId::Taskbar, taskbar_groups())],
+        );
+        assert_eq!(
+            model.sections.iter().map(|s| s.id).collect::<Vec<_>>(),
+            vec![SectionId::Taskbar],
+            "关掉「关于」后不能再出现它"
+        );
+    }
+
     /// 装配点误把「颜色」的内容递给栏匠时，内容必须被丢掉，而不是挤进别的节。
     #[test]
     fn content_for_disabled_section_is_dropped() {
@@ -612,6 +654,7 @@ mod tests {
             color: true,
             appearance: false,
             app: true,
+            about: true,
         };
         let model = assemble(
             product(),
@@ -643,6 +686,7 @@ mod tests {
                 color: true,
                 appearance: false,
                 app: true,
+                about: true,
             },
             vec![
                 SectionContent::new(SectionId::Taskbar, taskbar_groups()),
@@ -783,6 +827,19 @@ mod tests {
         assert_eq!(back, cmd);
     }
 
+    /// 恢复默认的命令形状：`{"kind":"resetSection","section":"app"}`。
+    #[test]
+    fn reset_section_command_json_shape_is_stable() {
+        let cmd = UiCommand::ResetSection {
+            section: SectionId::App,
+        };
+        let value = serde_json::to_value(&cmd).expect("命令必须可序列化");
+        assert_eq!(value["kind"], "resetSection");
+        assert_eq!(value["section"], "app");
+        let back: UiCommand = serde_json::from_value(value).expect("命令必须可反序列化");
+        assert_eq!(back, cmd);
+    }
+
     /// 模型能原样往返：前端拿到的、和进程再读回来的，是同一份。
     #[test]
     fn model_roundtrips() {
@@ -793,6 +850,7 @@ mod tests {
                 color: true,
                 appearance: false,
                 app: true,
+                about: true,
             },
             vec![SectionContent::new(
                 SectionId::Taskbar,

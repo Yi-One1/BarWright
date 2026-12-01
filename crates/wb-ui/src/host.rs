@@ -12,6 +12,10 @@ use crate::model::{ItemId, Model, Row, UiCommand};
 /// 窗口的尺寸与标题。产品自己决定，本 crate 不猜。
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowSpec {
+    /// 窗口标签。Tauri 用它区分窗口，前端也靠它判断自己是谁。
+    ///
+    /// 默认 `main`；需要第二个窗口时用 [`WindowSpec::with_label`] 换一个。
+    pub label: String,
     /// 窗口标题，通常就是产品全名。
     pub title: String,
     /// 初始宽（逻辑像素）。
@@ -25,10 +29,11 @@ pub struct WindowSpec {
 }
 
 impl WindowSpec {
-    /// 按产品名造一份默认尺寸（880×620，最小 720×520）。
+    /// 按产品名造一份默认尺寸（880×620，最小 720×520），标签为 `main`。
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
         Self {
+            label: String::from("main"),
             title: title.into(),
             width: 880.0,
             height: 620.0,
@@ -36,6 +41,32 @@ impl WindowSpec {
             min_height: 520.0,
         }
     }
+
+    /// 换一个窗口标签。
+    #[must_use]
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// 改初始尺寸（逻辑像素）。
+    #[must_use]
+    pub fn with_size(mut self, width: f64, height: f64) -> Self {
+        self.width = width;
+        self.height = height;
+        self
+    }
+}
+
+/// 点窗口右上角关闭按钮时该怎么做。
+///
+/// 由装配点决定（读用户的「关闭窗口行为」设置），窗口层只负责执行。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseAction {
+    /// 隐藏窗口，进程留在托盘。
+    Hide,
+    /// 请求退出整个程序。窗口层不自己退出，因为托盘与系统还原都在产品线程上。
+    Quit,
 }
 
 /// 装配点必须实现的东西。窗口线程会跨线程调用它，所以要求 `Send + Sync`。
@@ -52,6 +83,17 @@ pub trait UiHost: Send + Sync + 'static {
 
     /// 数据目录。窗口里的"打开数据目录"按钮用。
     fn data_dir(&self) -> Option<PathBuf>;
+
+    /// 点关闭按钮时怎么做。默认隐藏——设置窗口始终用默认值。
+    fn close_action(&self) -> CloseAction {
+        CloseAction::Hide
+    }
+
+    /// 用户要求退出程序时调用。默认什么都不做。
+    ///
+    /// 窗口层不直接退出进程：托盘图标、系统还原都在产品主线程上，
+    /// 必须由装配点把"退出"送回那条线程。
+    fn request_quit(&self) {}
 }
 
 /// 命令的校验 + 执行 + 回新状态。窗口的 IPC 入口与单测走同一条路径。
@@ -106,6 +148,11 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
                     }
                 }
                 other => return Err(expect_kind(field, other, "下拉")),
+            }
+        }
+        UiCommand::ResetSection { section } => {
+            if !current.has_section(*section) {
+                return Err(format!("窗口发来了不存在的分区：{}", section.title()));
             }
         }
     }
@@ -253,7 +300,8 @@ mod tests {
                 // 这里只验证"命令走到了装配点"。
                 UiCommand::SetNumber { .. }
                 | UiCommand::SetColor { .. }
-                | UiCommand::SetChoice { .. } => {}
+                | UiCommand::SetChoice { .. }
+                | UiCommand::ResetSection { .. } => {}
             }
             self.applied.fetch_add(1, Ordering::SeqCst);
             Ok(())
@@ -424,6 +472,31 @@ mod tests {
         .expect_err("未知字段必须被拒绝");
         assert!(err.contains("未知控件"), "错误要说清楚：{err}");
         assert_eq!(host.applied(), 0, "被拒绝的命令不得传给装配点");
+    }
+
+    /// 恢复默认：只接受这个窗口真的有的节。窗口发来别的节一律拒绝，
+    /// 不许把"不认识的节"当成"没东西可重置"而悄悄成功。
+    #[test]
+    fn reset_section_checks_the_section_exists() {
+        let host = FakeHost::new(true);
+        assert!(dispatch(
+            &host,
+            UiCommand::ResetSection {
+                section: SectionId::Taskbar,
+            }
+        )
+        .is_ok());
+        assert_eq!(host.applied(), 1);
+
+        let err = dispatch(
+            &host,
+            UiCommand::ResetSection {
+                section: SectionId::Color,
+            },
+        )
+        .expect_err("模型里没有的节必须被拒绝");
+        assert!(err.contains("不存在的分区"), "错误要说清楚：{err}");
+        assert_eq!(host.applied(), 1, "被拒绝的命令不得传给装配点");
     }
 
     /// `set_toggle_value` 找不到目标时返回 false，不许静默成功。
