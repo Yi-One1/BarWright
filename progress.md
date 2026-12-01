@@ -712,7 +712,8 @@ exe 3430 → **3245 KB**（少了一个 DLL）。
 | 托盘箭头"改了没变"（**误报**） | 箭头一直是白的 | 勿再查箭头 |
 | 以为写入成功就生效 | `SetProperty` 返回 `S_OK` 只代表写进去 | 写完回读画刷 `Color` |
 | 跑完 `cargo test` 机器着色全失效 | 测试启动真实服务 / 写真实注册表 | 已隔离（`6bd7223` 等） |
-| AI 助手里跑 `cargo build/test` 卡死（长时间 0 输出；rustc 起来了但 CPU 恒为 0.1 s） | 该执行环境驱动不了 cargo 的子进程（换目标盘、串行、放开沙箱、换 PowerShell 启动都复现）；且缓存缺包时 `--offline` 等于禁止下载，会直接报 `failed to download` | **构建与测试交给用户在自己的终端跑**；工具里只做改代码与文档，不要反复重试（本轮为此耗掉约一小时） |
+| `cargo` 跑很久、一行输出都没有 | **多半是在等构建目录锁**（上一次 cargo 被打断、孤儿进程还活着），不是编译慢 | 先 `ps` 看有没有残留 `cargo`/`rustc`，杀掉再跑；不要中途 Ctrl+C 或用超时杀 |
+| `failed to download xxx` 但机器有网 | 加了 `--offline`。本机缓存缺过 `async-channel` 一个包，`--offline` 等于禁止下载 | **不要用 `--offline`**；直接 `cargo test --workspace`（增量约 2 s） |
 | 日志证据消失 | `payload.log` 262144 字节轮转 | 取证前先归档 |
 | `HitTest` 恒 `E_INVALIDARG` | 此 Win11 诊断会话下不可用 | 已否决 |
 | 软件在跑、托盘没图标 | 不响应 `TaskbarCreated`；`added` 失败不清零 | 广播补挂 + 失败归零 |
