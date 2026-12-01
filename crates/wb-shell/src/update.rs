@@ -232,7 +232,7 @@ pub struct Candidate {
 #[must_use]
 pub fn check(policy: &Policy, current: &str, installed: bool) -> Status {
     let agent = format!("{}/{current}", policy.user_agent);
-    let mut status = Status {
+    let status = Status {
         state: State::Checking,
         ..Status::idle(current, installed)
     };

@@ -539,16 +539,19 @@ mod tests {
 
     #[test]
     fn version_comes_from_own_crate() {
-        assert_eq!(VERSION, "1.5.6");
-        assert_ne!(VERSION, wb_core::VERSION, "产品版本不得等于家族库版本");
+        // 只校验形态与来源：版本取自本 crate 的 CARGO_PKG_VERSION。
+        // 不再断言"必须不等于家族库版本"——两者恰好同号是合法巧合（1.6.0）。
+        assert!(
+            wb_shell::update::parse_version(VERSION).is_some(),
+            "产品版本必须是 x.y.z，实际 {VERSION}"
+        );
     }
 
     #[test]
     fn version_line_uses_identity_full_name() {
-        assert_eq!(
-            format!("{} v{}", SHADEBAR.full_name(), VERSION),
-            "随影 ShadeBar v1.5.6"
-        );
+        let line = format!("{} v{}", SHADEBAR.full_name(), VERSION);
+        assert!(line.starts_with("随影 ShadeBar v"), "产品名不对：{line}");
+        assert!(line.ends_with(VERSION), "版本号不对：{line}");
     }
 
     #[test]

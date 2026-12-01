@@ -618,8 +618,11 @@ mod tests {
             version_line(&BARWRIGHT),
             format!("栏匠 BarWright v{VERSION}")
         );
-        // 版本必须来自本 crate，不能被随影的版本带动。
-        assert_eq!(VERSION, "0.3.0");
+        // 版本必须来自本 crate，不能被随影的版本带动；形态必须是 x.y.z。
+        assert!(
+            update::parse_version(VERSION).is_some(),
+            "产品版本必须是 x.y.z，实际 {VERSION}"
+        );
         assert_ne!(VERSION, wb_core::VERSION, "产品版本不得等于家族库版本");
     }
 

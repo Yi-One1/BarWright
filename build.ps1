@@ -19,6 +19,7 @@
 #   3. build the FORMAL release (no features): evidence/visual/png + --verify
 #      branch are NOT compiled (requirement baseline v1.4 section 7 / K-07)
 #   4. copy to dist\<cn product name><en product name>_v<ver>.exe  (keep prior versions)
+#      and build dist\<cn product name><en product name>_v<ver>_setup.exe (NSIS)
 #   5. run the gates on the formal artifact (hard limit 4096 KB)
 #   6. build the VERIFY artifact (--features verify) into dist\verify\
 #      and run the SAME gates on it (task #9: two profiles, one gate set)
@@ -43,7 +44,7 @@
 #   -Clean        run cargo clean first
 #   -SkipChecks   skip gates (local quick runs only; never for a release)
 #   -SkipVerify   skip the verify artifact
-#   -SkipInstaller  barwright only: do not build the NSIS setup exe
+#   -SkipInstaller  do not build the NSIS setup exe
 #   -SoftLimitKb  soft size warning, default 400
 #
 # ---------------------------------------------------------------------------
@@ -158,22 +159,20 @@ $enNames = @{
 }
 $productCn = $cnNames[$Product]
 $productEn = $enNames[$Product]
-# Artifact name: <cn product name><en product name>_v<version>.exe
+# Artifact names (BOTH products, same scheme):
+#   <cn product name><en product name>_v<version>.exe        portable
+#   <cn product name><en product name>_v<version>_setup.exe  NSIS installer
 # No underscore between the Chinese and English halves, so it matches the
-# already-published v1.3.0 asset name and the documented download name.
-#
-# barwright follows the B2 asset naming (progress.md section 2.20):
-#   BarWright_v<version>_portable.exe  (the exe itself)
-#   BarWright_v<version>_setup.exe     (NSIS installer, built below)
-# Both get a .sha256 sidecar; the updater refuses to install without one.
-if ($isShadebar) {
-    $productBase = "${productCn}${productEn}_v$version"
-} else {
-    $productBase = "${productEn}_v${version}_portable"
-}
+# already-published asset names and the documented download names.
+# Both files get a .sha256 sidecar; the updater refuses to install without one.
+# The installer file name is also produced by installer\<product>.nsi (OutFile),
+# so $setupName below must stay in sync with those two scripts.
+$productBase = "${productCn}${productEn}_v$version"
+$setupName = "${productBase}_setup.exe"
 
 $distDir = Join-Path $Root 'dist'
 $distExe = Join-Path $distDir "$productBase.exe"
+$distSetup = Join-Path $distDir $setupName
 $verifyDir = Join-Path $distDir 'verify'
 $verifyExe = Join-Path $verifyDir "${productBase}_verify.exe"
 
@@ -409,12 +408,12 @@ if ($SkipChecks) {
 foreach ($f in (Invoke-Gates $gatedExe 'formal' $isShadebar)) { $allFailures.Add($f) }
 
 # ---------------------------------------------------------------------------
-# 6b. NSIS installer + SHA256 sidecars (barwright only)
+# 6b. NSIS installer + SHA256 sidecars (both products)
 #
-# The updater (crates/barwright-app/src/update.rs) looks for
-#   BarWright_v<ver>_setup.exe  and  BarWright_v<ver>_setup.exe.sha256
-# on the matching GitHub release (tag prefix barwright-v). Both must be
-# produced here; without the sidecar the app deliberately refuses to install.
+# Each product's updater looks for
+#   <cn><en>_v<ver>_setup.exe  and  <cn><en>_v<ver>_setup.exe.sha256
+# on its own GitHub release. Both must be produced here; without the sidecar
+# the app deliberately refuses to install.
 #
 # makensis ships inside Tauri's NSIS cache on this machine; no download is
 # needed. Falling back to a system NSIS install keeps CI usable.
@@ -427,49 +426,52 @@ function Write-Checksum([string]$File) {
     }
     $hash = (Get-FileHash -Algorithm SHA256 -Path $File).Hash.ToLower()
     $name = Split-Path -Leaf $File
-    Set-Content -Path $side -Value "$hash  $name" -Encoding Ascii
+    # UTF-8 WITHOUT BOM: the file name may contain Chinese characters, and the
+    # app parses the first whitespace token as the hash. A BOM would stick to
+    # the hash and make every verification fail. -Encoding Ascii would turn the
+    # Chinese name into '?' (see the 1.6.0 / 0.4.0 incident).
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($side, "$hash  $name", $utf8)
     Write-Host "    $side"
 }
 
-if (-not $isShadebar) {
-    Write-Checksum $distExe
-    if (-not $SkipInstaller) {
-        Write-Step 'NSIS installer (barwright)'
-        $makensisCandidates = @(
-            (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\makensis.exe'),
-            (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'),
-            (Join-Path $env:ProgramFiles 'NSIS\makensis.exe')
-        )
-        $makensis = $makensisCandidates |
-            Where-Object { $_ -and (Test-Path $_) } |
-            Select-Object -First 1
-        if (-not $makensis) {
-            Fail 'makensis.exe not found. Install NSIS 3 (or let Tauri download it).'
-        }
-        Write-Host "    makensis: $makensis"
-
-        # Build into target\ (ASCII path, gitignored), then apply the dist
-        # archive rule: never overwrite an existing published setup.
-        $setupDir = Join-Path $Root 'target\nsis'
-        if (-not (Test-Path $setupDir)) { New-Item -ItemType Directory -Path $setupDir | Out-Null }
-        $nsi = Join-Path $Root 'installer\barwright.nsi'
-        & $makensis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSRCEXE=$built" "/DOUTDIR=$setupDir" $nsi
-        if ($LASTEXITCODE -ne 0) { Fail 'NSIS installer build failed' }
-        $setupNew = Join-Path $setupDir "BarWright_v${version}_setup.exe"
-        if (-not (Test-Path $setupNew)) { Fail "installer not produced: $setupNew" }
-
-        $setupDist = Join-Path $distDir "BarWright_v${version}_setup.exe"
-        if (Test-Path $setupDist) {
-            $setupKept = Join-Path $distDir "BarWright_v${version}_setup.new.exe"
-            Copy-Item $setupNew $setupKept -Force
-            Write-Host "    [keep] same-version installer already exists: $setupDist"
-            Write-Host "    [new ] this build was saved as: $setupKept"
-        } else {
-            Copy-Item $setupNew $setupDist -Force
-            Write-Host "    $setupDist"
-        }
-        Write-Checksum $setupDist
+Write-Checksum $distExe
+if (-not $SkipInstaller) {
+    Write-Step "NSIS installer ($Product)"
+    $makensisCandidates = @(
+        (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\makensis.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'),
+        (Join-Path $env:ProgramFiles 'NSIS\makensis.exe')
+    )
+    $makensis = $makensisCandidates |
+        Where-Object { $_ -and (Test-Path $_) } |
+        Select-Object -First 1
+    if (-not $makensis) {
+        Fail 'makensis.exe not found. Install NSIS 3 (or let Tauri download it).'
     }
+    Write-Host "    makensis: $makensis"
+
+    # Build into target\ (ASCII path, gitignored), then apply the dist
+    # archive rule: never overwrite an existing published setup.
+    $setupDir = Join-Path $Root 'target\nsis'
+    if (-not (Test-Path $setupDir)) { New-Item -ItemType Directory -Path $setupDir | Out-Null }
+    $nsi = Join-Path $Root "installer\$Product.nsi"
+    if (-not (Test-Path $nsi)) { Fail "installer script not found: $nsi" }
+    & $makensis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSRCEXE=$built" "/DOUTDIR=$setupDir" $nsi
+    if ($LASTEXITCODE -ne 0) { Fail 'NSIS installer build failed' }
+    $setupNew = Join-Path $setupDir $setupName
+    if (-not (Test-Path $setupNew)) { Fail "installer not produced: $setupNew" }
+
+    if (Test-Path $distSetup) {
+        $setupKept = Join-Path $distDir "$($productBase)_setup.new.exe"
+        Copy-Item $setupNew $setupKept -Force
+        Write-Host "    [keep] same-version installer already exists: $distSetup"
+        Write-Host "    [new ] this build was saved as: $setupKept"
+    } else {
+        Copy-Item $setupNew $distSetup -Force
+        Write-Host "    $distSetup"
+    }
+    Write-Checksum $distSetup
 }
 
 # ---------------------------------------------------------------------------
@@ -500,15 +502,11 @@ if ($keptExisting) {
     Write-Host ("    archived : {0} (first write of this version)" -f $distExe)
 }
 Write-Host ("    size     : {0} KB (soft {1} KB / hard {2} KB)" -f ([Math]::Round($formalSize / 1KB, 1)), $SoftLimitKb, $HardLimitKb)
-if ($isShadebar) {
-    Write-Host ("    version  : {0}" -f "$version.0")
-} else {
-    Write-Host ("    version  : {0}" -f $version)
-    if (Get-Variable setupDist -ErrorAction SilentlyContinue) {
-        Write-Host ("    setup    : {0}" -f $setupDist)
-    }
-    Write-Host ("    checksum : {0}.sha256" -f $distExe)
+Write-Host ("    version  : {0}" -f "$version.0")
+if (Get-Variable setupDist -ErrorAction SilentlyContinue) {
+    Write-Host ("    setup    : {0}" -f $setupDist)
 }
+Write-Host ("    checksum : {0}.sha256" -f $distExe)
 if ($SkipVerify -or (-not $isShadebar)) {
     Write-Host '    variants : skipped'
 } else {

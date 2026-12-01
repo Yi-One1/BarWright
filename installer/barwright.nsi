@@ -6,7 +6,7 @@
 ; 两个输出与更新的契约（自动更新靠它们，别改名）：
 ;   * 安装目录写 HKCU\Software\BarWright\InstallDir —— 程序据此判断自己是安装版；
 ;   * 程序文件名固定 barwright-app.exe；
-;   * 安装包资产名由 build.ps1 统一为 BarWright_v<版本>_setup.exe。
+;   * 安装包资产名由 build.ps1 统一为 栏匠BarWright_v<版本>_setup.exe。
 
 Unicode true
 !include "MUI2.nsh"
@@ -29,7 +29,7 @@ Unicode true
 !define ICON "${__FILEDIR__}\..\resources\barwright.ico"
 
 Name "${APP_NAME} v${VERSION}"
-OutFile "${OUTDIR}\BarWright_v${VERSION}_setup.exe"
+OutFile "${OUTDIR}\栏匠BarWright_v${VERSION}_setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\BarWright"
 ; 升级时沿用上一次的安装目录（静默安装 /S 不会弹目录页）。
 InstallDirRegKey HKCU "${REG_KEY}" "InstallDir"
