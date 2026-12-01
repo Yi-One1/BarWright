@@ -49,9 +49,9 @@
    `b81883d`（B2 修正）、`e713664`（B2 代码）。完整提交链见文件头。
 2. `git status` 应干净；`git stash list` 应为空。本地领先
    `origin/main` 的提交**全部未推送**，按用户规则等全部完成后统一推。
-   `cargo test --release --workspace` 应全绿：**370 passed / 0 failed / 1 ignored**
-   （shadebar-app 78 + wb-core 108 + wb-shell 43 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
-   barwright-app 61 + doc 3 + 集成 1）。`cargo clippy --workspace --all-targets` 应 0 error。
+   `cargo test --release --workspace` 应全绿：**374 passed / 0 failed / 1 ignored**
+   （shadebar-app 80 + wb-core 108 + wb-shell 51 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
+   barwright-app 55 + doc 3 + 集成 1）。`cargo clippy --workspace --all-targets` 应 0 error。
    **G4 已实现待验收，先读 §2.31（G4）/ §2.30（G3）/ §2.29（G2）。**
 3. 读 `docs/00-repo-layout.md` —— 目录、依赖方向、判据的唯一定义。**改代码前先读它**。
 4. 读 `evidence/stage1-qa.md` —— 阶段一的验收与两轮复验全过程，含被否掉的结论。
@@ -1149,10 +1149,10 @@ exe 所在目录；自定义主题固定浅色底，不随系统明暗；自启�
 **验证（按用户要求：本组未打包）**
 
 - `npm --prefix crates/wb-ui/ui run build`：成功（tsc + vite）。
-- `cargo test --release --workspace`：**370 passed / 0 failed / 1 ignored**
-  （wb-shell 36 → 43：迁入共享存储测试并补自有文件判据；
-   wb-ui 29 → 36：共享设置定义 + `choiceWhen`；barwright-app 65 → 61、
-   shadebar-app 79 → 78：卡片与默认值断言合并/改写）。
+- `cargo test --release --workspace`：**374 passed / 0 failed / 1 ignored**
+  （wb-shell 43 → 51：共享存储 + 共享更新引擎；
+   wb-ui 29 → 36：共享设置定义 + `choiceWhen`；barwright-app 65 → 55、
+   shadebar-app 79 → 80：卡片与默认值断言改写，更新内部测试迁到 wb-shell）。
 - `cargo clippy --workspace --all-targets`：0 error。
 - 未运行 `build.ps1`、未截图、未启动 GUI：由用户双击预览 bat 验收。
 
@@ -1170,7 +1170,25 @@ exe 所在目录；自定义主题固定浅色底，不随系统明暗；自启�
 
 **版本判定：不升版本**（G4 内实现；全部组完成后统一按 SemVer 判定）。
 
-**验收结果**：待用户验收。
+**验收反馈修正（2026-12-01，第 1 轮）**
+
+用户验收发现 3 个问题，均已修复：
+
+1. 深色 / 自定义主题下右侧内容区仍是浅色：`.app` 只承载了 `data-theme` 变量，
+   自身没有铺底色，右侧内容区透明，露出的是 `body`（在 `.app` 之外、拿不到
+   主题变量）的浅色底。修法：`.app` 增加 `background: var(--bg); color: var(--ink);`。
+2. 随影「关于」没有更新卡片：把更新引擎从 `barwright-app` 迁到 `wb-shell::update`，
+   用 `Policy` 参数化 tag / 资产 / 安装标记 / exe 名；两个产品各留一个薄封装。
+   随影同时接受历史的 `v1.5.6` 与未来的 `shadebar-v<版本>`；便携版无安装包时
+   只提示并打开发布页，不替换文件。启动时后台检查一次。
+3. 「检查更新」按钮单独占一行且靠右：改为放在「状态」值右侧、紧跟文字，
+   `about-status` 用 flex 左对齐，按钮用 `btn-compact` 压缩高度。
+
+修正后验证：`cargo test --release --workspace` = **374 passed / 0 failed / 1 ignored**
+（shadebar 80 + wb-core 108 + wb-shell 51 + wb-recolor 25 + wb-glom 15 + wb-ui 36 +
+barwright 55 + doc 3 + 集成 1），clippy 0 error，前端构建通过。
+
+**验收结果**：待用户复验。
 
 ---
 
