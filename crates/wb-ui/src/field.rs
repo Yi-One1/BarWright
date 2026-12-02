@@ -379,7 +379,7 @@ mod tests {
     fn choice_condition_json_shape_is_stable() {
         let field = Field::choice(
             id("appearance.accent"),
-            "强调色",
+            "主题色",
             "pink",
             vec![ChoiceOption::new("pink", "粉")],
         )

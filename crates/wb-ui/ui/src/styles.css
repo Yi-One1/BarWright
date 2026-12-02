@@ -797,6 +797,23 @@ body {
   user-select: text;
 }
 
+/* 仓库 / 问题反馈：地址占满剩余宽度，按钮固定在最右侧。 */
+.about-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  align-self: center;
+  min-width: 0;
+}
+
+.about-link-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 发现新版本时把状态文字提到强调色并加粗，起到提醒作用。 */
 .about-status-strong {
   color: var(--accent-ink);
@@ -810,6 +827,53 @@ body {
   border: 1px solid var(--line);
   border-radius: var(--radius-ctl);
   background: var(--btn-hover);
+}
+
+/* 主题色：五个纯色圆角按钮，不显示文字；选中态用描边标出。 */
+.accent-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.accent-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 7px;
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+.accent-swatch[data-swatch="orange"] {
+  --swatch: #e8730c;
+}
+
+.accent-swatch[data-swatch="pink"] {
+  --swatch: #d6336c;
+}
+
+.accent-swatch[data-swatch="green"] {
+  --swatch: #15803d;
+}
+
+.accent-swatch[data-swatch="blue"] {
+  --swatch: #2563eb;
+}
+
+.accent-swatch[data-swatch="purple"] {
+  --swatch: #7c5cd6;
+}
+
+.accent-swatch[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.accent-swatch:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 .about-notes-title {

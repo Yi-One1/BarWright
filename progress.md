@@ -16,7 +16,7 @@
 | 版本 | **1.9.0**（两产品同号；`Cargo.toml` workspace + 两个 app crate） |
 | tag / Release | `v1.9.0`（已发布：一个 tag、一个 Release、8 个资产，tag 指向 `0910432`） |
 | 分支 / 远程 | `main` → `git@github.com:Yi-One1/BarWright.git` |
-| 测试基线 | `cargo test --workspace` **390 passed / 1 ignored**；clippy 0 error |
+| 测试基线 | `cargo test --workspace` **391 passed / 1 ignored**；clippy 0 error |
 | 前端构建 | `npm --prefix crates/wb-ui/ui run build` |
 | 打包 | `powershell -ExecutionPolicy Bypass -File build.ps1`（随影）<br>`powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright`（栏匠） |
 | 产物（dist） | 1.9.0：随影便携 3588.5 KB（3674624 B）/ 安装包 1485283 B；栏匠便携 3598 KB（3684352 B）/ 安装包 1489956 B；各带 `.sha256`，4/4 实测一致 |
@@ -81,6 +81,9 @@
 - **第 1 组（配置与默认值）**：数据目录默认改为 exe 目录下的 `data`，首次启动把旧版
   留在 exe 根目录的自有文件自动迁移进去；采样间隔界面单位改为秒（内部仍存毫秒，
   显示 0.2–5.0s）；图标区宽度默认两产品统一为 50%。
+- **第 2 组（关于页与主题色）**：「GitHub 仓库」「问题反馈」两行右侧各加按钮，
+  用默认浏览器打开对应页面；「强调色」改名「主题色」，从下拉改为 5 个纯色圆角按钮
+  （无文字，选中态描边）。
 
 ## 3. 关键决策（改代码前先对齐）
 

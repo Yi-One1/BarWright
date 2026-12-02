@@ -1,4 +1,5 @@
 import { type ReactElement } from "react";
+import { openUrl } from "./api";
 import type { ProductInfo, UpdateInfo } from "./types";
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
 /** 仓库与许可。写死在这里而不是从 Rust 传：它们不随运行期状态变化。 */
 const REPO = "github.com/Yi-One1/BarWright";
 const ISSUES = "github.com/Yi-One1/BarWright/issues";
+const REPO_URL = "https://github.com/Yi-One1/BarWright";
+const ISSUES_URL = "https://github.com/Yi-One1/BarWright/issues";
 const AUTHOR = "毅One";
 const LICENSE = "MIT";
 
@@ -82,9 +85,35 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
         <div className="card">
           <div className="about-list">
             <div className="about-key">GitHub 仓库</div>
-            <div className="about-val mono">{REPO}</div>
+            <div className="about-val about-link">
+              <span className="mono about-link-text" title={REPO}>
+                {REPO}
+              </span>
+              <button
+                type="button"
+                className="btn btn-compact"
+                onClick={() => {
+                  void openUrl(REPO_URL).catch(() => {});
+                }}
+              >
+                打开仓库
+              </button>
+            </div>
             <div className="about-key">问题反馈</div>
-            <div className="about-val mono">{ISSUES}</div>
+            <div className="about-val about-link">
+              <span className="mono about-link-text" title={ISSUES}>
+                {ISSUES}
+              </span>
+              <button
+                type="button"
+                className="btn btn-compact"
+                onClick={() => {
+                  void openUrl(ISSUES_URL).catch(() => {});
+                }}
+              >
+                问题反馈
+              </button>
+            </div>
             <div className="about-key">许可</div>
             <div className="about-val">{LICENSE}</div>
           </div>

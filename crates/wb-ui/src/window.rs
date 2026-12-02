@@ -12,13 +12,14 @@
 //! 点关闭 = 隐藏（或按装配点的「关闭时退出」设置请求退出）。销毁再建会让
 //! WebView2 反复初始化，用户每次点开都要等一次冷启动。
 //!
-//! # 前端只认九个命令
+//! # 前端只认十个命令
 //!
 //! | 命令 | 用途 |
 //! |---|---|
 //! | `ui_model` | 取当前完整状态 |
 //! | `ui_command` | 执行一条 [`crate::model::UiCommand`]，回新状态 |
 //! | `ui_open_data_dir` | 用资源管理器打开数据目录 |
+//! | `ui_open_url` | 用默认浏览器打开 http(s) 链接 |
 //! | `ui_close` | 隐藏窗口（不退出进程） |
 //! | `ui_request_close` | 按「关闭窗口时」的设置隐藏或退出（Esc 用） |
 //! | `ui_take_initial_page` | 取走"首次打开先切到哪一页"（取走即清空） |
@@ -79,6 +80,24 @@ fn ui_open_data_dir(state: tauri::State<'_, UiState>) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("打开资源管理器失败：{e}"))
+}
+
+/// 只允许 http(s)：不接受 `file:`、`javascript:` 等会被系统外壳解释的协议。
+fn is_allowed_url(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+/// 用默认浏览器打开链接。只接受 http(s)，避免把任意字符串交给系统外壳。
+#[tauri::command]
+fn ui_open_url(url: String) -> Result<(), String> {
+    if !is_allowed_url(&url) {
+        return Err(String::from("只允许打开 http(s) 链接"));
+    }
+    std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开浏览器失败：{e}"))
 }
 
 #[tauri::command]
@@ -162,6 +181,7 @@ impl Window {
                         ui_model,
                         ui_command,
                         ui_open_data_dir,
+                        ui_open_url,
                         ui_close,
                         ui_request_close,
                         ui_take_initial_page,
@@ -275,5 +295,21 @@ impl Window {
             .get_webview_window(LABEL)
             .and_then(|w| w.is_visible().ok())
             .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_allowed_url;
+
+    /// 只放行 http(s)，别的协议一律不交给系统外壳。
+    #[test]
+    fn url_opener_only_allows_http_schemes() {
+        assert!(is_allowed_url("https://github.com/Yi-One1/BarWright"));
+        assert!(is_allowed_url("http://example.com"));
+        assert!(!is_allowed_url("file:///C:/Windows/System32/calc.exe"));
+        assert!(!is_allowed_url("javascript:alert(1)"));
+        assert!(!is_allowed_url("github.com/Yi-One1/BarWright"));
+        assert!(!is_allowed_url(""));
     }
 }

@@ -16,6 +16,11 @@ export function openDataDir(): Promise<void> {
   return invoke<void>("ui_open_data_dir");
 }
 
+/** 用默认浏览器打开 http(s) 链接。 */
+export function openUrl(url: string): Promise<void> {
+  return invoke<void>("ui_open_url", { url });
+}
+
 /** 隐藏窗口（进程不退出，托盘还在）。 */
 export function hideWindow(): Promise<void> {
   return invoke<void>("ui_close");

@@ -42,9 +42,12 @@ export function FieldRow({ field, disabled = false, onCommand }: Props): ReactEl
         {field.control.kind === "color" && (
           <ColorSwatch field={field} disabled={locked} onCommand={onCommand} />
         )}
-        {field.control.kind === "choice" && (
-          <ChoiceControl field={field} disabled={locked} onCommand={onCommand} />
-        )}
+        {field.control.kind === "choice" &&
+          (field.id === "appearance.accent" ? (
+            <AccentSwatches field={field} disabled={locked} onCommand={onCommand} />
+          ) : (
+            <ChoiceControl field={field} disabled={locked} onCommand={onCommand} />
+          ))}
         {field.control.kind === "path" && (
           <PathControl field={field} disabled={locked} onCommand={onCommand} />
         )}
@@ -206,6 +209,36 @@ function PathControl({ field, disabled = false, onCommand }: Props): ReactElemen
       >
         更改
       </button>
+    </div>
+  );
+}
+
+/**
+ * 主题色：五个纯色圆角按钮。
+ *
+ * 视觉上只有颜色，不写文字；`aria-label` / `title` 保留颜色名，键盘与读屏用户
+ * 仍能分辨。选中态用描边而不是文字或勾，保持"只有颜色"的观感。
+ */
+function AccentSwatches({ field, disabled = false, onCommand }: Props): ReactElement {
+  const control = field.control;
+  if (control.kind !== "choice") {
+    return <span />;
+  }
+  return (
+    <div className="accent-picker" role="group" aria-label={field.label}>
+      {control.options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className="accent-swatch"
+          data-swatch={option.value}
+          aria-label={option.label}
+          title={option.label}
+          aria-pressed={option.value === control.value}
+          disabled={!field.available || disabled}
+          onClick={() => onCommand({ kind: "setChoice", id: field.id, choice: option.value })}
+        />
+      ))}
     </div>
   );
 }

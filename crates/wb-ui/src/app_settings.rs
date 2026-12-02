@@ -479,7 +479,7 @@ pub fn appearance_group(values: &AppearanceValues) -> Group {
             Row::Field(
                 Field::choice(
                     ItemId::new(ACCENT_KEY),
-                    "强调色",
+                    "主题色",
                     values.accent.key(),
                     accent_options(),
                 )
