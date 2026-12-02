@@ -62,7 +62,14 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
             <div className="about-key">产品</div>
             <div className="about-val">{product.name}</div>
             <div className="about-key">版本</div>
-            <div className="about-val mono">v{product.version}</div>
+            <div className="about-val mono">
+              v{product.version}
+              {update !== null && (
+                <span className="about-channel">
+                  （{update.installed ? "安装版" : "便携版"}）
+                </span>
+              )}
+            </div>
             <div className="about-key">作者</div>
             <div className="about-val">{AUTHOR}</div>
           </div>
@@ -98,45 +105,42 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
                 {/* 按钮紧跟状态文字，不单独占一行、也不推到右侧——短文案下
                     整行仍然只占一行。 */}
                 <span className="about-status-actions">
-                  {update.state === "available" && (
+                  {/* 只有一个按钮：发现新版本后「检查更新」直接变成对应动作，
+                      不再额外加一个按钮。 */}
+                  {update.state === "available" ? (
                     <button
                       type="button"
                       className="btn btn-accent btn-compact"
                       onClick={onApply}
                       disabled={busy}
                     >
-                      {update.canInstall ? "更新" : "打开发布页"}
+                      {busy ? "正在处理…" : update.canInstall ? "更新" : "手动更新"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-compact"
+                      onClick={onCheck}
+                      disabled={
+                        busy || update.state === "checking" || update.state === "downloading"
+                      }
+                    >
+                      {busy ? "正在处理…" : "检查更新"}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-compact"
-                    onClick={onCheck}
-                    disabled={
-                      busy || update.state === "checking" || update.state === "downloading"
-                    }
-                  >
-                    {busy ? "正在处理…" : "检查更新"}
-                  </button>
                 </span>
               </div>
-              {/* 发现新版本时，正文（纯文本）紧跟在状态下方；订阅源回退拿不到
-                  正文时给一句提示，不让用户以为这里应当为空。 */}
-              {update.state === "available" && (
-                <>
-                  <div className="about-key">更新内容</div>
-                  <div className="about-val about-notes">
-                    {update.notes !== null && update.notes !== ""
-                      ? update.notes
-                      : "未能获取更新内容，请到发布页查看。"}
-                  </div>
-                </>
-              )}
-              <div className="about-key">通道</div>
-              <div className="about-val">
-                {update.installed ? "安装版（可一键更新）" : "便携版（请手动下载）"}
-              </div>
             </div>
+            {update.state === "available" && (
+              <div className="about-notes">
+                <div className="about-notes-title">更新内容</div>
+                <div className="about-notes-body">
+                  {update.notes !== null && update.notes !== ""
+                    ? update.notes
+                    : "未能获取更新内容，请到发布页查看。"}
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}

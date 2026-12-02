@@ -797,12 +797,37 @@ body {
   user-select: text;
 }
 
-/* 更新内容：保留原始换行与段落，长英文串允许任意位置折行。 */
+/* 版本号后的产品形态：等宽数字里嵌一段普通字体，颜色弱化。 */
+.about-channel {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* 更新内容：状态行下方一块独立面板；长文在面板内滚动，不把关于页拉得过长。 */
 .about-notes {
+  margin: 0 var(--s4) var(--s4);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctl);
+  background: var(--btn-hover);
+}
+
+.about-notes-title {
+  margin-bottom: var(--s2);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.about-notes-body {
+  max-height: 240px;
+  overflow: auto;
   white-space: pre-wrap;
-  line-height: 1.65;
-  color: var(--ink-2);
   overflow-wrap: anywhere;
+  line-height: 1.7;
+  font-size: 13px;
+  color: var(--ink-2);
+  scrollbar-width: thin;
 }
 
 /* 状态文字与操作按钮**强制同一行**：文字在自己的列内换行，按钮固定在右侧，
@@ -810,7 +835,8 @@ body {
 .about-status {
   display: flex;
   flex-wrap: nowrap;
-  align-items: flex-start;
+  /* 状态文字与右侧按钮按同一水平中线对齐；多行文字时按钮仍居中。 */
+  align-items: center;
   gap: var(--s3);
   min-height: 24px;
 }
