@@ -4,7 +4,7 @@
      要点：
        1. PerMonitorV2：DPI 变化必须收到 WM_DPICHANGED（NFR-08 / FR-42）。
        2. asInvoker：全生命周期不提权。开机自启写 HKCU Run 键（用户级，无需管理员），
-          不存在"需要 runas 重新拉起自身"的动作——v1.1 之后已无任何提权路径（NFR-11）。
+          程序从不重新拉起自身，也不存在任何需要提权的动作——v1.1 之后已无任何提权路径（NFR-11）。
        3. supportedOS 只声明 Win10/11 与 8.1：声明更老的 OS 会让
           GetVersionEx / 部分 shell 行为回退到兼容层。
        4. activeCodePage=UTF-8：日志与 JSON 配置全 UTF-8，避免代码页转换丢字。
