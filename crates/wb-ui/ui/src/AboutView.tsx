@@ -30,7 +30,7 @@ function updateText(info: UpdateInfo): string {
     case "up-to-date":
       return "已是最新版本。";
     case "available":
-      return info.latest === null ? "发现新版本。" : `发现新版本 v${info.latest}。`;
+      return info.latest === null ? "发现新版本" : `发现新版本 v${info.latest}`;
     case "downloading":
       return "正在下载更新…";
     case "error":
@@ -65,9 +65,7 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
             <div className="about-val mono">
               v{product.version}
               {update !== null && (
-                <span className="about-channel">
-                  （{update.installed ? "安装版" : "便携版"}）
-                </span>
+                <span>（{update.installed ? "安装版" : "便携版"}）</span>
               )}
             </div>
             <div className="about-key">作者</div>
@@ -101,7 +99,15 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
             <div className="about-list">
               <div className="about-key">状态</div>
               <div className="about-val about-status">
-                <span className="about-status-text">{updateText(update)}</span>
+                <span
+                  className={
+                    update.state === "available"
+                      ? "about-status-text about-status-strong"
+                      : "about-status-text"
+                  }
+                >
+                  {updateText(update)}
+                </span>
                 {/* 按钮紧跟状态文字，不单独占一行、也不推到右侧——短文案下
                     整行仍然只占一行。 */}
                 <span className="about-status-actions">

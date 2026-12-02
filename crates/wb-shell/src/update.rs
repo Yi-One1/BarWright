@@ -291,12 +291,12 @@ fn finish(mut status: Status, result: Option<Candidate>, installed: bool) -> Sta
             status.notes = candidate.notes.clone();
             status.note = Some(match (installed, status.can_install()) {
                 (false, _) => format!(
-                    "发现新版本 v{}。便携版请手动下载安装包。",
+                    "发现新版本 v{}，便携版请手动下载安装包",
                     candidate.version
                 ),
-                (true, true) => format!("发现新版本 v{}。", candidate.version),
+                (true, true) => format!("发现新版本 v{}", candidate.version),
                 (true, false) => format!(
-                    "发现新版本 v{}，请打开发布页下载安装包。",
+                    "发现新版本 v{}，请打开发布页下载安装包",
                     candidate.version
                 ),
             });
@@ -556,7 +556,7 @@ fn fake_status(latest: &str, notes: Option<&str>, current: &str, installed: bool
     status.state = State::Available;
     status.latest = Some(latest.to_string());
     status.notes = notes.map(plain_text).filter(|text| !text.is_empty());
-    status.note = Some(format!("发现新版本 v{latest}。"));
+    status.note = Some(format!("发现新版本 v{latest}"));
     status
 }
 

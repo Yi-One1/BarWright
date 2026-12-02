@@ -797,11 +797,10 @@ body {
   user-select: text;
 }
 
-/* 版本号后的产品形态：等宽数字里嵌一段普通字体，颜色弱化。 */
-.about-channel {
-  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  font-size: 12px;
-  color: var(--ink-3);
+/* 发现新版本时把状态文字提到强调色并加粗，起到提醒作用。 */
+.about-status-strong {
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 /* 更新内容：状态行下方一块独立面板；长文在面板内滚动，不把关于页拉得过长。 */
