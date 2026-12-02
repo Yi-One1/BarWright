@@ -53,8 +53,8 @@ const TRAY_CLICK_KEY: &str = wb_ui::app_settings::TRAY_CLICK_KEY;
 const AUTOSTART_KEY: &str = wb_ui::app_settings::AUTOSTART_KEY;
 const DATA_DIR_KEY: &str = wb_ui::app_settings::DATA_DIR_KEY;
 
-/// 颜色项在落盘表里的下标（S-52 ~ S-59），顺序与 `COLOR_FIELDS` 一致。
-const COLOR_KEYS: [SettingKey; 8] = [
+/// 颜色项在落盘表里的下标（S-52 ~ S-59、S-64/S-65），顺序与 `COLOR_FIELDS` 一致。
+const COLOR_KEYS: [SettingKey; 10] = [
     SettingKey::S52,
     SettingKey::S53,
     SettingKey::S54,
@@ -63,6 +63,8 @@ const COLOR_KEYS: [SettingKey; 8] = [
     SettingKey::S57,
     SettingKey::S58,
     SettingKey::S59,
+    SettingKey::S64,
+    SettingKey::S65,
 ];
 
 /// 「颜色自适应」节拥有的全部配置项。恢复默认只动这一组。
@@ -966,7 +968,7 @@ mod tests {
         assert_eq!(
             seen,
             SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
-            "三个滑块 + 八个分项色 + 两个着色下拉 + 关窗/托盘左键/数据目录/主题/强调色"
+            "三个滑块 + 十个分项色 + 两个着色下拉 + 关窗/托盘左键/数据目录/主题/强调色"
         );
     }
 
@@ -1057,7 +1059,13 @@ mod tests {
         }
         assert_eq!(
             labels,
-            vec!["正常态指示条", "选中态指示条", "托盘图标", "时间日期"]
+            vec![
+                "图标悬停背景",
+                "正常态指示条",
+                "选中态指示条",
+                "托盘图标",
+                "时间日期"
+            ]
         );
         assert_eq!(alpha_after, Some(0), "不透明度在正常态颜色行上面");
     }

@@ -47,7 +47,8 @@ pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
         mask |= elem_mask::TRAY;
     }
     if c.get(SettingKey::S50) != 0 {
-        mask |= elem_mask::INDICATOR;
+        // 指示条与图标悬停背景都属于图标区。
+        mask |= elem_mask::INDICATOR | elem_mask::HOVER;
     }
     RuntimeCfg {
         enabled: c.get(SettingKey::S01) != 0,
@@ -86,7 +87,7 @@ fn policy_from_config(c: &Config) -> PolicyCfg {
     p
 }
 
-/// 由用户配置派生 8 个分项色（S-52 ~ S-59）。
+/// 由用户配置派生 10 个分项色（S-52 ~ S-59、S-64/S-65）。
 fn items_from_config(c: &Config) -> ItemColors {
     ItemColors {
         normal_on_dark: argb_to_rgba(c.get(SettingKey::S52)),
@@ -97,6 +98,8 @@ fn items_from_config(c: &Config) -> ItemColors {
         tray_on_light: argb_to_rgba(c.get(SettingKey::S57)),
         clock_on_dark: argb_to_rgba(c.get(SettingKey::S58)),
         clock_on_light: argb_to_rgba(c.get(SettingKey::S59)),
+        hover_on_dark: argb_to_rgba(c.get(SettingKey::S64)),
+        hover_on_light: argb_to_rgba(c.get(SettingKey::S65)),
     }
 }
 
@@ -239,11 +242,12 @@ mod tests {
         assert_eq!(m & elem_mask::TRAY, 0);
         assert_eq!(m & elem_mask::TIME, elem_mask::TIME);
 
-        // 关图标区：只影响运行指示条
+        // 关图标区：只影响运行指示条与悬停背景
         let mut c = Config::default();
         assert!(c.set(SettingKey::S50, 0));
         let m = runtime_cfg(&c).mask;
         assert_eq!(m & elem_mask::INDICATOR, 0);
+        assert_eq!(m & elem_mask::HOVER, 0);
         assert_eq!(m & elem_mask::TRAY, elem_mask::TRAY);
     }
 

@@ -37,7 +37,8 @@ struct ShadeBarIpc {
     unsigned int trayGlyphColor;     /* 40 */
     unsigned int indicatorNormalColor;   /* 44 */
     unsigned int indicatorSelectedColor; /* 48 */
-    /* reserved[0] = 元素掩码：bit0 时间 / bit1 日期 / bit2 托盘字形 / bit3 指示条。
+    /* reserved[0] = 元素掩码：bit0 时间 / bit1 日期 / bit2 托盘字形 / bit3 指示条 /
+     *                bit4 图标悬停背景。
      * 未置位的元素会被写回系统原色（不是清空），从而让设置开关即时生效。
      * reserved[1] = 载荷代际（后注入者 +1，旧副本退位）。
      * reserved[2] = HitTest 只读探针触发位：宿主写非 0 触发一次，载荷读取后立即清零。
@@ -46,8 +47,9 @@ struct ShadeBarIpc {
      *              由栏匠的「隐藏标签」开关写入；随影不写，恒为 0。
      *              与 enabled 无关：着色关着也能单独隐藏标签，所以载荷不能
      *              把它放在 `if (enabled)` 分支里处理。
+     * reserved[4] = 图标悬停背景色（0xAARRGGBB），透明度由宿主统一叠加。
      * reserved[6] = 载荷活跃计数（主循环每轮 +1，宿主注入前探测）。
-     * reserved[4..5] 保留，保持 80 字节对齐。 */
+     * reserved[5] 保留，保持 80 字节对齐。 */
     unsigned int reserved[7];        /* 52..79 */
 };
 #pragma pack(pop)

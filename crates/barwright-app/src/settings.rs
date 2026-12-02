@@ -25,7 +25,7 @@ pub use wb_ui::app_settings::{
 use wb_ui::app_settings;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_START_MINIMIZED + 1;
+pub const ITEM_COUNT: usize = ITEM_HOVER_LIGHT + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -38,9 +38,9 @@ pub const ITEM_COLOR_BASE: usize = 2;
 
 /// 主题色（强调色）的下标。
 ///
-/// **追加在尾部**：老配置只有前面那些项，读进来时这一项缺失、取默认（橙），
-/// 不需要迁移。
-pub const ITEM_ACCENT: usize = ITEM_COLOR_BASE + ColorSettings::TOTAL_COUNT;
+/// 着色块按**旧宽度**（8 个分项色）落盘，否则旧配置里排在后面的主题色等项会
+/// 整体错位；新增的「图标悬停背景」两色追加在整个数组末尾（见 [`ITEM_HOVER_DARK`]）。
+pub const ITEM_ACCENT: usize = ITEM_COLOR_BASE + ColorSettings::LEGACY_TOTAL_COUNT;
 
 /// 开机自启动的下标。
 ///
@@ -58,6 +58,12 @@ pub const ITEM_TRAY_CLICK: usize = ITEM_THEME + 1;
 
 /// 「启动时最小化」的下标。追加在尾部，缺项取默认（开）。
 pub const ITEM_START_MINIMIZED: usize = ITEM_TRAY_CLICK + 1;
+
+/// 「图标悬停背景 · 暗底」的下标（追加在整个配置数组末尾）。
+pub const ITEM_HOVER_DARK: usize = ITEM_START_MINIMIZED + 1;
+
+/// 「图标悬停背景 · 亮底」的下标（同上）。
+pub const ITEM_HOVER_LIGHT: usize = ITEM_HOVER_DARK + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -124,19 +130,31 @@ impl Settings {
     /// 仍然保持关——用户的明确选择不能被一次升级覆盖。
     #[must_use]
     pub fn from_values(values: &[i64]) -> Self {
-        // 切片越界由 `ColorSettings::from_values` 自己处理（缺项取默认值），
-        // 所以旧的两项配置文件读进来仍是"两项按原值、着色按默认"。
-        let tail = values.get(ITEM_COLOR_BASE..).unwrap_or(&[]);
+        // 着色块只按旧宽度读：新颜色在数组末尾，不能挤进这个块，
+        // 否则旧配置里的主题色、自启动等项会被读成颜色（v1.9.x 实测）。
         let defaults = Self::default();
         // 缺项按**栏匠自己的**默认值补齐，而不是共享的随影默认值。
         let mut color_values = defaults.color.to_values();
-        for (index, value) in tail.iter().take(color_values.len()).enumerate() {
-            color_values[index] = *value;
+        let color_end = values.len().min(ITEM_ACCENT);
+        for index in ITEM_COLOR_BASE..color_end {
+            color_values[index - ITEM_COLOR_BASE] = values[index];
+        }
+        let mut color = ColorSettings::from_values(&color_values);
+        // 追加在末尾的两色：旧配置没有这两项，读不到就保持默认。
+        for (index, key) in [ITEM_HOVER_DARK, ITEM_HOVER_LIGHT]
+            .into_iter()
+            .zip(["color.hover-on-dark", "color.hover-on-light"])
+        {
+            if let Some(value) = values.get(index) {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let argb = *value as u32;
+                let _ = color.set_color(key, argb);
+            }
         }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
             hide_labels: value_or(values.get(ITEM_HIDE_LABELS), defaults.hide_labels),
-            color: ColorSettings::from_values(&color_values),
+            color,
             // 越界值夹回选项表范围：手工改坏的配置不该让界面显示一个不存在的颜色。
             accent: values
                 .get(ITEM_ACCENT)
@@ -165,14 +183,22 @@ impl Settings {
     /// 序列化为位置数组（长度恒为 [`ITEM_COUNT`]）。
     #[must_use]
     pub fn to_values(self) -> Vec<i64> {
+        // 着色块按旧宽度落盘；新增的悬停两色追加到数组末尾。
+        let mut color_values = self.color.to_values();
+        color_values.truncate(ColorSettings::LEGACY_TOTAL_COUNT);
+        let hover_dark = i64::from(self.color.color("color.hover-on-dark").unwrap_or(0));
+        let hover_light = i64::from(self.color.color("color.hover-on-light").unwrap_or(0));
+
         let mut values = vec![on_off(self.unmerge), on_off(self.hide_labels)];
-        values.extend(self.color.to_values());
+        values.extend(color_values);
         values.push(self.accent);
         values.push(on_off(self.autostart));
         values.push(self.close_action.index());
         values.push(self.theme);
         values.push(self.tray_click);
         values.push(on_off(self.start_minimized));
+        values.push(hover_dark);
+        values.push(hover_light);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -241,8 +267,18 @@ mod tests {
         let expected = Settings::default().color.to_values();
         assert_eq!(
             &values[bools_end..ITEM_ACCENT],
-            &expected[ColorSettings::COUNT..],
-            "数值与颜色项的默认值必须原样落盘"
+            &expected[ColorSettings::COUNT..ColorSettings::LEGACY_TOTAL_COUNT],
+            "数值与 8 个颜色项必须按旧宽度原样落盘"
+        );
+        assert_eq!(
+            values[ITEM_HOVER_DARK],
+            expected[ColorSettings::LEGACY_TOTAL_COUNT],
+            "悬停背景 · 暗底追加在数组末尾"
+        );
+        assert_eq!(
+            values[ITEM_HOVER_LIGHT],
+            expected[ColorSettings::LEGACY_TOTAL_COUNT + 1],
+            "悬停背景 · 亮底追加在数组末尾"
         );
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
         assert_eq!(values[ITEM_AUTOSTART], 1, "开机自启动默认开");
@@ -279,6 +315,28 @@ mod tests {
         assert_eq!(
             Settings::from_values(&values).close_action,
             CloseAction::HideToTray
+        );
+    }
+
+    /// 旧版（8 个分项色、34 项）配置：主题色等尾部项必须保持原位，不能被读成颜色。
+    #[test]
+    fn legacy_config_keeps_tail_items_after_hover_colors_added() {
+        let mut values = Settings::default().to_values();
+        values.truncate(ITEM_HOVER_DARK); // 去掉末尾两个悬停色 = 旧版长度
+        let parsed = Settings::from_values(&values);
+        let defaults = Settings::default();
+        assert_eq!(parsed.accent, defaults.accent, "主题色不得被读成悬停色");
+        assert_eq!(parsed.autostart, defaults.autostart, "自启动不得错位");
+        assert_eq!(parsed.theme, defaults.theme, "主题不得错位");
+        assert_eq!(parsed.tray_click, defaults.tray_click, "托盘动作不得错位");
+        assert!(
+            parsed.start_minimized,
+            "启动时最小化不得错位"
+        );
+        assert_eq!(
+            parsed.color.color("color.hover-on-dark"),
+            defaults.color.color("color.hover-on-dark"),
+            "旧配置缺悬停色时取默认"
         );
     }
 

@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 52;
+pub const SETTING_COUNT: usize = 54;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,10 +103,13 @@ pub enum SettingKey {
     // 7.2 托盘左键动作（1，S-63）——追加在末尾，缺项取默认（单击打开主界面）。
     // S-40 / S-51 是旧的「单击动作 / 双击动作」，保留槽位不参与，避免下标错位。
     S63,
+    // 7.3 图标悬停背景（2，S-64 ~ S-65）——追加在末尾，旧配置缺项取默认（白/黑）。
+    S64,
+    S65,
 }
 
 impl SettingKey {
-    /// 全部 52 项，按落盘顺序。
+    /// 全部 54 项，按落盘顺序。
     pub const ALL: [Self; SETTING_COUNT] = [
         Self::S01, Self::S02, Self::S03, Self::S04, Self::S05, Self::S06,
         Self::S10, Self::S11, Self::S12, Self::S13, Self::S14, Self::S15, Self::S16,
@@ -122,6 +125,8 @@ impl SettingKey {
         Self::S61,
         Self::S62,
         Self::S63,
+        Self::S64,
+        Self::S65,
     ];
 
     /// 值表下标。
@@ -155,6 +160,8 @@ impl SettingKey {
             Self::S61 => "S-61",
             Self::S62 => "S-62",
             Self::S63 => "S-63",
+            Self::S64 => "S-64",
+            Self::S65 => "S-65",
         }
     }
 
@@ -219,6 +226,8 @@ impl SettingKey {
             Self::S62 => SettingMeta::dropdown(0, 4),
             // 0 单击打开主界面 / 1 双击打开主界面。
             Self::S63 => SettingMeta::dropdown(0, 2),
+            Self::S64 => SettingMeta::color(0xFFFF_FFFF),
+            Self::S65 => SettingMeta::color(0xFF00_0000),
         }
     }
 
@@ -232,7 +241,9 @@ impl SettingKey {
     const fn normalize_color(self, value: i64) -> i64 {
         match self {
             Self::S14 | Self::S15 | Self::S52 | Self::S53 | Self::S54 | Self::S55
-            | Self::S56 | Self::S57 | Self::S58 | Self::S59 => value | 0xFF00_0000,
+            | Self::S56 | Self::S57 | Self::S58 | Self::S59 | Self::S64 | Self::S65 => {
+                value | 0xFF00_0000
+            }
             _ => value,
         }
     }

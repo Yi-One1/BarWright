@@ -25,6 +25,7 @@
 #include <vector>
 #include <string>
 #include <map>
+#include <set>
 
 #include "ShadeBarIpc.h"
 
@@ -109,6 +110,10 @@ static std::map<InstanceHandle, std::wstring> g_typeMap;
 // 句柄 → 名字。托盘字形只取 AdaptiveTextBlock 里名为 Base 的那一层
 // （Underlay/AccentOverlay 是透明/强调覆盖层，宽 0，不该染色）。
 static std::map<InstanceHandle, std::wstring> g_nameMap;
+// 句柄 → 父句柄（所有元素）。用于判断某个 BackgroundElement 是否属于
+// Taskbar.TaskListButton（任务栏应用按钮）——托盘图标也有同名/同型的悬停元素，
+// 不能只按名字染。
+static std::map<InstanceHandle, InstanceHandle> g_parentMap;
 // "显示隐藏的图标"箭头控件（SystemTray.ChevronIconView）。它没有 XAML 子元素，
 // 只能直接给控件本身写 Foreground，保留最近一次句柄用于属性诊断。
 static InstanceHandle g_chevronHandle = 0;
@@ -364,7 +369,7 @@ public:
         if (type == Add) {
             // 新连接/重放开始：第一个 Add 到达时清掉旧树与失效句柄，之后重新累积。
             if (InterlockedExchange(&g_clearOnAdd, 0)) {
-                g_tree.clear(); g_typeMap.clear(); g_nameMap.clear();
+                g_tree.clear(); g_typeMap.clear(); g_nameMap.clear(); g_parentMap.clear();
                 g_labelHandles.clear(); g_hiddenLabels.clear();
                 ResetTreeHandles();
                 LogW(L"[Tap] 全量快照重建开始（新连接首个 Add）");
@@ -379,6 +384,7 @@ public:
             const std::wstring& T = e.type;
             g_typeMap[e.handle] = T;
             g_nameMap[e.handle] = N;
+            g_parentMap[e.handle] = relation.Parent;
 
             // 只读树转储：仅记录，不写属性。
             if (g_dumpAll) {
@@ -429,7 +435,7 @@ public:
             }
 
             bool want = (N == L"TimeInnerTextBlock" || N == L"DateInnerTextBlock" ||
-                         N == L"RunningIndicator");
+                         N == L"RunningIndicator" || N == L"BackgroundElement");
             if (!want && N == L"InnerTextBlock") {
                 // 托盘字形：只收 AdaptiveTextBlock 的 Base 层子 TextBlock。
                 auto pn = g_nameMap.find(relation.Parent);
@@ -465,6 +471,7 @@ public:
         } else {
             g_typeMap.erase(element.Handle);
             g_nameMap.erase(element.Handle);
+            g_parentMap.erase(element.Handle);
             if (element.Handle == g_chevronHandle) {
                 const long rems = InterlockedIncrement(&g_chevronRemoves);
                 LogW(L"[Diag] chevron REMOVE #%ld h=0x%llX",
@@ -679,12 +686,36 @@ static std::map<InstanceHandle, unsigned> g_indBrushOrig;
 static unsigned g_lastIndNormal = 0;
 static unsigned g_lastIndSelected = 0;
 
+// ---------------------------------------------------------------- 图标悬停背景
+//
+// 任务栏应用按钮（Taskbar.TaskListButton）的模板里有一个 Border「BackgroundElement」，
+// 悬停/按下时由 VisualState 给它换上一个非全透明的背景画刷；正常态通常是全透明。
+// 我们只改「当前实际生效（alpha != 0）」的那个画刷的颜色：
+//   * 不去写元素 Background（会压住 VisualState，高亮块变成常亮）；
+//   * 不碰全透明画刷（把 alpha 写进去同样会常亮）；
+//   * 离开悬停后按记录的原色写回，避免把系统主题画刷永久改掉。
+static std::map<InstanceHandle, unsigned> g_hoverBrushOrig;   // 画刷 → 原色（UI 线程独占）
+static std::map<InstanceHandle, bool> g_hoverActiveCache;     // 元素 → 当前是否悬停
+static unsigned g_lastHover = 0;                              // 上一拍下发的悬停色
+static int g_hoverLogBudget = 60;                             // 悬停诊断日志预算
+
+/// 还原所有被改过的悬停画刷；返回成功条数。
+static int RestoreHoverBrushes() {
+    int n = 0;
+    for (const auto& kv : g_hoverBrushOrig) {
+        if (SetBrushColorDirect(kv.first, kv.second)) ++n;
+    }
+    g_hoverBrushOrig.clear();
+    return n;
+}
+
 /// 丢弃所有"句柄型"缓存。元素/画刷句柄只在建立连接的那套诊断会话里有效，
 /// 新连接重建快照后旧句柄全部作废，继续使用只会静默写失败。
 static void ResetTreeHandles() {
     ResetSharedBrush();
     g_chevronHandle = 0;
     g_indSelState.clear();
+    g_hoverActiveCache.clear();
     InterlockedExchange(&g_chevronDumped, 0);
 }
 
@@ -987,6 +1018,115 @@ static const unsigned kMaskTime = 1u << 0;
 static const unsigned kMaskDate = 1u << 1;
 static const unsigned kMaskTray = 1u << 2;
 static const unsigned kMaskIndicator = 1u << 3;
+static const unsigned kMaskHover = 1u << 4;
+
+/// 某元素是否在任务栏应用按钮（`Taskbar.TaskListButton`）的子树里。
+///
+/// 托盘图标也有自己的悬停背景元素，只按名字染会误伤。祖先表由 Add 事件累积；
+/// 调用点（Add 回调与 ApplyColors/Poll）都在 XAML UI 线程，无需额外加锁。
+static bool IsTaskListButtonDescendant(InstanceHandle h) {
+    for (int depth = 0; depth < 32 && h; ++depth) {
+        auto t = g_typeMap.find(h);
+        if (t != g_typeMap.end() && t->second == L"Taskbar.TaskListButton") return true;
+        auto p = g_parentMap.find(h);
+        if (p == g_parentMap.end()) return false;
+        h = p->second;
+    }
+    return false;
+}
+
+/// 取某属性链上所有画刷句柄（去重）。
+static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
+                               std::vector<InstanceHandle>* out) {
+    IVisualTreeService* svc = VtsBase();
+    if (!svc || !elem || !out) return;
+    unsigned int sc = 0, pc = 0;
+    PropertyChainSource* src = nullptr;
+    PropertyChainValue* pr = nullptr;
+    if (SUCCEEDED(svc->GetPropertyValuesChain(elem, &sc, &src, &pc, &pr))) {
+        for (unsigned int i = 0; i < pc; ++i) {
+            if (!pr[i].PropertyName || wcscmp(pr[i].PropertyName, propName) != 0 || !pr[i].Value) continue;
+            InstanceHandle cand = (InstanceHandle)_wtoi64(pr[i].Value);
+            if (!cand) continue;
+            bool dup = false;
+            for (InstanceHandle x : *out) if (x == cand) { dup = true; break; }
+            if (!dup) out->push_back(cand);
+        }
+        for (unsigned int i = 0; i < pc; ++i) {
+            SysFreeString(pr[i].Type); SysFreeString(pr[i].DeclaringType);
+            SysFreeString(pr[i].ValueType); SysFreeString(pr[i].ItemType);
+            SysFreeString(pr[i].Value); SysFreeString(pr[i].PropertyName);
+        }
+        for (unsigned int i = 0; i < sc; ++i) { SysFreeString(src[i].TargetType); SysFreeString(src[i].Name); }
+        if (pr) CoTaskMemFree(pr);
+        if (src) CoTaskMemFree(src);
+    }
+}
+
+/// 给一个任务栏应用按钮的悬停背景染色。
+///
+/// `seen` 收集本轮真正生效的画刷，调用方据此写回"已经离开悬停"的画刷原色。
+static void ApplyHoverBackground(InstanceHandle h, unsigned want,
+                                 std::set<InstanceHandle>* seen, int* wrote) {
+    if (!want || !seen || !wrote) return;
+    if (!IsTaskListButtonDescendant(h)) return;
+
+    std::vector<InstanceHandle> brushes;
+    BrushHandlesOfProp(h, L"Background", &brushes);
+    for (InstanceHandle bh : brushes) {
+        if (seen->count(bh)) continue;
+        unsigned c = 0;
+        if (!ReadColorOfBrush(bh, &c)) continue;
+        if ((c >> 24) == 0) continue;          // 全透明 = 当前不是悬停层
+        if (g_hoverLogBudget > 0) {
+            --g_hoverLogBudget;
+            LogW(L"[HoverDiag] el=0x%llX brush=0x%llX color=%08X want=%08X",
+                 (unsigned long long)h, (unsigned long long)bh, c, want);
+        }
+        if (!g_hoverBrushOrig.count(bh)) g_hoverBrushOrig[bh] = c;
+        seen->insert(bh);
+        if (c != want) {
+            if (SetBrushColorDirect(bh, want)) ++*wrote;
+        }
+    }
+}
+
+/// UI 线程：只读悬停背景是否生效，发现变化就置脏/置急。
+///
+/// 悬停切换没有可靠的视觉状态回调（与指示条选中态一样），只能轮询。
+static void PollHoverState() {
+    auto v = Snapshot();
+    std::map<InstanceHandle, bool> cur;
+    bool changed = false;
+    for (const auto& e : v) {
+        if (e.name != L"BackgroundElement") continue;
+        if (!IsTaskListButtonDescendant(e.handle)) continue;
+        std::vector<InstanceHandle> brushes;
+        BrushHandlesOfProp(e.handle, L"Background", &brushes);
+        bool active = false;
+        bool colorChanged = false;
+        for (InstanceHandle bh : brushes) {
+            unsigned c = 0;
+            if (ReadColorOfBrush(bh, &c) && ((c >> 24) != 0)) {
+                active = true;
+                // 系统在每次进入悬停时会把这个画刷的颜色重置成主题色，
+                // 颜色一变就说明需要立刻重染（否则会看到最多 2 s 的系统色）。
+                if (g_lastHover && c != g_lastHover) colorChanged = true;
+            }
+        }
+        cur[e.handle] = active;
+        auto it = g_hoverActiveCache.find(e.handle);
+        if (it == g_hoverActiveCache.end() || it->second != active) changed = true;
+        if (colorChanged) changed = true;
+    }
+    if (cur.size() != g_hoverActiveCache.size()) changed = true;
+    g_hoverActiveCache.swap(cur);
+    if (changed) {
+        InterlockedExchange(&g_dirty, 1);
+        InterlockedExchange(&g_urgent, 1);
+    }
+}
+
 
 /* 上次生效的掩码：只在掩码位关闭时把元素写回原色，避免每拍重复写。 */
 static unsigned g_activeMask = 0;
@@ -1060,7 +1200,9 @@ static void ApplyColors() {
                  (long)g_chevronAdds, (long)g_chevronRemoves);
         }
     }
-    int nTime = 0, nDate = 0, nTray = 0, nInd = 0, nUndo = 0, nShared = 0;
+    int nTime = 0, nDate = 0, nTray = 0, nInd = 0, nHover = 0, nUndo = 0, nShared = 0;
+    // 本轮仍生效的悬停画刷：用于识别"已经离开悬停"的画刷并写回原色。
+    std::set<InstanceHandle> hoverSeen;
     // 本轮是否把指示条从"着色"还原回了系统画刷。还原后共享画刷失去引用，
     // 句柄缓存必须丢弃（见循环后的注释与条目 4 的现场）。
     bool indRestored = false;
@@ -1212,6 +1354,32 @@ static void ApplyColors() {
                 }
                 indRestored = true;
             }
+        } else if (e.name == L"BackgroundElement") {
+            if (mask & kMaskHover) {
+                ApplyHoverBackground(e.handle, cmd.reserved[4], &hoverSeen, &nHover);
+            }
+        }
+    }
+    // 悬停背景：mask 开着时，把本轮不再生效的画刷写回原色（鼠标已经移开）；
+    // mask 刚关掉时一次性全部还原。
+    int nHoverUndo = 0;
+    if (mask & kMaskHover) {
+        g_lastHover = cmd.reserved[4];
+        for (auto it = g_hoverBrushOrig.begin(); it != g_hoverBrushOrig.end();) {
+            if (hoverSeen.count(it->first)) { ++it; continue; }
+            if (SetBrushColorDirect(it->first, it->second)) ++nHoverUndo;
+            it = g_hoverBrushOrig.erase(it);
+        }
+    } else if (g_activeMask & kMaskHover) {
+        nHoverUndo += RestoreHoverBrushes();
+    }
+    nUndo += nHoverUndo;
+    if (mask & kMaskHover) {
+        static int lastHN = -1, lastHU = -1;
+        if (nHover != lastHN || nHoverUndo != lastHU) {
+            lastHN = nHover; lastHU = nHoverUndo;
+            LogW(L"[Hover] tinted=%d restored=%d brushes=%zu want=%08X",
+                 nHover, nHoverUndo, g_hoverBrushOrig.size(), g_lastHover);
         }
     }
     // 图标区判定关闭时，正常态的 Fill 已被换回系统画刷，共享画刷随之失去引用。
@@ -1237,15 +1405,15 @@ static void ApplyColors() {
     }
 
     g_activeMask = mask;
-    if (nTime + nDate + nTray + nInd > 0) InterlockedExchange(&g_touched, 1);
-    LogW(L"[Apply] seq=%ld mask=%X time=%d date=%d tray=%d ind=%d undo=%d",
-         (long)cmd.seq, mask, nTime, nDate, nTray, nInd, nUndo);
+    if (nTime + nDate + nTray + nInd + nHover > 0) InterlockedExchange(&g_touched, 1);
+    LogW(L"[Apply] seq=%ld mask=%X time=%d date=%d tray=%d ind=%d hover=%d undo=%d",
+         (long)cmd.seq, mask, nTime, nDate, nTray, nInd, nHover, nUndo);
     InterlockedExchange(&g_applied, cmd.seq);
     InterlockedExchange(&g_dirty, 0);
 }
 
 static void RestoreAll() {
-    if (!g_touched) {
+    if (!g_touched && g_hoverBrushOrig.empty()) {
         LogW(L"[Restore] 从未改过色，跳过（避免误清空系统视觉状态）");
         InterlockedExchange(&g_applied, 0);
         return;
@@ -1292,11 +1460,13 @@ static void RestoreAll() {
         if (SetBrushColorDirect(kv.first, kv.second)) ++nMap;
         else ++nFail;
     }
+    // 5) 悬停背景画刷同样按记录写回原色（句柄失效时写失败，无害）。
+    const int nHoverBack = RestoreHoverBrushes();
     LogW(L"[Restore] restored=%d (cache t=%08X d=%08X g=%08X n=%08X s=%08X) "
-         L"选中层=%d 正常层=%d 画刷表=%d/%d",
+         L"选中层=%d 正常层=%d 画刷表=%d/%d 悬停=%d",
          n, g_restore.time, g_restore.date, g_restore.tray,
          g_restore.indNormal, g_restore.indSelected,
-         nSelLayers, nNormLayers, nMap, (int)g_indBrushOrig.size());
+         nSelLayers, nNormLayers, nMap, (int)g_indBrushOrig.size(), nHoverBack);
     if (nFail) LogW(L"[Restore] 写回失败 %d 层", nFail);
     g_indBrushOrig.clear();
     // 还原已把共享画刷从元素上换下来，句柄不要留到下一轮。
@@ -1527,7 +1697,9 @@ static void UiProbeProc() {
 static void UiPollProc() {
     // 不 SetEvent：主循环不等轮询结束（等下一拍应用即可）。共用 g_uiDoneEvent
     // 会让"轮询先完成"提前唤醒应用等待，反而打乱 apply 的同步。
-    PollIndicatorState();
+    const unsigned mask = g_ipc ? g_ipc->reserved[0] : 0;
+    if (mask & kMaskIndicator) PollIndicatorState();
+    if (mask & kMaskHover) PollHoverState();
 }
 
 static void UiApplyProc() {
@@ -1991,11 +2163,10 @@ static DWORD WINAPI Worker(LPVOID) {
             static ULONGLONG lastPollTick = 0;
             const ULONGLONG nowTick = GetTickCount64();
 
-            // 指示条选中态轮询：状态切换没有任何可用回调，不轮询就只能等
-            // 宿主下一条指令（约 2 s）。只读 ActualWidth，代价远小于一次全量应用。
-            // 用户有输入时 250 ms 一拍；空闲时 1 s（没有输入就不会切窗口）。
+            // 指示条选中态 / 悬停背景都没有可用的视觉状态回调，只能轮询。
+            // 用户有输入时 250 ms 一拍；空闲时 1 s（没有输入就不会悬停/切窗口）。
             // 不等它完成：它只置脏/置急，下一拍主循环自会应用。
-            if (g_ipc->reserved[0] & kMaskIndicator) {
+            if (g_ipc->reserved[0] & (kMaskIndicator | kMaskHover)) {
                 const ULONGLONG pollGap = UserActiveRecently() ? 250ULL : 1000ULL;
                 if (nowTick - lastPollTick >= pollGap) {
                     PostToUi(UiPoll);

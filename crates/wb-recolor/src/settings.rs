@@ -191,7 +191,10 @@ pub const COLOR_COUNT: usize = COLOR_FIELDS.len();
 ///
 /// 白/黑是默认端色：暗背景上用近白、亮背景上用近黑，与系统 Fluent 观感一致。
 /// 标题只写元素名——"暗底 / 亮底"由并排两格的角标给出，不必挤进标题。
-pub const COLOR_FIELDS: [(&str, &str); 8] = [
+///
+/// **新增项一律追加在末尾**：这里的前 8 项已经被旧配置文件写下标锁死。
+/// 「图标悬停背景」虽然显示在配色组最上方，落盘仍在 8/9 位（见 [`COLOR_PAIRS`]）。
+pub const COLOR_FIELDS: [(&str, &str); 10] = [
     ("color.normal-on-dark", "正常态指示条"),
     ("color.normal-on-light", "正常态指示条"),
     ("color.selected-on-dark", "选中态指示条"),
@@ -200,10 +203,15 @@ pub const COLOR_FIELDS: [(&str, &str); 8] = [
     ("color.tray-on-light", "托盘图标"),
     ("color.clock-on-dark", "时间日期"),
     ("color.clock-on-light", "时间日期"),
+    ("color.hover-on-dark", "图标悬停背景"),
+    ("color.hover-on-light", "图标悬停背景"),
 ];
 
 /// 界面上的一行两格：`(行 ID, 行标题, 暗底下标, 亮底下标)`。
-pub const COLOR_PAIRS: [(&str, &str, usize, usize); 4] = [
+///
+/// 行序即界面顺序：「图标悬停背景」排在「正常态指示条」上方（用户指定）。
+pub const COLOR_PAIRS: [(&str, &str, usize, usize); 5] = [
+    ("hover", "图标悬停背景", 8, 9),
     ("normal", "正常态指示条", 0, 1),
     ("selected", "选中态指示条", 2, 3),
     ("tray", "托盘图标", 4, 5),
@@ -275,7 +283,7 @@ pub struct ColorSettings {
     numbers: [i64; NUMBER_SLOTS],
     /// 判定粒度：0 分区独立 / 1 全任务栏统一。
     mode: i64,
-    /// 八个分项色（`0xAARRGGBB`），顺序见 [`COLOR_FIELDS`]。
+    /// 十个分项色（`0xAARRGGBB`），顺序见 [`COLOR_FIELDS`]。
     colors: [u32; COLOR_COUNT],
 }
 
@@ -301,13 +309,22 @@ impl ColorSettings {
     /// 布尔项个数，用于切片下标。
     pub const COUNT: usize = ColorSwitch::ALL.len();
 
-    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 八个颜色）。
+    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 十个颜色）。
     ///
     /// 第二个下拉槽是已删除的「强制配色方向」：**位置保留、值恒写 0 并忽略**，
     /// 否则它之后的所有项都会整体挪位，用户升级后设置会错乱。
     pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT;
 
-    /// 八个分项色的默认值：暗底用近白、亮底用近黑。
+    /// 8 个分项色时代的落盘长度。
+    ///
+    /// 产品的配置文件里，着色块后面还有主题色等项。新增颜色若直接写进这个块，
+    /// 旧文件后面的项会整体错位。所以**产品持久化仍按旧宽度写前 8 个颜色**，
+    /// 新增的 2 个颜色追加到整个配置数组末尾（见栏匠的 `Settings`）。
+    pub const LEGACY_TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + 8;
+
+    /// 十个分项色的默认值：暗底用近白、亮底用近黑。
+    ///
+    /// 悬停背景只取 RGB，透明度由引擎统一按 HOVER_ALPHA 叠加（取色器不提供 alpha）。
     const fn default_colors() -> [u32; COLOR_COUNT] {
         const LIGHT: u32 = 0xFFFF_FFFF;
         const DARK: u32 = 0xFF00_0000;
@@ -316,6 +333,7 @@ impl ColorSettings {
             LIGHT, DARK, // 选中条
             LIGHT, DARK, // 托盘
             LIGHT, DARK, // 时钟日期
+            LIGHT, DARK, // 图标悬停背景
         ]
     }
 
@@ -463,7 +481,8 @@ impl ColorSettings {
             mask |= elem_mask::TRAY;
         }
         if self.get(ColorSwitch::RegionIcons) {
-            mask |= elem_mask::INDICATOR;
+            // 指示条与图标悬停背景都属于图标区：关掉图标区时一起停用。
+            mask |= elem_mask::INDICATOR | elem_mask::HOVER;
         }
         let policy = PolicyCfg {
             // 阈值与平滑系数不再显示，但仍在换算链上：用户看不到不等于可以不传。
@@ -481,6 +500,8 @@ impl ColorSettings {
             tray_on_light: argb_to_rgba(self.colors[5]),
             clock_on_dark: argb_to_rgba(self.colors[6]),
             clock_on_light: argb_to_rgba(self.colors[7]),
+            hover_on_dark: argb_to_rgba(self.colors[8]),
+            hover_on_light: argb_to_rgba(self.colors[9]),
         };
         let region = RegionCfg {
             icons_anchor: if self.numbers[N_ANCHOR] == 1 {
@@ -618,11 +639,17 @@ mod tests {
         assert_eq!(m & elem_mask::DATE, 0, "日期与时间同区，必须一起关");
         assert_eq!(m & elem_mask::TRAY, elem_mask::TRAY);
         assert_eq!(m & elem_mask::INDICATOR, elem_mask::INDICATOR);
+        assert_eq!(m & elem_mask::HOVER, elem_mask::HOVER, "悬停背景属于图标区");
 
         // 分区关 → 该区元素不下发
         let mut s = ColorSettings::default();
         s.set(ColorSwitch::RegionIcons, false);
         assert_eq!(s.to_runtime_cfg().mask & elem_mask::INDICATOR, 0);
+        assert_eq!(
+            s.to_runtime_cfg().mask & elem_mask::HOVER,
+            0,
+            "图标区关掉后悬停背景也不得下发"
+        );
 
         // 元素开关（旧配置里可能还是 0）不再参与：掩码照样有指示条。
         let mut s = ColorSettings::default();
@@ -634,7 +661,7 @@ mod tests {
         );
     }
 
-    /// 全部项都能往返：布尔 + 数值 + 两个下拉 + 八个颜色。
+    /// 全部项都能往返：布尔 + 数值 + 两个下拉 + 十个颜色。
     ///
     /// 往返失败意味着升级后用户的设置会漂移，所以这条必须锁死。
     #[test]
@@ -717,6 +744,7 @@ mod tests {
         s.set_number("color.alpha", 50);
         s.set_number("color.region-width", 60);
         s.set_color("color.clock-on-dark", 0xFF11_2233);
+        s.set_color("color.hover-on-light", 0xFF44_5566);
         s.set_choice("color.mode", "global");
         s.set_choice("color.region-anchor", "center");
 
@@ -730,6 +758,11 @@ mod tests {
             cfg.items.clock_on_dark,
             Rgba { r: 0x11, g: 0x22, b: 0x33, a: 0xFF },
             "分项色要按 ARGB 拆到正确通道"
+        );
+        assert_eq!(
+            cfg.items.hover_on_light,
+            Rgba { r: 0x44, g: 0x55, b: 0x66, a: 0xFF },
+            "新增的悬停背景色也要进运行时配置"
         );
     }
 

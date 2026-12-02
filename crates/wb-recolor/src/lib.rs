@@ -3,7 +3,7 @@
 //! # 职责
 //!
 //! 1. **采样**：在任务栏上方取三段（时钟区 / 托盘区 / 图标区）的壁纸亮度；
-//! 2. **策略**：按分区亮度各自二值化（可切换全局统一），产出四个元素的颜色；
+//! 2. **策略**：按分区亮度各自二值化（可切换全局统一），产出五个元素的颜色；
 //! 3. **下发**：把颜色写进共享内存，注入载荷读取并上屏；
 //! 4. **兜底**：explorer 重启后自动重新注入；退出时下发还原指令。
 //!
@@ -121,7 +121,8 @@ const _STATUS_READY: i32 = 1;
 /// 共享内存布局。**字段顺序/类型必须与 `payload/ShadeBarIpc.h` 逐字节一致**。
 ///
 /// `reserved` 槽位契约：`[0]` 元素掩码、`[1]` 载荷代际、`[2]` HitTest 探针触发位、
-/// `[6]` 载荷活跃计数，`[3..5]` 保留。新增用途只能占空闲槽位，不得改 80 字节布局。
+/// `[4]` 图标悬停背景色、`[6]` 载荷活跃计数，`[3]/[5]` 保留。
+/// 新增用途只能占空闲槽位，不得改 80 字节布局。
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShadeBarIpc {
@@ -166,6 +167,9 @@ pub const PROBE_TRIGGER_INDEX: usize = 2;
 /// 探针哨兵文件名：用户创建 `%LOCALAPPDATA%\ShadeBar\probe.trigger` 即触发一次。
 pub const PROBE_TRIGGER_FILE: &str = "probe.trigger";
 
+/// 图标悬停背景色在 IPC `reserved` 中的下标（与 `ShadeBarIpc.h` 一致）。
+pub const HOVER_COLOR_INDEX: usize = 4;
+
 /// 元素掩码位。写进 IPC 的 `reserved[0]`，载荷据此决定改哪些元素；
 /// **未置位的元素会被还原成系统原色**，从而让设置里的开关即时生效。
 pub mod elem_mask {
@@ -177,11 +181,19 @@ pub mod elem_mask {
     pub const TRAY: u32 = 1 << 2;
     /// 图标状态条（正常 + 选中）。
     pub const INDICATOR: u32 = 1 << 3;
-    /// 四项全开。
-    pub const ALL: u32 = TIME | DATE | TRAY | INDICATOR;
+    /// 图标悬停背景（任务栏左侧应用按钮的悬停高亮块）。
+    pub const HOVER: u32 = 1 << 4;
+    /// 全部开启。
+    pub const ALL: u32 = TIME | DATE | TRAY | INDICATOR | HOVER;
 }
 
-/// 四个元素的目标颜色（`0xAARRGGBB`）。
+/// 图标悬停背景的固定不透明度（取色器只给 RGB）。
+///
+/// 0x38 ≈ 22%，与系统 Fluent 的按钮悬停叠加观感接近：暗底上是一层浅色、
+/// 亮底上是一层深色，不会盖住图标。
+pub const HOVER_ALPHA: u8 = 0x38;
+
+/// 五个元素的目标颜色（`0xAARRGGBB`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColorPlan {
     /// 时间文字。
@@ -194,6 +206,8 @@ pub struct ColorPlan {
     pub indicator_normal: u32,
     /// 图标状态条 · 选中态。
     pub indicator_selected: u32,
+    /// 图标悬停背景。
+    pub hover: u32,
     /// 本次要应用的 [`elem_mask`] 位集合。
     pub mask: u32,
 }
@@ -207,6 +221,7 @@ impl ColorPlan {
         tray_glyph: 0,
         indicator_normal: 0,
         indicator_selected: 0,
+        hover: 0,
         mask: 0,
     };
 
@@ -223,6 +238,7 @@ impl ColorPlan {
             tray_glyph: argb,
             indicator_normal: (u32::from(normal_alpha) << 24) | rgb,
             indicator_selected: 0xFF00_0000 | rgb,
+            hover: (u32::from(HOVER_ALPHA) << 24) | rgb,
             mask: elem_mask::ALL,
         }
     }
@@ -259,7 +275,7 @@ impl Default for PolicyCfg {
     }
 }
 
-/// 分区配色（S-52 ~ S-59）：4 项内容 × 2 背景态。
+/// 分区配色（S-52 ~ S-59、S-64/S-65）：5 项内容 × 2 背景态。
 ///
 /// "偏暗"= 背景偏暗时使用（浅色），"偏亮"= 背景偏亮时使用（深色）。
 /// 两种判定粒度都使用这 8 个颜色；判定粒度只决定"用哪个亮/暗结论"。
@@ -281,6 +297,10 @@ pub struct ItemColors {
     pub clock_on_dark: Rgba,
     /// 时间与日期。
     pub clock_on_light: Rgba,
+    /// 图标悬停背景。
+    pub hover_on_dark: Rgba,
+    /// 图标悬停背景。
+    pub hover_on_light: Rgba,
 }
 
 impl Default for ItemColors {
@@ -296,6 +316,8 @@ impl Default for ItemColors {
             tray_on_light: dark,
             clock_on_dark: light,
             clock_on_light: dark,
+            hover_on_dark: light,
+            hover_on_light: dark,
         }
     }
 }
@@ -444,6 +466,7 @@ impl Ipc {
             (*p).indicator_selected_color = plan.indicator_selected;
             // reserved[0] = 元素掩码，载荷按位决定改哪些、还原哪些
             (*p).reserved[0] = plan.mask;
+            (*p).reserved[HOVER_COLOR_INDEX] = plan.hover;
             (*p).enabled = 1;
             (*p).seq = (*p).seq.wrapping_add(1);
         }
@@ -518,6 +541,7 @@ impl Ipc {
             let p = self.view;
             (*p).enabled = 0;
             (*p).reserved[0] = 0;
+            (*p).reserved[HOVER_COLOR_INDEX] = 0;
             (*p).seq = (*p).seq.wrapping_add(1);
         }
     }
@@ -933,7 +957,7 @@ pub struct RuntimeCfg {
     pub mode: JudgeMode,
     /// 亮度阈值与端色（S-10/S-12/S-13/S-14/S-15/S-18）。
     pub policy: PolicyCfg,
-    /// 分区独立配色的 8 个分项色（仅 `PerRegion` 模式使用）。
+    /// 分区独立配色的 10 个分项色（仅 `PerRegion` 模式使用）。
     pub items: ItemColors,
     /// 采样区微调（S-20 ~ S-22）。
     pub region: RegionCfg,
@@ -1199,8 +1223,13 @@ fn run_loop(
             j_global = RegionJudge::default();
             last_mode = cfg.mode;
         }
-        let (c_clock, c_tray, c_normal, c_selected) = match cfg.mode {
-            JudgeMode::PerRegion => four_colors(&cfg, &j_clock, &j_tray, &j_icons),
+        let (c_clock, c_tray, c_normal, c_selected, c_hover) = match cfg.mode {
+            JudgeMode::PerRegion => {
+                let (clock, tray, normal, selected) =
+                    four_colors(&cfg, &j_clock, &j_tray, &j_icons);
+                let hover = j_icons.item_color(cfg.items.hover_on_dark, cfg.items.hover_on_light);
+                (clock, tray, normal, selected, hover)
+            }
             JudgeMode::Global => {
                 // 全局模式：三区平均后统一判定（用同一个判定器平滑跟踪）
                 let avg = [luma.clock, luma.tray, luma.icons]
@@ -1210,13 +1239,17 @@ fn run_loop(
                 if avg.1 > 0 {
                     j_global.update(avg.0 / avg.1 as f32, &cfg.policy);
                 }
-                four_colors(&cfg, &j_global, &j_global, &j_global)
+                let (clock, tray, normal, selected) =
+                    four_colors(&cfg, &j_global, &j_global, &j_global);
+                let hover =
+                    j_global.item_color(cfg.items.hover_on_dark, cfg.items.hover_on_light);
+                (clock, tray, normal, selected, hover)
             }
         };
 
         let to_u32 = |c: Rgba| u32::from_be_bytes([c.a, c.r, c.g, c.b]);
 
-        // 3) 组计划（时间/日期用时钟区，托盘字形用托盘区，状态条用图标区）
+        // 3) 组计划（时间/日期用时钟区，托盘字形用托盘区，状态条与悬停背景用图标区）
         let plan = ColorPlan {
             time: to_u32(c_clock),
             date: to_u32(c_clock),
@@ -1224,6 +1257,7 @@ fn run_loop(
             indicator_normal: (u32::from(cfg.policy.normal_alpha) << 24)
                 | (to_u32(c_normal) & 0x00FF_FFFF),
             indicator_selected: 0xFF00_0000 | (to_u32(c_selected) & 0x00FF_FFFF),
+            hover: (u32::from(HOVER_ALPHA) << 24) | (to_u32(c_hover) & 0x00FF_FFFF),
             mask: cfg.mask,
         };
 
@@ -1362,6 +1396,7 @@ mod tests {
         assert_eq!(p.time, 0xFFF2_F2F2);
         assert_eq!(p.indicator_normal, 0x72F2_F2F2);
         assert_eq!(p.indicator_selected, 0xFFF2_F2F2);
+        assert_eq!(p.hover, 0x38F2_F2F2, "悬停背景按固定 alpha 叠加");
     }
 
     /// 左对齐：从 0 起，宽度就是要的宽度（上限 100%，不再卡在托盘区起点）。
