@@ -76,9 +76,9 @@ G1–G4 用户反馈批次全部完成并验收，功能层面暂无未完成项
 
 | 组 | 内容 | 状态 |
 |---|---|---|
-| 1 | 后端解析 Release 正文为纯文本（`UpdateInfo.notes`）；标题栏版本号右侧「新版本 + 更新」提示；调试构建支持 `BW_FAKE_UPDATE` 伪造新版本 | 已完成，待验收 |
-| 2 | 关于页「更新 / 许可」调换顺序，并在状态行下方展示更新内容（已按验收意见修正） | 待复验 |
-| 3 | 把本次设计同步进 `win11-desktop-ui-standards` 技能 | 未开始 |
+| 1 | 后端解析 Release 正文为纯文本（`UpdateInfo.notes`）；标题栏版本号右侧「新版本 + 更新」提示；调试构建支持 `BW_FAKE_UPDATE` 伪造新版本 | 已验收 |
+| 2 | 关于页顺序调整、版本形态并入版本行、单按钮状态切换、更新内容独立面板（已按验收意见修正） | 已验收 |
+| 3 | 把本次设计同步进 `win11-desktop-ui-standards` 技能 | 已完成 |
 
 > 验收「发现新版本」界面：调试构建设置环境变量后启动，例如
 > `$env:BW_FAKE_UPDATE="1.9.0"; $env:BW_FAKE_UPDATE_NOTES="..."; cargo run --bin barwright-app -- --main`。
