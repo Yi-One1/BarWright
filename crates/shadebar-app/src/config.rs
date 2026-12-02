@@ -181,7 +181,7 @@ impl SettingKey {
             Self::S19 => SettingMeta::toggle(0),
             Self::S20 => SettingMeta::slider(0, 0, 50, 1),
             // 上限 100：与栏匠共用同一套「图标区宽度」滑块的取值范围。
-            Self::S21 => SettingMeta::slider(84, 0, 100, 1),
+            Self::S21 => SettingMeta::slider(50, 0, 100, 1),
             Self::S22 => SettingMeta::slider(0, 0, 45, 1),
             Self::S23 => SettingMeta::readonly(),
             Self::S30 => SettingMeta::toggle(1),
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(c.get(SettingKey::S17), 3);
         assert_eq!(c.get(SettingKey::S18), 300);
         assert_eq!(c.get(SettingKey::S19), 0);
-        assert_eq!(c.get(SettingKey::S21), 84);
+        assert_eq!(c.get(SettingKey::S21), 50);
         assert_eq!(c.get(SettingKey::S41), 0);
         assert_eq!(c.get(SettingKey::S45), 2);
         assert_eq!(c.get(SettingKey::S35), 0x38FF_FFFF);
@@ -666,7 +666,7 @@ mod tests {
         assert_eq!(argb_to_rgba(0x8012_3456), Rgba::opaque(0x12, 0x34, 0x56));
     }
 
-    /// S-21 的宽度范围与栏匠同一口径（0~100，默认 84）。
+    /// S-21 的宽度范围与栏匠同一口径（0~100，默认 50）。
     #[test]
     fn region_width_uses_shared_range() {
         let m = SettingKey::S21.meta();

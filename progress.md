@@ -16,11 +16,11 @@
 | 版本 | **1.9.0**（两产品同号；`Cargo.toml` workspace + 两个 app crate） |
 | tag / Release | `v1.9.0`（已发布：一个 tag、一个 Release、8 个资产，tag 指向 `0910432`） |
 | 分支 / 远程 | `main` → `git@github.com:Yi-One1/BarWright.git` |
-| 测试基线 | `cargo test --workspace` **387 passed / 1 ignored**；clippy 0 error |
+| 测试基线 | `cargo test --workspace` **390 passed / 1 ignored**；clippy 0 error |
 | 前端构建 | `npm --prefix crates/wb-ui/ui run build` |
 | 打包 | `powershell -ExecutionPolicy Bypass -File build.ps1`（随影）<br>`powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright`（栏匠） |
 | 产物（dist） | 1.9.0：随影便携 3588.5 KB（3674624 B）/ 安装包 1485283 B；栏匠便携 3598 KB（3684352 B）/ 安装包 1489956 B；各带 `.sha256`，4/4 实测一致 |
-| 数据目录 | 默认 exe 所在目录；可改，记在 `HKCU\Software\<BarWright|ShadeBar>\DataDir` |
+| 数据目录 | 默认 exe 目录下的 `data`；可改，记在 `HKCU\Software\<BarWright|ShadeBar>\DataDir` |
 | 构建环境 | Windows 11 26H2 26300.9974；VS2026（MSVC 14.52 / SDK 10.0.26100.0）；静态 CRT |
 | makensis | `%LOCALAPPDATA%\tauri\NSIS\makensis.exe` |
 
@@ -57,7 +57,8 @@
 | G4 | 退出后任务栏选中态指示条当场恢复系统默认，无需重启 explorer |
 
 - G2 的 `Settings::default()` 是**栏匠专属**口径（不合并、隐藏标签、颜色自适应开、
-  间隔 1000ms、图标区 80%、托盘双击）；随影不受影响，也不要写进通用 skill。
+  间隔 1000ms、图标区 80%（本轮起改为 50%）、托盘双击）；随影不受影响，
+  也不要写进通用 skill。
 - G4 的三轮根因（多层透明覆盖层、重连清表、画刷脱离属性链）与四路还原方案见
   `docs/03-recolor-mechanism.md`；自检 `python tools/check_indicator_restore.py --self-test`。
 
@@ -75,6 +76,12 @@
 - 更早：C++ 注入载荷 + XAML 诊断改色链路、心跳还原、代际令牌、单消费者重连、
   栏匠 glom / hide-labels 并入同一载荷。
 
+### 2.5 本轮开发（未发布，按组验收中）
+
+- **第 1 组（配置与默认值）**：数据目录默认改为 exe 目录下的 `data`，首次启动把旧版
+  留在 exe 根目录的自有文件自动迁移进去；采样间隔界面单位改为秒（内部仍存毫秒，
+  显示 0.2–5.0s）；图标区宽度默认两产品统一为 50%。
+
 ## 3. 关键决策（改代码前先对齐）
 
 1. **单一窗口与单一设置模型**：两产品共用 `crates/wb-ui`；差异只在后端装配的 `Model`。
@@ -85,8 +92,9 @@
 5. **同一连接不重放**：第二次 `Advise` 会 `E_UNEXPECTED`；新元素靠增量事件，必要时建
    **新连接**夺回事件流，旧连接保持订阅但不再依赖。
 6. **不用 `ClearProperty` 清指示条 `Fill`**：视觉状态驱动，清空会变全透明（曾发生事故）。
-7. **数据目录优先级**：注册表 `DataDir` → exe 目录 → `%LOCALAPPDATA%\<legacy>`；
-   改目录时配置 / 日志 / 载荷整目录搬走。
+7. **数据目录优先级**：注册表 `DataDir` → exe 目录下的 `data` → `%LOCALAPPDATA%\<legacy>`；
+   改目录时配置 / 日志 / 载荷整目录搬走；升级后首次启动会把旧版留在 exe 根目录的
+   自有文件搬进 `data` 并清掉源文件。
 8. **安装器口径**：快捷方式名无空格（中文名 + 英文名）；完成页两项默认勾选；静默升级不
    弹页面、不新增 / 删除桌面快捷方式；安装与卸载前都先 `taskkill` 旧进程。
 9. **版本规则**：自 1.7.0 起两产品同号；严格 SemVer 2.0.0；修 bug = PATCH，

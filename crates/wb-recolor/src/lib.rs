@@ -749,7 +749,7 @@ pub const ICONS_SPAN_MAX: f32 = TRAY_SPAN.0;
 impl Default for RegionCfg {
     fn default() -> Self {
         // 默认左对齐、宽度 84（= 托盘区起点），不会把时钟与托盘一起平均进来。
-        Self { icons_anchor: IconsAnchor::Left, icons_width_pct: 84 }
+        Self { icons_anchor: IconsAnchor::Left, icons_width_pct: 50 }
     }
 }
 

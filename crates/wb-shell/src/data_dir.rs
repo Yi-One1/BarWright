@@ -87,6 +87,72 @@ pub fn is_writable(dir: &Path) -> bool {
     ok
 }
 
+/// 把程序目录里的旧数据搬进 `data` 子目录的结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MigrateOwnedReport {
+    /// 实际复制过去的文件个数（目标已存在的不算）。
+    pub copied: usize,
+    /// 从旧目录删掉的源文件个数。
+    pub removed: usize,
+}
+
+/// 把 `old` 根目录下满足 `pred` 的文件搬进 `new`（`old\data`）。
+///
+/// 与 [`migrate_config_only`] 的区别：这里搬**全部**本产品自己的文件
+/// （配置、日志、载荷 dll、状态文件），因为新旧目录是父子关系，旧文件留在
+/// 原地会让下一次启动分不清哪份才是当前配置。目标已存在的文件不覆盖，但源文件
+/// 仍会删掉——目标那份才是权威副本。
+///
+/// # Errors
+///
+/// 建目录或复制失败时返回底层错误；此时不删除任何源文件。
+pub fn migrate_owned_files(
+    old: &Path,
+    new: &Path,
+    pred: impl Fn(&OsStr) -> bool,
+) -> io::Result<MigrateOwnedReport> {
+    if !old.is_dir() {
+        return Ok(MigrateOwnedReport {
+            copied: 0,
+            removed: 0,
+        });
+    }
+    if canonical(old) == canonical(new) {
+        return Ok(MigrateOwnedReport {
+            copied: 0,
+            removed: 0,
+        });
+    }
+    std::fs::create_dir_all(new)?;
+    let mut copied = 0usize;
+    let mut sources = Vec::new();
+    for entry in std::fs::read_dir(old)? {
+        let path = entry?.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        if !pred(name) {
+            continue;
+        }
+        let target = new.join(name);
+        if !target.exists() {
+            std::fs::copy(&path, &target)?;
+            copied += 1;
+        }
+        sources.push(path);
+    }
+    let mut removed = 0usize;
+    for path in sources {
+        if std::fs::remove_file(path).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(MigrateOwnedReport { copied, removed })
+}
+
 /// 首启迁移的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MigrateReport {
@@ -261,6 +327,54 @@ mod tests {
         assert!(dir.join("barwright-app.exe").exists(), "exe 不许删");
         assert!(dir.join("unrelated.dll").exists(), "无关 dll 不许删");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 程序目录首启迁移：把自己的文件搬进 data，源文件清掉，exe 与无关文件留下。
+    #[test]
+    fn migrate_owned_files_moves_owned_and_keeps_exe() {
+        let old = unique("owned-old");
+        let new = old.join("data");
+        std::fs::create_dir_all(&old).expect("建程序目录");
+        std::fs::write(old.join("config.json"), "{}").expect("写配置");
+        std::fs::write(old.join("barwright-runtime.log"), "log").expect("写日志");
+        std::fs::write(old.join("ShadeBarTap_v1.dll"), "dll").expect("写载荷");
+        std::fs::write(old.join("barwright-app.exe"), "exe").expect("写 exe");
+
+        let pred = |name: &OsStr| {
+            name == OsStr::new("config.json")
+                || name.to_string_lossy().ends_with("runtime.log")
+                || name.to_string_lossy().starts_with("ShadeBarTap_")
+        };
+        let report = migrate_owned_files(&old, &new, pred).expect("迁移必须成功");
+        assert_eq!(report.copied, 3);
+        assert_eq!(report.removed, 3, "源文件必须清掉，避免两份并存");
+        for name in ["config.json", "barwright-runtime.log", "ShadeBarTap_v1.dll"] {
+            assert!(new.join(name).is_file(), "{name} 必须在 data 里");
+            assert!(!old.join(name).exists(), "{name} 不应留在程序目录");
+        }
+        assert!(old.join("barwright-app.exe").is_file(), "exe 不许动");
+        let _ = std::fs::remove_dir_all(&old);
+    }
+
+    /// 目标已有同名文件时不覆盖，但仍清掉旧目录里的副本。
+    #[test]
+    fn migrate_owned_files_keeps_existing_target() {
+        let old = unique("owned-keep-old");
+        let new = old.join("data");
+        std::fs::create_dir_all(&new).expect("建 data");
+        std::fs::write(old.join("config.json"), "old").expect("写旧配置");
+        std::fs::write(new.join("config.json"), "new").expect("写新配置");
+
+        let pred = |name: &OsStr| name == OsStr::new("config.json");
+        let report = migrate_owned_files(&old, &new, pred).expect("迁移必须成功");
+        assert_eq!(report.copied, 0, "目标已存在时不再复制");
+        assert_eq!(report.removed, 1);
+        assert_eq!(
+            std::fs::read_to_string(new.join("config.json")).expect("配置可读"),
+            "new"
+        );
+        assert!(!old.join("config.json").exists());
+        let _ = std::fs::remove_dir_all(&old);
     }
 
     /// 可写探测：普通临时目录可写，不存在的路径会被建出来。

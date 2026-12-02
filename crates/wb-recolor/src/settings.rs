@@ -139,7 +139,7 @@ pub const NUMBER_DEFAULTS: [i64; NUMBER_SLOTS] = [
     300, // 平滑系数 ‰（不显示）
     45,  // 正常态指示条不透明度 %
     0,   // 图标区起点：0=左侧 1=居中
-    84,  // 图标区宽度 %
+    50,  // 图标区宽度 %
     0,   // 旧「采样带偏移」，恒 0
 ];
 
@@ -179,7 +179,7 @@ pub struct NumberSpec {
 /// 不透明度点明是**正常态**那条：`normal_alpha` 只作用于正常态指示条，
 /// 早先叫「指示条不透明度」容易被读成两条指示条共用。
 pub const SLIDER_FIELDS: [NumberSpec; 3] = [
-    NumberSpec { key: "color.interval", title: "采样间隔", slot: N_INTERVAL, unit: "ms" },
+    NumberSpec { key: "color.interval", title: "采样间隔", slot: N_INTERVAL, unit: "s" },
     NumberSpec { key: "color.alpha", title: "正常态指示条不透明度", slot: N_ALPHA, unit: "%" },
     NumberSpec { key: "color.region-width", title: "图标区宽度", slot: N_WIDTH, unit: "%" },
 ];
@@ -488,7 +488,7 @@ impl ColorSettings {
             } else {
                 crate::IconsAnchor::Left
             },
-            icons_width_pct: u8::try_from(self.numbers[N_WIDTH].clamp(0, 100)).unwrap_or(84),
+            icons_width_pct: u8::try_from(self.numbers[N_WIDTH].clamp(0, 100)).unwrap_or(50),
         };
         RuntimeCfg {
             enabled: self.get(ColorSwitch::Enabled),

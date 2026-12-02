@@ -30,6 +30,10 @@ pub enum Control {
         step: i64,
         /// 后缀，空串表示不带单位。
         unit: String,
+        /// 显示时的除数（例如毫秒显示为秒时是 1000）。
+        scale: i64,
+        /// 显示时保留的小数位。
+        decimals: u8,
     },
     /// 颜色。`0xAARRGGBB`——与 `wb-core` 的落盘口径一致，前端只负责拆成 `#rrggbb`。
     Color {
@@ -204,8 +208,25 @@ impl Field {
                 max,
                 step: step.max(1),
                 unit: unit.into(),
+                scale: 1,
+                decimals: 0,
             },
         )
+    }
+
+    /// 显示换算：内部值仍是原始整数（如毫秒），界面按 `scale` 折算并保留小数。
+    #[must_use]
+    pub fn with_scale(mut self, scale: i64, decimals: u8) -> Self {
+        if let Control::Number {
+            scale: current,
+            decimals: digits,
+            ..
+        } = &mut self.control
+        {
+            *current = scale.max(1);
+            *digits = decimals;
+        }
+        self
     }
 
     /// 颜色。
@@ -277,6 +298,28 @@ mod tests {
         assert_eq!(value, 200, "低于下限要抬到下限");
     }
 
+    /// 显示换算只影响界面，原始值不变。
+    #[test]
+    fn number_scale_is_display_only() {
+        let f = Field::number(id("n"), "间隔", 500, 200, 5000, 100, "s")
+            .with_scale(1000, 1);
+        let Control::Number {
+            value,
+            min,
+            max,
+            unit,
+            scale,
+            decimals,
+            ..
+        } = f.control
+        else {
+            panic!("必须是数值控件");
+        };
+        assert_eq!((value, min, max), (500, 200, 5000), "原始值不变");
+        assert_eq!(unit, "s");
+        assert_eq!((scale, decimals), (1000, 1));
+    }
+
     /// 步长为 0 会做出一个拖不动的滑块，构造时兜到 1。
     #[test]
     fn number_step_is_never_zero() {
@@ -298,6 +341,8 @@ mod tests {
         assert_eq!(n["control"]["max"], 5000);
         assert_eq!(n["control"]["step"], 50);
         assert_eq!(n["control"]["unit"], "ms");
+        assert_eq!(n["control"]["scale"], 1);
+        assert_eq!(n["control"]["decimals"], 0);
 
         let c = serde_json::to_value(Field::color(id("c"), "时间颜色", 0xFF12_3456))
             .expect("可序列化");

@@ -754,7 +754,13 @@ fn slider(rt: &Runtime, key: &str) -> Field {
         .map_or(NUMBER_DEFAULTS[spec.slot], |k| rt.settings.get(k));
     let (lo, hi) = NUMBER_RANGES[spec.slot];
     let step = if key == "color.interval" { 100 } else { 1 };
-    Field::number(ItemId::new(key), spec.title, value, lo, hi, step, spec.unit)
+    let field = Field::number(ItemId::new(key), spec.title, value, lo, hi, step, spec.unit);
+    // 内部仍存毫秒，界面按秒显示（0.2–5.0s）。
+    if key == "color.interval" {
+        field.with_scale(1000, 1)
+    } else {
+        field
+    }
 }
 
 /// 一个分项色。

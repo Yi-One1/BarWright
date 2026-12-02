@@ -58,8 +58,10 @@ function NumberControl({ field, disabled = false, onCommand }: Props): ReactElem
   if (field.control.kind !== "number") {
     return <span />;
   }
-  const { value, min, max, step, unit } = field.control;
+  const { value, min, max, step, unit, scale, decimals } = field.control;
   const [local, setLocal] = useState(value);
+  // 内部值保持整数（毫秒），界面按 scale 折算——例如 500ms 显示为 0.5s。
+  const shown = (local / scale).toFixed(decimals);
 
   // 外部值变了（托盘改了、另一处改了），跟过去。
   useEffect(() => setLocal(value), [value]);
@@ -86,7 +88,7 @@ function NumberControl({ field, disabled = false, onCommand }: Props): ReactElem
         onBlur={commit}
       />
       <span className="number-val mono">
-        {local}
+        {shown}
         {unit}
       </span>
     </div>

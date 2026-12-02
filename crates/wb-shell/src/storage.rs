@@ -1,9 +1,10 @@
 //! 数据目录策略：注册表指针 → exe 所在目录 → `%LOCALAPPDATA%` 回退。
 //!
-//! # 为什么默认是 exe 目录
+//! # 为什么默认是 exe 目录下的 `data`
 //!
 //! 便携版（解压目录）与安装版（安装目录）都希望"删掉文件夹 = 彻底干净"，
-//! 所以配置文件、日志与载荷 dll 都放在程序自己旁边，而不是散在 `%LOCALAPPDATA%`。
+//! 所以配置文件、日志与载荷 dll 都放在程序自己旁边的 `data` 子目录，
+//! 而不是散在 `%LOCALAPPDATA%`，也不会和 exe 混在同一层。
 //!
 //! 用户把目录改到别处时，指针写 `HKCU\<policy.registry_subkey>\DataDir`——旧目录
 //! 要删干净，指针不能留在旧目录里本身。
@@ -37,6 +38,9 @@ const RRF_RT_REG_SZ: u32 = 0x0000_0002;
 
 /// 数据目录指针的值名（两个产品相同，子键不同）。
 pub const REG_VALUE: &str = "DataDir";
+
+/// 默认数据目录相对 exe 目录的子文件夹名。
+pub const DATA_SUBDIR: &str = "data";
 
 #[link(name = "advapi32")]
 extern "system" {
@@ -73,7 +77,7 @@ pub struct Policy {
 pub enum Source {
     /// 注册表指针（用户改过目录，或上次改过之后一直沿用）。
     Registry,
-    /// exe 所在目录（默认值）。
+    /// exe 所在目录下的 `data` 子目录（默认值）。
     ExeDir,
     /// 前两者都不可写，回退到 `%LOCALAPPDATA%\<产品数据目录>`。
     Fallback,
@@ -85,7 +89,7 @@ impl Source {
     pub const fn describe(self) -> &'static str {
         match self {
             Self::Registry => "注册表指针",
-            Self::ExeDir => "exe 所在目录",
+            Self::ExeDir => "exe 目录下的 data",
             Self::Fallback => "%LOCALAPPDATA% 回退",
         }
     }
@@ -129,7 +133,7 @@ pub fn choose(
 pub fn resolve(policy: &Policy) -> (PathBuf, Source) {
     choose(
         read_pointer(policy.registry_subkey),
-        current_exe_dir(),
+        current_exe_dir().map(|dir| dir.join(DATA_SUBDIR)),
         config_store::default_data_dir(),
         files::is_writable,
     )
@@ -147,6 +151,27 @@ pub fn prepare(policy: &Policy) -> PathBuf {
             policy,
             &format!("exe 目录不可写，数据目录回退到 {}", dir.display()),
         );
+    }
+
+    // 默认位置改成 exe\data 后的首启迁移：把旧版留在 exe 目录根下的
+    // 配置、日志、载荷搬进来，否则新目录看起来像"配置丢了"。
+    if source == Source::ExeDir {
+        if let Some(exe_dir) = current_exe_dir() {
+            if canonical(&exe_dir) != canonical(&dir) {
+                let owned = |name: &OsStr| is_owned_file(name, policy.log_file);
+                match files::migrate_owned_files(&exe_dir, &dir, owned) {
+                    Ok(report) => {
+                        if report.copied > 0 {
+                            note(
+                                policy,
+                                &format!("旧数据已迁移到 data 目录（{} 个文件）", report.copied),
+                            );
+                        }
+                    }
+                    Err(e) => note(policy, &format!("旧数据迁移失败：{e}")),
+                }
+            }
+        }
     }
 
     // 首次启动（以及每次启动的重试）：把旧的 %LOCALAPPDATA% 目录清掉。

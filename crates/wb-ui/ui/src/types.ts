@@ -30,7 +30,18 @@ export interface Toggle {
 }
 
 export type Control =
-  | { kind: "number"; value: number; min: number; max: number; step: number; unit: string }
+  | {
+      kind: "number";
+      value: number;
+      min: number;
+      max: number;
+      step: number;
+      unit: string;
+      /** 显示除数：内部值 500、scale 1000 时显示 0.5。 */
+      scale: number;
+      /** 显示保留的小数位。 */
+      decimals: number;
+    }
   | { kind: "color"; argb: number }
   | { kind: "choice"; value: string; options: ChoiceOption[] }
   /** 只读路径 + 「打开」/「更改…」按钮。 */

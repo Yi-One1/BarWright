@@ -95,12 +95,12 @@ impl Default for Settings {
     /// 栏匠的产品默认值（2026-12-02 用户指定，**只属于栏匠**，随影不受影响）。
     ///
     /// 以用户当时正在使用的配置为基线：任务栏不合并 + 隐藏标签、着色总开关开、
-    /// 采样间隔 1000ms、图标区宽度 80%、托盘左键双击。
+    /// 采样间隔 1000ms、图标区宽度 50%、托盘左键双击。
     fn default() -> Self {
         let mut color = ColorSettings::default();
         color.set(ColorSwitch::Enabled, true);
         let _ = color.set_number("color.interval", 1000);
-        let _ = color.set_number("color.region-width", 80);
+        let _ = color.set_number("color.region-width", 50);
         Self {
             unmerge: true,
             hide_labels: true,
