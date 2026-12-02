@@ -847,23 +847,23 @@ body {
 }
 
 .accent-swatch[data-swatch="orange"] {
-  --swatch: #e8730c;
+  --swatch: #ff8000;
 }
 
 .accent-swatch[data-swatch="pink"] {
-  --swatch: #d6336c;
+  --swatch: #ff99ff;
 }
 
 .accent-swatch[data-swatch="green"] {
-  --swatch: #15803d;
+  --swatch: #00ff00;
 }
 
 .accent-swatch[data-swatch="blue"] {
-  --swatch: #2563eb;
+  --swatch: #00ffff;
 }
 
 .accent-swatch[data-swatch="purple"] {
-  --swatch: #7c5cd6;
+  --swatch: #b266ff;
 }
 
 .accent-swatch[aria-pressed="true"] {
