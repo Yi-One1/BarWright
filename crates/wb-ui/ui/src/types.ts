@@ -111,6 +111,8 @@ export interface UpdateInfo {
   installed: boolean;
   /** 给用户看的一行说明。 */
   note: string | null;
+  /** 新版本的更新内容（纯文本）；拿不到时为 null。 */
+  notes: string | null;
   canInstall: boolean;
 }
 

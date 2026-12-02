@@ -3,11 +3,28 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import logo from "./assets/logo.png";
-import { fetchModel, requestClose, sendCommand, takeInitialPage } from "./api";
+import {
+  applyUpdate,
+  checkUpdate,
+  fetchModel,
+  fetchUpdateInfo,
+  requestClose,
+  sendCommand,
+  takeInitialPage,
+} from "./api";
 import { AboutView } from "./AboutView";
 import { SectionView } from "./SectionView";
 import { BackIcon, CloseIcon, GearIcon, MaximizeIcon, MinimizeIcon, RestoreIcon, SECTION_ICON, SearchIcon } from "./icons";
-import type { Model, ProductInfo, Row, Section, SectionId, ToggleId, UiCommand } from "./types";
+import type {
+  Model,
+  ProductInfo,
+  Row,
+  Section,
+  SectionId,
+  ToggleId,
+  UiCommand,
+  UpdateInfo,
+} from "./types";
 import "./styles.css";
 
 /** 任何异常都变成一句能读的中文——界面上不出现 `[object Object]`。 */
@@ -74,10 +91,19 @@ interface Confirm {
 function TitleBar({
   product,
   maximized,
+  update,
+  updateBusy,
+  onApplyUpdate,
 }: {
   product: ProductInfo | null;
   maximized: boolean;
+  update: UpdateInfo | null;
+  updateBusy: boolean;
+  onApplyUpdate: () => void;
 }): ReactElement {
+  // 发现新版本时在版本号右侧挂一枚提示与「更新」按钮。放在拖动区之外，
+  // 否则点击会被当成拖动窗口。
+  const hasUpdate = update !== null && update.state === "available" && update.latest !== null;
   return (
     <header className="titlebar">
       <div className="titlebar-brand" data-tauri-drag-region>
@@ -89,6 +115,19 @@ function TitleBar({
           </>
         )}
       </div>
+      {hasUpdate && (
+        <div className="titlebar-update">
+          <span className="update-pill">新版本 v{update.latest}</span>
+          <button
+            type="button"
+            className="update-btn"
+            onClick={onApplyUpdate}
+            disabled={updateBusy}
+          >
+            {updateBusy ? "更新中…" : "更新"}
+          </button>
+        </div>
+      )}
       <div className="titlebar-drag" data-tauri-drag-region />
       <div className="win-controls">
         <button
@@ -142,6 +181,20 @@ export default function App(): ReactElement {
   );
   /** 窗口是否最大化：决定标题栏右上角显示"最大化"还是"还原"。 */
   const [maximized, setMaximized] = useState(false);
+
+  /** 自动更新状态：标题栏徽标与「关于」页共用这一份，不再各自联网读。 */
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  /** 启动后台检查还没回来时的短轮询次数，避免无限轮询。 */
+  const updateTries = useRef(0);
+
+  const loadUpdate = useCallback(async (): Promise<void> => {
+    try {
+      setUpdateInfo(await fetchUpdateInfo());
+    } catch {
+      // 读不到更新状态不该影响主界面其它信息。
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     if (busyRef.current) {
@@ -220,6 +273,34 @@ export default function App(): ReactElement {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
+
+  // 更新状态：打开窗口、重新获得焦点都读一次。
+  useEffect(() => {
+    void loadUpdate();
+    const onFocus = (): void => void loadUpdate();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [loadUpdate]);
+
+  // 启动时的后台检查可能比窗口晚回来：还在检查/未开始时短轮询几次。
+  // 有结果后立刻停，不常驻轮询；上限 20 次约 40 秒。
+  useEffect(() => {
+    if (updateInfo === null) {
+      return;
+    }
+    if (updateInfo.state !== "idle" && updateInfo.state !== "checking") {
+      updateTries.current = 0;
+      return;
+    }
+    if (updateTries.current >= 20) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      updateTries.current += 1;
+      void loadUpdate();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [updateInfo, loadUpdate]);
 
   // 跟随系统：系统切深浅时窗口立刻跟着变，不需要重读后端。
   useEffect(() => {
@@ -368,10 +449,44 @@ export default function App(): ReactElement {
     });
   }
 
+  /** 点「更新」：安装版下载并静默安装，便携版打开发布页。 */
+  async function onApplyUpdate(): Promise<void> {
+    setUpdateBusy(true);
+    try {
+      await applyUpdate();
+      setError(null);
+      // 便携版只是打开浏览器，进程还在：重新读一次，让按钮状态准确。
+      await loadUpdate();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
+  /** 手动检查一次更新（关于页的「检查更新」）。 */
+  async function onCheckUpdate(): Promise<void> {
+    setUpdateBusy(true);
+    try {
+      setUpdateInfo(await checkUpdate());
+      setError(null);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
   if (model === null) {
     return (
       <div className="app" data-accent="system" data-theme={effectiveTheme}>
-        <TitleBar product={null} maximized={maximized} />
+        <TitleBar
+          product={null}
+          maximized={maximized}
+          update={updateInfo}
+          updateBusy={updateBusy}
+          onApplyUpdate={() => void onApplyUpdate()}
+        />
         <div className="loading">
           {error === null ? "正在读取设置…" : `读取失败：${error}`}
         </div>
@@ -394,7 +509,13 @@ export default function App(): ReactElement {
 
   return (
     <div className="app" data-accent={effectiveAccent} data-theme={effectiveTheme}>
-      <TitleBar product={model.product} maximized={maximized} />
+      <TitleBar
+        product={model.product}
+        maximized={maximized}
+        update={updateInfo}
+        updateBusy={updateBusy}
+        onApplyUpdate={() => void onApplyUpdate()}
+      />
 
       <div className="shell">
         <nav className="rail" aria-label={page === "main" ? "功能分区" : "设置分区"}>
@@ -492,7 +613,13 @@ export default function App(): ReactElement {
               />
 
               {section.id === "about" && (
-                <AboutView product={model.product} onError={setError} />
+                <AboutView
+                  product={model.product}
+                  update={updateInfo}
+                  busy={updateBusy}
+                  onCheck={() => void onCheckUpdate()}
+                  onApply={() => void onApplyUpdate()}
+                />
               )}
 
               {section.id !== "about" && section.groups.length === 0 && section.emptyNote !== null && (

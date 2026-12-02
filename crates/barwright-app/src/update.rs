@@ -54,6 +54,7 @@ pub fn to_info(status: &Status) -> UpdateInfo {
         latest: info.latest,
         installed: info.installed,
         note: info.note,
+        notes: info.notes,
         can_install: info.can_install,
     }
 }

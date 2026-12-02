@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { applyUpdate, checkUpdate, fetchUpdateInfo } from "./api";
+import { type ReactElement } from "react";
 import type { ProductInfo, UpdateInfo } from "./types";
 
 interface Props {
   product: ProductInfo;
-  onError: (message: string) => void;
+  /** 更新状态由窗口壳统一读取，标题栏与关于页共用同一份。 */
+  update: UpdateInfo | null;
+  /** 检查/下载是否在途。 */
+  busy: boolean;
+  /** 立刻检查一次更新（会联网）。 */
+  onCheck: () => void;
+  /** 安装更新（安装版静默替换；便携版打开发布页）。 */
+  onApply: () => void;
 }
 
 /** 仓库与许可。写死在这里而不是从 Rust 传：它们不随运行期状态变化。 */
@@ -44,55 +50,7 @@ function updateText(info: UpdateInfo): string {
  * `card-head`/`card-title`/`card-note` 三个样式类，但样式表里根本没有它们，
  * 结果整页没有内边距、文字贴着卡片边——所以现在只用真实存在的类。
  */
-export function AboutView({ product, onError }: Props): ReactElement {
-  const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  /**
-   * 读缓存下来的更新状态，不联网。
-   *
-   * 启动时的后台检查可能比窗口晚几秒回来，所以窗口每次获得焦点都重读一次；
-   * 产品没有更新器（接口返回 null）时整张卡片不显示。
-   */
-  const loadUpdate = useCallback(async (): Promise<void> => {
-    try {
-      setUpdate(await fetchUpdateInfo());
-    } catch {
-      // 读不到更新状态不该影响关于页的其它信息。
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadUpdate();
-    const onFocus = (): void => void loadUpdate();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [loadUpdate]);
-
-  async function check(): Promise<void> {
-    setBusy(true);
-    try {
-      setUpdate(await checkUpdate());
-    } catch (e) {
-      onError(typeof e === "string" ? e : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** 安装版：下载 → 静默安装 → 自动重启；便携版：打开发布页。 */
-  async function install(): Promise<void> {
-    setBusy(true);
-    try {
-      await applyUpdate();
-    } catch (e) {
-      onError(typeof e === "string" ? e : String(e));
-    } finally {
-      // 安装版成功后进程会立即退出，这里复位也无妨；便携版则要恢复按钮。
-      setBusy(false);
-    }
-  }
-
+export function AboutView({ product, update, busy, onCheck, onApply }: Props): ReactElement {
   return (
     <>
       <section className="group">
@@ -128,7 +86,7 @@ export function AboutView({ product, onError }: Props): ReactElement {
                     <button
                       type="button"
                       className="btn btn-accent btn-compact"
-                      onClick={() => void install()}
+                      onClick={onApply}
                       disabled={busy}
                     >
                       {update.canInstall ? "更新" : "打开发布页"}
@@ -137,7 +95,7 @@ export function AboutView({ product, onError }: Props): ReactElement {
                   <button
                     type="button"
                     className="btn btn-compact"
-                    onClick={() => void check()}
+                    onClick={onCheck}
                     disabled={
                       busy || update.state === "checking" || update.state === "downloading"
                     }

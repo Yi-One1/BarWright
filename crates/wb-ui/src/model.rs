@@ -44,6 +44,8 @@ pub struct UpdateInfo {
     pub installed: bool,
     /// 给用户看的一行说明（失败原因、已是最新等）。
     pub note: Option<String>,
+    /// 新版本的更新内容（Release 正文压成的纯文本）；拿不到时为 `None`。
+    pub notes: Option<String>,
     /// 能不能直接点按钮完成安装。
     pub can_install: bool,
 }
@@ -972,6 +974,7 @@ mod tests {
             latest: Some(String::from("0.4.0")),
             installed: true,
             note: Some(String::from("发现新版本 v0.4.0。")),
+            notes: Some(String::from("修复若干问题")),
             can_install: true,
         };
         let value = serde_json::to_value(&info).expect("更新状态必须可序列化");
@@ -981,6 +984,7 @@ mod tests {
         assert_eq!(value["installed"], true);
         assert_eq!(value["canInstall"], true);
         assert!(value.get("note").is_some(), "note 键必须存在");
+        assert_eq!(value["notes"], "修复若干问题");
 
         let idle = UpdateInfo {
             state: String::from("idle"),
@@ -988,11 +992,13 @@ mod tests {
             latest: None,
             installed: false,
             note: None,
+            notes: None,
             can_install: false,
         };
         let value = serde_json::to_value(&idle).expect("序列化");
         assert!(value["latest"].is_null(), "没有新版时 latest 为 null");
         assert!(value["note"].is_null(), "没有说明时 note 为 null");
+        assert!(value["notes"].is_null(), "没有更新内容时 notes 为 null");
     }
 
     /// 选路径的命令形状：`{"kind":"pickPath","id":"app.data-dir"}`。

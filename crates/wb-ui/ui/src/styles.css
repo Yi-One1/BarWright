@@ -282,6 +282,52 @@ body {
   white-space: nowrap;
 }
 
+/* 新版本提示：版本号右侧一枚柔和的胶囊 + 一个强调色小按钮。
+   它必须放在 `data-tauri-drag-region` 之外，否则点击会被当成拖动窗口。 */
+.titlebar-update {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--s2);
+  padding-right: var(--s2);
+}
+
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--s2);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.update-btn {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: default;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.update-btn:hover {
+  background: var(--accent-hover);
+}
+
+.update-btn:disabled {
+  opacity: 0.6;
+}
+
 /* 中间是纯拖动区，把右侧按钮推到窗口边缘。 */
 .titlebar-drag {
   flex: 1;

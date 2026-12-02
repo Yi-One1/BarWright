@@ -120,6 +120,8 @@ pub struct Info {
     pub installed: bool,
     /// 给用户看的一行说明。
     pub note: Option<String>,
+    /// 新版本的更新内容（Release 正文压成纯文本）；拿不到时为 `None`。
+    pub notes: Option<String>,
     /// 能不能直接点按钮完成安装。
     pub can_install: bool,
 }
@@ -167,6 +169,8 @@ pub struct Status {
     pub installed: bool,
     /// 给用户看的一行说明。
     pub note: Option<String>,
+    /// 新版本的更新内容（纯文本）；订阅源回退时拿不到正文，为 `None`。
+    pub notes: Option<String>,
     /// 安装包地址（内部用，不交给窗口）。
     pub setup_url: Option<String>,
     /// 校验文件地址（内部用，不交给窗口）。
@@ -185,6 +189,7 @@ impl Status {
             latest: None,
             installed,
             note: None,
+            notes: None,
             setup_url: None,
             sha_url: None,
             page_url: RELEASE_PAGE.to_string(),
@@ -200,6 +205,7 @@ impl Status {
             latest: self.latest.clone(),
             installed: self.installed,
             note: self.note.clone(),
+            notes: self.notes.clone(),
             can_install: self.can_install(),
         }
     }
@@ -225,12 +231,19 @@ pub struct Candidate {
     pub sha_url: Option<String>,
     /// 发布页。
     pub page_url: String,
+    /// 发布正文压成的纯文本；订阅源回退或正文为空时为 `None`。
+    pub notes: Option<String>,
 }
 
 /// 查一次更新。网络失败也返回 `Status`（状态为 `Error`），不向上抛——
 /// 调用方只关心"该给窗口看什么"。
 #[must_use]
 pub fn check(policy: &Policy, current: &str, installed: bool) -> Status {
+    // 验收用：仅调试构建可用环境变量伪造"有新版本"，正式发布不编译这段。
+    #[cfg(debug_assertions)]
+    if let Some(status) = fake_status_from_env(current, installed) {
+        return status;
+    }
     let agent = format!("{}/{current}", policy.user_agent);
     let status = Status {
         state: State::Checking,
@@ -275,6 +288,7 @@ fn finish(mut status: Status, result: Option<Candidate>, installed: bool) -> Sta
             status.page_url = candidate.page_url.clone();
             status.setup_url = candidate.setup_url.clone();
             status.sha_url = candidate.sha_url.clone();
+            status.notes = candidate.notes.clone();
             status.note = Some(match (installed, status.can_install()) {
                 (false, _) => format!(
                     "发现新版本 v{}。便携版请手动下载安装包。",
@@ -330,6 +344,7 @@ pub fn pick_release_from_atom(policy: &Policy, xml: &str, current: &str) -> Opti
                 setup_url: None,
                 sha_url: None,
                 page_url: url.to_string(),
+                notes: None,
             },
         ));
     }
@@ -421,14 +436,142 @@ pub fn pick_release(policy: &Policy, json: &str, current: &str) -> Result<Option
                     .map(str::to_string)
             })
         };
+        // Release 正文是 Markdown；窗口只显示纯文本，这里先压平。
+        let notes = release
+            .get("body")
+            .and_then(Value::as_str)
+            .map(plain_text)
+            .filter(|text| !text.is_empty());
         best = Some(Candidate {
             version: version.to_string(),
             setup_url: find_asset(&setup_name),
             sha_url: find_asset(&sha_name),
             page_url,
+            notes,
         });
     }
     Ok(best)
+}
+
+/// 把 Release 正文的 Markdown 压成可读纯文本。
+///
+/// 窗口只显示纯文本：保留换行与段落，去掉标题井号、引用与列表符号、强调标记、
+/// 链接地址；代码围栏整段丢弃。超长正文截断，避免一条发布把界面撑坏。
+fn plain_text(markdown: &str) -> String {
+    const LIMIT: usize = 4000;
+    let mut lines: Vec<String> = Vec::new();
+    let mut in_fence = false;
+    for raw in markdown.replace("\r\n", "\n").split('\n') {
+        let trimmed = raw.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || trimmed.starts_with("<!--") {
+            continue;
+        }
+        let mut text = trimmed;
+        while let Some(rest) = text.strip_prefix('#') {
+            text = rest.trim_start();
+        }
+        while let Some(rest) = text.strip_prefix('>') {
+            text = rest.trim_start();
+        }
+        let text = strip_inline(strip_list_marker(text));
+        let text = text.trim_end();
+        if text.is_empty() {
+            if lines.last().is_some_and(|line| !line.is_empty()) {
+                lines.push(String::new());
+            }
+            continue;
+        }
+        lines.push(text.to_string());
+    }
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    let mut out = lines.join("\n");
+    if out.chars().count() > LIMIT {
+        out = out.chars().take(LIMIT).collect();
+        out = format!("{}…", out.trim_end());
+    }
+    out
+}
+
+/// 去掉行首的列表符号（`- ` / `* ` / `+ ` / `1. `）。
+fn strip_list_marker(text: &str) -> &str {
+    for marker in ["- ", "* ", "+ "] {
+        if let Some(rest) = text.strip_prefix(marker) {
+            return rest.trim_start();
+        }
+    }
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    if digits > 0 {
+        if let Some(rest) = text[digits..].strip_prefix(". ") {
+            return rest.trim_start();
+        }
+    }
+    text
+}
+
+/// 去掉行内 Markdown：图片/链接只留文字，强调与代码标记删掉。
+fn strip_inline(text: &str) -> String {
+    let text = text.replace("![", "[");
+    let text = strip_links(&text);
+    text.replace("**", "")
+        .replace("__", "")
+        .replace("~~", "")
+        .replace('`', "")
+        .replace('*', "")
+}
+
+/// 把 `[文字](地址)` 换成 `文字`；没有合法地址时原样保留。
+fn strip_links(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('[') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(close) = after.find("](") {
+            let label = &after[..close];
+            let tail = &after[close + 2..];
+            if let Some(end) = tail.find(')') {
+                out.push_str(label);
+                rest = &tail[end + 1..];
+                continue;
+            }
+        }
+        out.push('[');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 构造一条"有新版本"的状态。debug 环境变量与单测共用。
+#[cfg(any(debug_assertions, test))]
+fn fake_status(latest: &str, notes: Option<&str>, current: &str, installed: bool) -> Status {
+    let latest = latest.trim();
+    let mut status = Status::idle(current, installed);
+    status.state = State::Available;
+    status.latest = Some(latest.to_string());
+    status.notes = notes.map(plain_text).filter(|text| !text.is_empty());
+    status.note = Some(format!("发现新版本 v{latest}。"));
+    status
+}
+
+/// 读取调试用的环境变量：
+///
+/// * `BW_FAKE_UPDATE=1.9.0` 伪造"发现新版本"；
+/// * `BW_FAKE_UPDATE_NOTES=...` 可选，作为更新内容。
+#[cfg(debug_assertions)]
+fn fake_status_from_env(current: &str, installed: bool) -> Option<Status> {
+    let latest = std::env::var("BW_FAKE_UPDATE").ok()?;
+    if latest.trim().is_empty() {
+        return None;
+    }
+    let notes = std::env::var("BW_FAKE_UPDATE_NOTES").ok();
+    Some(fake_status(&latest, notes.as_deref(), current, installed))
 }
 
 /// 去掉自家 tag 前缀。`accept_plain_v` 为真时也接受 `v1.2.3`。
@@ -728,6 +871,53 @@ mod tests {
         );
         assert_eq!(candidate.sha_url.as_deref(), Some("https://example/sha4"));
         assert_eq!(candidate.page_url, "https://example/tp4");
+        assert_eq!(candidate.notes, None, "没有正文时不带更新内容");
+    }
+
+    /// Release 正文要能解析出来，并压成可读纯文本。
+    #[test]
+    fn release_body_becomes_plain_text() {
+        let json = r##"[{
+          "tag_name":"testproduct-v0.6.0",
+          "html_url":"https://example/tp6",
+          "body":"# 新版本\n\n- **修复** [某个问题](https://example/issue)\n- 其它\n",
+          "assets":[]
+        }]"##;
+        let candidate = pick_release(&TEST_POLICY, json, "0.5.0")
+            .expect("样例合法")
+            .expect("有新版本");
+        let notes = candidate.notes.expect("正文应转成更新内容");
+        assert!(notes.contains("新版本"), "标题文字要保留：{notes}");
+        assert!(notes.contains("修复 某个问题"), "链接只留文字：{notes}");
+        assert!(!notes.contains('#'), "标题井号要去掉：{notes}");
+        assert!(!notes.contains("https://"), "链接地址要去掉：{notes}");
+    }
+
+    /// 纯文本转换：保留段落、丢弃代码围栏、去掉列表符号。
+    #[test]
+    fn plain_text_keeps_paragraphs_and_drops_fences() {
+        let text = plain_text("# v1.9.0\n\n```\ncode\n```\n\n- one\n- two\n");
+        assert_eq!(text, "v1.9.0\n\none\ntwo");
+        assert_eq!(plain_text("   \n\n"), "");
+    }
+
+    /// 超过上限时要截断，不能把整条超长发布塞进窗口。
+    #[test]
+    fn plain_text_is_bounded() {
+        let long = "a".repeat(9000);
+        let text = plain_text(&long);
+        assert!(text.chars().count() <= 4001, "长度要受限");
+        assert!(text.ends_with('…'));
+    }
+
+    /// 调试用的伪造状态：有版本号、有更新内容、不能直接安装。
+    #[test]
+    fn fake_status_marks_available() {
+        let status = fake_status("9.9.9", Some("## 内容\n- 一项"), "1.0.0", true);
+        assert_eq!(status.state, State::Available);
+        assert_eq!(status.latest.as_deref(), Some("9.9.9"));
+        assert!(status.notes.as_deref().is_some_and(|n| n.contains("内容")));
+        assert!(!status.can_install(), "伪造状态没有安装包地址");
     }
 
     /// 已经是最新版时返回 `None`，不能把自己当更新。
