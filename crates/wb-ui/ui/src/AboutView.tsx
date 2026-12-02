@@ -62,8 +62,9 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
             <div className="about-key">产品</div>
             <div className="about-val">{product.name}</div>
             <div className="about-key">版本</div>
-            <div className="about-val mono">
-              v{product.version}
+            <div className="about-val">
+              {/* 版本号用等宽数字；括号里的产品形态与「产品」「作者」一样走正文文字。 */}
+              <span className="mono">v{product.version}</span>
               {update !== null && (
                 <span>（{update.installed ? "安装版" : "便携版"}）</span>
               )}
