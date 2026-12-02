@@ -13,13 +13,13 @@ G1–G4 用户反馈批次全部完成并验收，功能层面暂无未完成项
 
 | 项 | 值 |
 |---|---|
-| 版本 | **1.8.1**（本地已升版、待打包发布；已发布 1.8.0。两产品同号；`Cargo.toml` workspace + 两个 app crate） |
+| 版本 | **1.8.1**（本地已打包、待发布；已发布 1.8.0。两产品同号；`Cargo.toml` workspace + 两个 app crate） |
 | tag / Release | `v1.8.0`（一个 tag、一个 Release、8 个资产） |
 | 分支 / 远程 | `main` → `git@github.com:Yi-One1/BarWright.git` |
 | 测试基线 | `cargo test --workspace` **383 passed / 1 ignored**；clippy 0 error |
 | 前端构建 | `npm --prefix crates/wb-ui/ui run build` |
 | 打包 | `powershell -ExecutionPolicy Bypass -File build.ps1`（随影）<br>`powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright`（栏匠） |
-| 产物（dist） | 随影便携 3577.5 KB / 安装包 1481320 B；栏匠便携 3587.5 KB / 安装包 1486321 B；各带 `.sha256` |
+| 产物（dist） | 1.8.1：随影便携 3584.5 KB（3670528 B）/ 安装包 1483816 B；栏匠便携 3593.5 KB（3679744 B）/ 安装包 1486988 B；各带 `.sha256` |
 | 数据目录 | 默认 exe 所在目录；可改，记在 `HKCU\Software\<BarWright|ShadeBar>\DataDir` |
 | 构建环境 | Windows 11 26H2 26300.9974；VS2026（MSVC 14.52 / SDK 10.0.26100.0）；静态 CRT |
 | makensis | `%LOCALAPPDATA%\tauri\NSIS\makensis.exe` |
