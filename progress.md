@@ -6,15 +6,15 @@
 ## 0. 一句话现状
 
 两个产品（**随影 ShadeBar** 任务栏自适应着色、**栏匠 BarWright** 不合并/隐藏标签）
-共用同一套 Tauri 2 + React 窗口、同一份载荷代码与同一个版本号，已发布 **v1.8.0**。
+共用同一套 Tauri 2 + React 窗口、同一份载荷代码与同一个版本号，已发布 **v1.8.1**。
 G1–G4 用户反馈批次全部完成并验收，功能层面暂无未完成项。
 
 ## 1. 当前状态（2026-12-02）
 
 | 项 | 值 |
 |---|---|
-| 版本 | **1.8.1**（本地已打包、待发布；已发布 1.8.0。两产品同号；`Cargo.toml` workspace + 两个 app crate） |
-| tag / Release | `v1.8.0`（一个 tag、一个 Release、8 个资产） |
+| 版本 | **1.8.1**（已发布；两产品同号；`Cargo.toml` workspace + 两个 app crate） |
+| tag / Release | `v1.8.1`（一个 tag、一个 Release、8 个资产，tag 指向 `2cd6089`） |
 | 分支 / 远程 | `main` → `git@github.com:Yi-One1/BarWright.git` |
 | 测试基线 | `cargo test --workspace` **383 passed / 1 ignored**；clippy 0 error |
 | 前端构建 | `npm --prefix crates/wb-ui/ui run build` |
