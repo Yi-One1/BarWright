@@ -5,7 +5,7 @@
 ## 1. 一页看懂
 
 `# 现状` 标记当前代码形状。共享壳迁移（旧称「阶段二」）G1–G5b 已完成；
-窗口换代 C 组（随影换新窗、删旧窗、统一图标）已完成；剩余项见 `progress.md` §4.3。
+窗口换代 C 组（随影换新窗、删旧窗、统一图标）已完成；剩余项见 `progress.md` §4。
 
 ```text
 BarWright/                     家族仓库：两个产品共用一份代码；自 v1.7.0 起共用版本号、tag 与 Release
@@ -178,6 +178,6 @@ shadebar-app 内部合计 14426 行，阶段二目标是它只剩 `main.rs` 一�
 
 **6.1 crate 改名。** `shadebar-core` → `wb-core` 发生在提交 `16dc4fb`（refactor(repo): 拆出 wb-core 并落地双产品骨架）。原因一句话：**栏匠不能依赖一个叫随影的库**。库名里带产品名，就等于每加一个新产品都要再改一次依赖名、再全量重编一遍。`shadebar-app` 这个名字**不改**：它是随影的产品 exe，要能独立下载、独立安装，exe 名与用户认知一致比"统一命名"重要。
 
-**6.2 版本号。** 随影 1.5.5 → **1.5.6**（PATCH，修缺陷），提交 `31dc0ae`；栏匠 **0.3.0**（0.1.0 → 0.2.0 是 MINOR：双击常驻托盘 + 单实例激活；0.2.0 → 0.3.0 也是 MINOR：应用图标 + VERSIONINFO + manifest，提交 `e4e5d94`）。产品版本的唯一来源是各产品 crate 自己的 `[package] version`（`crates/shadebar-app/Cargo.toml`、`crates/barwright-app/Cargo.toml`）。内部 crate（`wb-core`、`wb-glom`）用 `version.workspace = true`，跟根 `Cargo.toml` 的 `[workspace.package] version`（现为 1.5.5）——**这个版本号只管内部 crate，不代表任何产品版本**。`build.ps1 -Product <名>` 从对应产品 crate 读版本；不得再从 workspace 抓首条 version（多 crate 后会抓错）。
+**6.2 版本号。** 随影 1.5.5 → **1.5.6**（PATCH，修缺陷），提交 `31dc0ae`；栏匠 **0.3.0**（0.1.0 → 0.2.0 是 MINOR：双击常驻托盘 + 单实例激活；0.2.0 → 0.3.0 也是 MINOR：应用图标 + VERSIONINFO + manifest，提交 `e4e5d94`）。产品版本的唯一来源是各产品 crate 自己的 `[package] version`（`crates/shadebar-app/Cargo.toml`、`crates/barwright-app/Cargo.toml`）。内部 crate（`wb-core`、`wb-glom`）用 `version.workspace = true`，跟根 `Cargo.toml` 的 `[workspace.package] version`（现为 1.8.0，随家族版本同步）——**这个版本号只管内部 crate，不代表任何产品版本**。`build.ps1 -Product <名>` 从对应产品 crate 读版本；不得再从 workspace 抓首条 version（多 crate 后会抓错）。
 
 **6.3 历史文档不改写。** `docs/02-architecture.md`、`docs/spike-report.md`、`docs/qa-report.md`、各 `release-notes-*.md` 里的旧 crate 名（`shadebar-core` 等）是**历史记录，不改写**——它们描述的是当时的代码。解读规则：**看到旧名一律以本文为准**；也不许拿历史文档里的目录结构去指导今天的改动。本文同样不改写历史文档。
