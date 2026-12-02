@@ -797,6 +797,14 @@ body {
   user-select: text;
 }
 
+/* 更新内容：保留原始换行与段落，长英文串允许任意位置折行。 */
+.about-notes {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
 /* 状态文字与操作按钮**强制同一行**：文字在自己的列内换行，按钮固定在右侧，
    永远不会被长文案（例如错误信息）挤到下一行。 */
 .about-status {

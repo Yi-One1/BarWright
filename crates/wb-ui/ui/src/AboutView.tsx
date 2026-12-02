@@ -69,6 +69,22 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
         </div>
       </section>
 
+      <section className="group">
+        <header className="group-head">
+          <h2 className="group-title">仓库与许可</h2>
+        </header>
+        <div className="card">
+          <div className="about-list">
+            <div className="about-key">GitHub 仓库</div>
+            <div className="about-val mono">{REPO}</div>
+            <div className="about-key">问题反馈</div>
+            <div className="about-val mono">{ISSUES}</div>
+            <div className="about-key">许可</div>
+            <div className="about-val">{LICENSE}</div>
+          </div>
+        </div>
+      </section>
+
       {update !== null && (
         <section className="group">
           <header className="group-head">
@@ -104,6 +120,18 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
                   </button>
                 </span>
               </div>
+              {/* 发现新版本时，正文（纯文本）紧跟在状态下方；订阅源回退拿不到
+                  正文时给一句提示，不让用户以为这里应当为空。 */}
+              {update.state === "available" && (
+                <>
+                  <div className="about-key">更新内容</div>
+                  <div className="about-val about-notes">
+                    {update.notes !== null && update.notes !== ""
+                      ? update.notes
+                      : "未能获取更新内容，请到发布页查看。"}
+                  </div>
+                </>
+              )}
               <div className="about-key">通道</div>
               <div className="about-val">
                 {update.installed ? "安装版（可一键更新）" : "便携版（请手动下载）"}
@@ -112,22 +140,6 @@ export function AboutView({ product, update, busy, onCheck, onApply }: Props): R
           </div>
         </section>
       )}
-
-      <section className="group">
-        <header className="group-head">
-          <h2 className="group-title">仓库与许可</h2>
-        </header>
-        <div className="card">
-          <div className="about-list">
-            <div className="about-key">GitHub 仓库</div>
-            <div className="about-val mono">{REPO}</div>
-            <div className="about-key">问题反馈</div>
-            <div className="about-val mono">{ISSUES}</div>
-            <div className="about-key">许可</div>
-            <div className="about-val">{LICENSE}</div>
-          </div>
-        </div>
-      </section>
     </>
   );
 }
