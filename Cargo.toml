@@ -32,14 +32,14 @@ exclude = [
 # 内部库 crate 的版本来源（wb-core / wb-glom 继承它）。
 #
 # 两个产品 exe 各自声明版本，不继承这里；自 2026-12-02 起两者共用同一个家族版本：
-#   crates/shadebar-app  → 显式 1.8.0（随影对外版本，FR-16 / A-16 的单一来源，
+#   crates/shadebar-app  → 显式 1.8.1（随影对外版本，FR-16 / A-16 的单一来源，
 #                          文件名 / 关于页 / exe 属性三处必须一致）
-#   crates/barwright-app → 显式 1.8.0（栏匠对外版本，与随影同号、同 tag、同 Release）
+#   crates/barwright-app → 显式 1.8.1（栏匠对外版本，与随影同号、同 tag、同 Release）
 # 升版规则：任一产品有变更，两个产品一起按最高影响级别升版（SemVer 2.0.0）。
 # build.ps1 按 -Product 读取对应产品 crate 的 [package] version，
 # 不再从这里抓首条 version（多 crate 后那样会抓错）。
 [workspace.package]
-version = "1.8.0"
+version = "1.8.1"
 edition = "2021"
 rust-version = "1.99"
 license = "MIT"

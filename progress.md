@@ -13,7 +13,7 @@ G1–G4 用户反馈批次全部完成并验收，功能层面暂无未完成项
 
 | 项 | 值 |
 |---|---|
-| 版本 | **1.8.0**（两产品同号；`Cargo.toml` workspace + 两个 app crate） |
+| 版本 | **1.8.1**（本地已升版、待打包发布；已发布 1.8.0。两产品同号；`Cargo.toml` workspace + 两个 app crate） |
 | tag / Release | `v1.8.0`（一个 tag、一个 Release、8 个资产） |
 | 分支 / 远程 | `main` → `git@github.com:Yi-One1/BarWright.git` |
 | 测试基线 | `cargo test --workspace` **383 passed / 1 ignored**；clippy 0 error |
@@ -130,9 +130,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 powershell -ExecutionPolicy Bypass -File build.ps1 -Product barwright
 
 # 发布
-git tag v1.8.0
-git push origin main v1.8.0
-gh release create v1.8.0 dist\*.exe dist\*.sha256 --title "..." --notes-file ...
+git tag v1.8.1
+git push origin main v1.8.1
+gh release create v1.8.1 dist\*.exe dist\*.sha256 --title "..." --notes-file ...
 ```
 
 ## 7. 文档索引

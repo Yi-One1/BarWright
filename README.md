@@ -131,7 +131,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | `--settings` | 直接打开设置窗口（已开着则叫到前面；与栏匠同名） |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.8.0` |
+| `--version` | 打印 `随影 ShadeBar v1.8.1` |
 | `--help` | 打印用法 |
 
 窗口与栏匠共用同一套界面（`crates/wb-ui`，Tauri 2 + React），**只有一个窗口**，
@@ -172,7 +172,7 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：不弹 UAC、
 不生成额外文件，可在任务管理器「启动」页停用。
 
-## 栏匠 BarWright（v1.8.0）
+## 栏匠 BarWright（v1.8.1）
 
 常驻托盘的任务栏工具。左键点托盘图标打开主界面（单击或双击，可在设置里选；
 默认双击）；右键打开菜单：主窗口 / 设置 / 版本号（只读）/ 退出。
@@ -253,10 +253,10 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   XAML 实时消费者**，所以隐藏标签与着色共用一个载荷；与随影的着色载荷同时开启仍会互抢
   事件流，建议只开其中一个。
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
-  `栏匠 BarWright` / `1.8.0.0` / `OriginalFilename=栏匠BarWright_v1.8.0.exe`；
+  `栏匠 BarWright` / `1.8.1.0` / `OriginalFilename=栏匠BarWright_v1.8.1.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
 * 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--check-update` 查一次更新
-  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v1.8.0`；
+  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v1.8.1`；
   `--main` 启动并直接打开功能页；`--settings` 启动并直接打开设置窗口。
 * 体积 3587.5 KB（3673600 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
   `docs/adr/0001-adopt-tauri-webview2.md`。
