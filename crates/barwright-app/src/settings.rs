@@ -25,7 +25,7 @@ pub use wb_ui::app_settings::{
 use wb_ui::app_settings;
 
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_HOVER_LIGHT + 1;
+pub const ITEM_COUNT: usize = ITEM_HOVER_ALPHA + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -64,6 +64,9 @@ pub const ITEM_HOVER_DARK: usize = ITEM_START_MINIMIZED + 1;
 
 /// 「图标悬停背景 · 亮底」的下标（同上）。
 pub const ITEM_HOVER_LIGHT: usize = ITEM_HOVER_DARK + 1;
+
+/// 「图标悬停背景透明度」的下标（追加在整个配置数组末尾，默认 50%）。
+pub const ITEM_HOVER_ALPHA: usize = ITEM_HOVER_LIGHT + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -151,6 +154,10 @@ impl Settings {
                 let _ = color.set_color(key, argb);
             }
         }
+        // 悬停透明度同样追加在末尾；旧配置缺项时保持默认 50%。
+        if let Some(value) = values.get(ITEM_HOVER_ALPHA) {
+            let _ = color.set_number("color.hover-alpha", *value);
+        }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
             hide_labels: value_or(values.get(ITEM_HIDE_LABELS), defaults.hide_labels),
@@ -188,6 +195,10 @@ impl Settings {
         color_values.truncate(ColorSettings::LEGACY_TOTAL_COUNT);
         let hover_dark = i64::from(self.color.color("color.hover-on-dark").unwrap_or(0));
         let hover_light = i64::from(self.color.color("color.hover-on-light").unwrap_or(0));
+        let hover_alpha = self
+            .color
+            .number("color.hover-alpha")
+            .unwrap_or(wb_recolor::settings::HOVER_ALPHA_DEFAULT);
 
         let mut values = vec![on_off(self.unmerge), on_off(self.hide_labels)];
         values.extend(color_values);
@@ -199,6 +210,7 @@ impl Settings {
         values.push(on_off(self.start_minimized));
         values.push(hover_dark);
         values.push(hover_light);
+        values.push(hover_alpha);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -280,6 +292,11 @@ mod tests {
             expected[ColorSettings::LEGACY_TOTAL_COUNT + 1],
             "悬停背景 · 亮底追加在数组末尾"
         );
+        assert_eq!(
+            values[ITEM_HOVER_ALPHA],
+            expected[ColorSettings::LEGACY_TOTAL_COUNT + 2],
+            "悬停背景透明度追加在数组末尾"
+        );
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
         assert_eq!(values[ITEM_AUTOSTART], 1, "开机自启动默认开");
         assert_eq!(
@@ -337,6 +354,11 @@ mod tests {
             parsed.color.color("color.hover-on-dark"),
             defaults.color.color("color.hover-on-dark"),
             "旧配置缺悬停色时取默认"
+        );
+        assert_eq!(
+            parsed.color.number("color.hover-alpha"),
+            defaults.color.number("color.hover-alpha"),
+            "旧配置缺悬停透明度时取默认 50%"
         );
     }
 

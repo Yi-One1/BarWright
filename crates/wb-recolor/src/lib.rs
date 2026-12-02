@@ -187,11 +187,11 @@ pub mod elem_mask {
     pub const ALL: u32 = TIME | DATE | TRAY | INDICATOR | HOVER;
 }
 
-/// 图标悬停背景的固定不透明度（取色器只给 RGB）。
+/// 图标悬停背景的默认不透明度（取色器只给 RGB）。
 ///
-/// 0x38 ≈ 22%，与系统 Fluent 的按钮悬停叠加观感接近：暗底上是一层浅色、
-/// 亮底上是一层深色，不会盖住图标。
-pub const HOVER_ALPHA: u8 = 0x38;
+/// 0x80 ≈ 50%，与 Windows 11 悬停画刷（实测 `0x80FFFFFF`）一致；用户可在
+/// 「图标悬停背景透明度」滑块里调整。
+pub const HOVER_ALPHA: u8 = 0x80;
 
 /// 五个元素的目标颜色（`0xAARRGGBB`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,6 +257,8 @@ pub struct PolicyCfg {
     pub on_light: Rgba,
     /// 状态条正常态透明度。
     pub normal_alpha: u8,
+    /// 图标悬停背景透明度。
+    pub hover_alpha: u8,
     /// EWMA 平滑系数（越小越平滑，见 S-18）。
     pub ewma_alpha: f32,
 }
@@ -270,6 +272,7 @@ impl Default for PolicyCfg {
             on_dark: Rgba::opaque(0xF2, 0xF2, 0xF2),
             on_light: Rgba::opaque(0x1A, 0x1A, 0x1A),
             normal_alpha: 0x72,
+            hover_alpha: HOVER_ALPHA,
             ewma_alpha: 0.3,
         }
     }
@@ -1257,7 +1260,7 @@ fn run_loop(
             indicator_normal: (u32::from(cfg.policy.normal_alpha) << 24)
                 | (to_u32(c_normal) & 0x00FF_FFFF),
             indicator_selected: 0xFF00_0000 | (to_u32(c_selected) & 0x00FF_FFFF),
-            hover: (u32::from(HOVER_ALPHA) << 24) | (to_u32(c_hover) & 0x00FF_FFFF),
+            hover: (u32::from(cfg.policy.hover_alpha) << 24) | (to_u32(c_hover) & 0x00FF_FFFF),
             mask: cfg.mask,
         };
 
@@ -1396,7 +1399,7 @@ mod tests {
         assert_eq!(p.time, 0xFFF2_F2F2);
         assert_eq!(p.indicator_normal, 0x72F2_F2F2);
         assert_eq!(p.indicator_selected, 0xFFF2_F2F2);
-        assert_eq!(p.hover, 0x38F2_F2F2, "悬停背景按固定 alpha 叠加");
+        assert_eq!(p.hover, 0x80F2_F2F2, "悬停背景默认按系统 50% 透明度叠加");
     }
 
     /// 左对齐：从 0 起，宽度就是要的宽度（上限 100%，不再卡在托盘区起点）。

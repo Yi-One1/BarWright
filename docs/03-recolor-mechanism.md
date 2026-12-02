@@ -59,7 +59,7 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 | **托盘系统字形图标** | `Windows.UI.Xaml.Controls.TextBlock`（`InnerTextBlock`） | 父级为 `SystemTray.AdaptiveTextBlock`，且父级名 `Base` | 只染 Base 层；`Underlay` / `AccentOverlay` 宽 0 或强调覆盖，不染；第三方图标走 `ImageIconContent`，不染 |
 | **托盘"显示隐藏的图标"箭头** | `SystemTray.ChevronIconView`（**无任何 XAML 子元素**） | 类型全名精确等于 `SystemTray.ChevronIconView` | v1.5.4：字形由 WinComp 内部绘制，只能给控件本身写 `Foreground`；实测索引 876 |
 | **图标状态条** | `Windows.UI.Xaml.Shapes.Rectangle` | `RunningIndicator` | `Height=3`、`RadiusX/Y=1.5`、`Fill`=画刷；**正常 `ActualWidth=6`，选中 `ActualWidth=16`** |
-| 图标背景（选中/悬停） | `Border` / `Rectangle` | `BackgroundElement` / `BackgroundBorder` | 预留，v1.1 不做 |
+| 图标背景（悬停） | `Border` | `BackgroundElement`（`Taskbar.TaskListButton` 子树） | 悬停时由 VisualState 换上的画刷系统色实测 `0x80FFFFFF`；只染 alpha≠0 的 `Background` 画刷 |
 | 图标区容器 | `SystemTray.StackListView` | `IconStack` | — |
 | 托盘图标项 | `SystemTray.IconView` | `SystemTrayIcon` | — |
 | 通知区 | `SystemTray.NotificationAreaIcons` / `NotifyIconView` | `NotifyItemIcon` | — |
@@ -77,12 +77,24 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 >
 > **重要陷阱**：`RunningIndicator` 是元素的 **Name**，元素 **Type** 是 `Windows.UI.Xaml.Shapes.Rectangle`。
 > 按 Type 匹配会全部漏掉（本次踩过）。
+>
+> **图标悬停背景（v1.9.x）**：任务栏应用按钮模板里的 `Border` **`BackgroundElement`** 是悬停
+> 高亮块，悬停时 VisualState 把 `Background` 换成非全透明画刷（实测 `0x80FFFFFF`），正常态
+> 是全透明。载荷只改**当前生效（alpha≠0）**的画刷 `Color`；全透明画刷不能写入 alpha，否则
+> 高亮块会常亮。为了不先闪一帧系统色，载荷用 **官方 WinRT**
+> `IDependencyObject2::RegisterPropertyChangedCallback(Border.BackgroundProperty)` 监听
+> `Background` 变化，在 VisualState 写入的同一帧内重染（不写机器码、不做 inline hook）；
+> 注册失败时退回 250 ms 轮询兜底。透明度来自「图标悬停背景透明度」滑块（0–100%，默认 50%），
+> 与颜色一起打包成 `0xAARRGGBB`。元素移除/重连/退出时必须
+> `UnregisterPropertyChangedCallback`，否则会把失效元素一直持有。
 
 ---
 
 ## 4. 关键工程约束（写进架构，避免重蹈覆辙）
 
-1. **禁止**任何形式的机器码补丁 / 近跳转 / 内联 hook。只走 `IXamlDiagnostics` 官方接口。
+1. **禁止**任何形式的机器码补丁 / 近跳转 / 内联 hook。只走官方 XAML / WinRT 接口：
+   `IXamlDiagnostics` / `IVisualTreeService3`，以及 `IDependencyObject2` 的依赖属性变更监听
+   （只读/写属性，不碰代码）。
 2. **禁止**在 `OnApplyTemplate` 期间或任务栏构建期操作元素。
 3. **禁止**跨时点持有元素指针：句柄只当次有效，用前必须校验（`GetIInspectableFromHandle` 失败即丢弃）。
 4. 一切 XAML 调用**必须**经 `ICoreDispatcher::RunAsync` 回到 UI 线程；回调对象必须 `IAgileObject`。

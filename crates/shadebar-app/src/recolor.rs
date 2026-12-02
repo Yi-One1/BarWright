@@ -80,6 +80,7 @@ fn policy_from_config(c: &Config) -> PolicyCfg {
     p.threshold = c.get(SettingKey::S12) as f32 / 1000.0;
     p.ewma_alpha = (c.get(SettingKey::S18) as f32 / 1000.0).clamp(0.05, 1.0);
     p.normal_alpha = wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S60));
+    p.hover_alpha = wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S66));
     if c.get(SettingKey::S13) != 0 {
         p.on_dark = argb_to_rgba(c.get(SettingKey::S14));
         p.on_light = argb_to_rgba(c.get(SettingKey::S15));

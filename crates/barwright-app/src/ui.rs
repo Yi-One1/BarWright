@@ -874,14 +874,12 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         ],
     );
 
-    // 配色：四组「暗底 / 亮底」并排一行。
+    // 配色：五组「暗底 / 亮底」并排一行。
     //
-    // 「正常态指示条不透明度」放在正常态颜色那一行**上面**（用户指定的行序），
-    // 两者没有禁用关系。
+    // 两个透明度滑块紧跟在各自颜色行**下面**（用户指定的行序）：
+    // 「图标悬停背景透明度」在悬停行下，「正常态指示条不透明度」在正常态行下。
     let palette = Group::new("color-palette", "配色", {
-        let mut rows = vec![Row::Field(
-            slider(rt, "color.alpha").enabled_when("color.enabled"),
-        )];
+        let mut rows = Vec::new();
         for (id, label, dark, light) in COLOR_PAIRS {
             rows.push(Row::Colors(ColorPair::new(
                 id,
@@ -889,6 +887,15 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
                 color_field(rt, dark).enabled_when("color.enabled"),
                 color_field(rt, light).enabled_when("color.enabled"),
             )));
+            match id {
+                "hover" => rows.push(Row::Field(
+                    slider(rt, "color.hover-alpha").enabled_when("color.enabled"),
+                )),
+                "normal" => rows.push(Row::Field(
+                    slider(rt, "color.alpha").enabled_when("color.enabled"),
+                )),
+                _ => {}
+            }
         }
         rows
     });
@@ -1017,19 +1024,14 @@ fn glom_rows(rt: &Runtime, availability: Availability) -> Vec<Row> {
         .collect()
 }
 
-/// 一个滑块。键只认 [`SLIDER_FIELDS`]（界面上真正显示的三个）。
+/// 一个滑块。键只认 [`SLIDER_FIELDS`]（界面上真正显示的四个）。
 fn slider(rt: &Runtime, key: &str) -> Field {
     let spec = wb_recolor::settings::SLIDER_FIELDS
         .iter()
         .find(|f| f.key == key)
         .expect("滑块键必须在 SLIDER_FIELDS 里");
-    let slot = spec.slot;
-    let value = rt
-        .settings
-        .color
-        .number(key)
-        .unwrap_or(NUMBER_DEFAULTS[slot]);
-    let (lo, hi) = NUMBER_RANGES[slot];
+    let value = rt.settings.color.number(key).unwrap_or(spec.default_value());
+    let (lo, hi) = spec.range();
     // 步长：采样间隔 100 ms 一档（细调没有意义），其余 1。
     let step = if key == "color.interval" { 100 } else { 1 };
     let field = Field::number(ItemId::new(key), spec.title, value, lo, hi, step, spec.unit);
@@ -1182,7 +1184,7 @@ mod tests {
         assert_eq!(
             seen,
             SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
-            "字段数量 = 三个滑块 + 十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
+            "字段数量 = 四个滑块 + 十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
         );
     }
 
@@ -1273,6 +1275,8 @@ mod tests {
         let mut labels = Vec::new();
         let mut alpha_after = None;
         let mut alpha_label = None;
+        let mut hover_alpha_after = None;
+        let mut hover_alpha_label = None;
         for (index, row) in group.rows.iter().enumerate() {
             match row {
                 Row::Colors(pair) => {
@@ -1289,6 +1293,10 @@ mod tests {
                     alpha_after = Some(index);
                     alpha_label = Some(f.label.as_str());
                 }
+                Row::Field(f) if f.id.as_str() == "color.hover-alpha" => {
+                    hover_alpha_after = Some(index);
+                    hover_alpha_label = Some(f.label.as_str());
+                }
                 _ => {}
             }
         }
@@ -1304,9 +1312,19 @@ mod tests {
             "五个元素的名字按用户口径，悬停背景排在最上"
         );
         assert_eq!(
+            hover_alpha_after,
+            Some(1),
+            "悬停透明度紧跟「图标悬停背景」颜色行下面"
+        );
+        assert_eq!(
+            hover_alpha_label,
+            Some("图标悬停背景透明度"),
+            "它只管悬停背景，名字要点明"
+        );
+        assert_eq!(
             alpha_after,
-            Some(0),
-            "不透明度在「正常态指示条」上面，不移到别处"
+            Some(3),
+            "正常态透明度紧跟「正常态指示条」颜色行下面"
         );
         assert_eq!(
             alpha_label,

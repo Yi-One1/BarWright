@@ -68,7 +68,7 @@ build_dll() {
           "$src" \
           -Fe:"$out" \
           -link -DLL -DEF:"$def" -RELEASE \
-          ole32.lib oleaut32.lib uuid.lib user32.lib uiautomationcore.lib
+          ole32.lib oleaut32.lib uuid.lib user32.lib uiautomationcore.lib runtimeobject.lib
     local rc=$?
     if [ $rc -ne 0 ]; then echo "[x] $out 编译失败 rc=$rc"; exit 2; fi
 

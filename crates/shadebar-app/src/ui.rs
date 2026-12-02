@@ -648,11 +648,9 @@ pub fn build_model(rt: &Runtime) -> Model {
     );
 
     let palette = Group::new("color-palette", "配色", {
-        // 「正常态指示条不透明度」放在正常态颜色那一行**上面**（用户指定的行序），
-        // 两者没有禁用关系。
-        let mut rows = vec![Row::Field(
-            slider(rt, "color.alpha").enabled_when("color.enabled"),
-        )];
+        // 两个透明度滑块紧跟在各自颜色行**下面**（用户指定的行序）：
+        // 「图标悬停背景透明度」在悬停行下，「正常态指示条不透明度」在正常态行下。
+        let mut rows = Vec::new();
         for (id, label, dark, light) in COLOR_PAIRS {
             rows.push(Row::Colors(ColorPair::new(
                 id,
@@ -660,6 +658,15 @@ pub fn build_model(rt: &Runtime) -> Model {
                 color_field(rt, dark).enabled_when("color.enabled"),
                 color_field(rt, light).enabled_when("color.enabled"),
             )));
+            match id {
+                "hover" => rows.push(Row::Field(
+                    slider(rt, "color.hover-alpha").enabled_when("color.enabled"),
+                )),
+                "normal" => rows.push(Row::Field(
+                    slider(rt, "color.alpha").enabled_when("color.enabled"),
+                )),
+                _ => {}
+            }
         }
         rows
     });
@@ -752,9 +759,8 @@ fn slider(rt: &Runtime, key: &str) -> Field {
         .iter()
         .find(|f| f.key == key)
         .expect("滑块键必须在 SLIDER_FIELDS 里");
-    let value = number_setting(key)
-        .map_or(NUMBER_DEFAULTS[spec.slot], |k| rt.settings.get(k));
-    let (lo, hi) = NUMBER_RANGES[spec.slot];
+    let value = number_setting(key).map_or(spec.default_value(), |k| rt.settings.get(k));
+    let (lo, hi) = spec.range();
     let step = if key == "color.interval" { 100 } else { 1 };
     let field = Field::number(ItemId::new(key), spec.title, value, lo, hi, step, spec.unit);
     // 内部仍存毫秒，界面按秒显示（0.2–5.0s）。
@@ -802,6 +808,7 @@ fn number_setting(key: &str) -> Option<SettingKey> {
     match key {
         "color.interval" => Some(SettingKey::S16),
         "color.alpha" => Some(SettingKey::S60),
+        "color.hover-alpha" => Some(SettingKey::S66),
         "color.region-width" => Some(SettingKey::S21),
         _ => None,
     }
@@ -968,7 +975,7 @@ mod tests {
         assert_eq!(
             seen,
             SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
-            "三个滑块 + 十个分项色 + 两个着色下拉 + 关窗/托盘左键/数据目录/主题/强调色"
+            "四个滑块 + 十个分项色 + 两个着色下拉 + 关窗/托盘左键/数据目录/主题/强调色"
         );
     }
 
@@ -1044,6 +1051,7 @@ mod tests {
             .expect("配色组必须存在");
         let mut labels = Vec::new();
         let mut alpha_after = None;
+        let mut hover_alpha_after = None;
         for (index, row) in group.rows.iter().enumerate() {
             match row {
                 Row::Colors(pair) => {
@@ -1054,6 +1062,9 @@ mod tests {
                     );
                 }
                 Row::Field(f) if f.id.as_str() == "color.alpha" => alpha_after = Some(index),
+                Row::Field(f) if f.id.as_str() == "color.hover-alpha" => {
+                    hover_alpha_after = Some(index);
+                }
                 _ => {}
             }
         }
@@ -1067,7 +1078,16 @@ mod tests {
                 "时间日期"
             ]
         );
-        assert_eq!(alpha_after, Some(0), "不透明度在正常态颜色行上面");
+        assert_eq!(
+            hover_alpha_after,
+            Some(1),
+            "悬停透明度紧跟「图标悬停背景」颜色行下面"
+        );
+        assert_eq!(
+            alpha_after,
+            Some(3),
+            "正常态透明度紧跟「正常态指示条」颜色行下面"
+        );
     }
 
     /// 每张卡片都要有子标题。

@@ -155,6 +155,18 @@ pub const NUMBER_RANGES: [(i64, i64); NUMBER_SLOTS] = [
     (0, 0),
 ];
 
+/// 滑块的取值位置。
+///
+/// 绝大多数滑块存在 `numbers` 的固定槽位里；「图标悬停背景透明度」是追加项，
+/// 为了不让旧配置的下标整体漂移，单独放在 `hover_alpha` 字段（落盘在数组末尾）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NumberTarget {
+    /// `numbers` 数组里的槽位。
+    Slot(usize),
+    /// 图标悬停背景透明度（独立字段）。
+    HoverAlpha,
+}
+
 /// 一个滑块项。
 #[derive(Debug, Clone, Copy)]
 pub struct NumberSpec {
@@ -162,11 +174,36 @@ pub struct NumberSpec {
     pub key: &'static str,
     /// 标题。
     pub title: &'static str,
-    /// 槽位（落盘数组里的偏移）。
-    pub slot: usize,
+    /// 取值位置。
+    pub target: NumberTarget,
     /// 显示后缀。
     pub unit: &'static str,
 }
+
+impl NumberSpec {
+    /// 默认值。
+    #[must_use]
+    pub fn default_value(self) -> i64 {
+        match self.target {
+            NumberTarget::Slot(slot) => NUMBER_DEFAULTS[slot],
+            NumberTarget::HoverAlpha => HOVER_ALPHA_DEFAULT,
+        }
+    }
+
+    /// 取值范围（闭区间）。
+    #[must_use]
+    pub fn range(self) -> (i64, i64) {
+        match self.target {
+            NumberTarget::Slot(slot) => NUMBER_RANGES[slot],
+            NumberTarget::HoverAlpha => (0, 100),
+        }
+    }
+}
+
+/// 图标悬停背景透明度的默认值（%）。
+///
+/// 实测 Windows 11 悬停画刷为 `0x80FFFFFF`，即 alpha 0x80 = 50%，故默认与系统一致。
+pub const HOVER_ALPHA_DEFAULT: i64 = 50;
 
 /// 界面上真正显示的滑块。
 ///
@@ -176,12 +213,33 @@ pub struct NumberSpec {
 ///
 /// 采样间隔留下：它对应一个用户能理解的问题——"多久看一次壁纸"。
 ///
-/// 不透明度点明是**正常态**那条：`normal_alpha` 只作用于正常态指示条，
-/// 早先叫「指示条不透明度」容易被读成两条指示条共用。
-pub const SLIDER_FIELDS: [NumberSpec; 3] = [
-    NumberSpec { key: "color.interval", title: "采样间隔", slot: N_INTERVAL, unit: "s" },
-    NumberSpec { key: "color.alpha", title: "正常态指示条不透明度", slot: N_ALPHA, unit: "%" },
-    NumberSpec { key: "color.region-width", title: "图标区宽度", slot: N_WIDTH, unit: "%" },
+/// 两个不透明度项分别点明作用对象：`normal_alpha` 只作用于正常态指示条，
+/// `hover_alpha` 只作用于图标悬停背景。
+pub const SLIDER_FIELDS: [NumberSpec; 4] = [
+    NumberSpec {
+        key: "color.interval",
+        title: "采样间隔",
+        target: NumberTarget::Slot(N_INTERVAL),
+        unit: "s",
+    },
+    NumberSpec {
+        key: "color.hover-alpha",
+        title: "图标悬停背景透明度",
+        target: NumberTarget::HoverAlpha,
+        unit: "%",
+    },
+    NumberSpec {
+        key: "color.alpha",
+        title: "正常态指示条不透明度",
+        target: NumberTarget::Slot(N_ALPHA),
+        unit: "%",
+    },
+    NumberSpec {
+        key: "color.region-width",
+        title: "图标区宽度",
+        target: NumberTarget::Slot(N_WIDTH),
+        unit: "%",
+    },
 ];
 
 /// 分项色的个数。
@@ -285,6 +343,8 @@ pub struct ColorSettings {
     mode: i64,
     /// 十个分项色（`0xAARRGGBB`），顺序见 [`COLOR_FIELDS`]。
     colors: [u32; COLOR_COUNT],
+    /// 图标悬停背景透明度（0–100%）。追加项，落盘在数组末尾。
+    hover_alpha: i64,
 }
 
 impl Default for ColorSettings {
@@ -294,6 +354,7 @@ impl Default for ColorSettings {
             numbers: NUMBER_DEFAULTS,
             mode: 0,
             colors: ColorSettings::default_colors(),
+            hover_alpha: HOVER_ALPHA_DEFAULT,
         };
         for switch in ColorSwitch::ALL {
             // 只有总开关默认关。
@@ -309,11 +370,12 @@ impl ColorSettings {
     /// 布尔项个数，用于切片下标。
     pub const COUNT: usize = ColorSwitch::ALL.len();
 
-    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 十个颜色）。
+    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 十个颜色 + 悬停透明度）。
     ///
     /// 第二个下拉槽是已删除的「强制配色方向」：**位置保留、值恒写 0 并忽略**，
     /// 否则它之后的所有项都会整体挪位，用户升级后设置会错乱。
-    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT;
+    /// 悬停透明度排在最后，老配置读不到时取默认。
+    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT + 1;
 
     /// 8 个分项色时代的落盘长度。
     ///
@@ -324,7 +386,7 @@ impl ColorSettings {
 
     /// 十个分项色的默认值：暗底用近白、亮底用近黑。
     ///
-    /// 悬停背景只取 RGB，透明度由引擎统一按 HOVER_ALPHA 叠加（取色器不提供 alpha）。
+    /// 悬停背景只取 RGB，透明度另由「图标悬停背景透明度」滑块控制（默认 50%）。
     const fn default_colors() -> [u32; COLOR_COUNT] {
         const LIGHT: u32 = 0xFFFF_FFFF;
         const DARK: u32 = 0xFF00_0000;
@@ -367,6 +429,10 @@ impl ColorSettings {
                 out.colors[i] = argb;
             }
         }
+        // 悬停透明度在数组末尾：旧配置没有这一项，读不到就保持默认。
+        if let Some(v) = values.get(base + 2 + COLOR_COUNT) {
+            out.hover_alpha = (*v).clamp(0, 100);
+        }
         out
     }
 
@@ -382,6 +448,7 @@ impl ColorSettings {
         // 已删除的「强制配色方向」槽位：保留位置，恒写 0。
         out.push(0);
         out.extend(self.colors.iter().map(|c| i64::from(*c)));
+        out.push(self.hover_alpha);
         debug_assert_eq!(out.len(), ColorSettings::TOTAL_COUNT);
         out
     }
@@ -392,7 +459,10 @@ impl ColorSettings {
         SLIDER_FIELDS
             .iter()
             .find(|f| f.key == key)
-            .map(|f| self.numbers[f.slot])
+            .map(|f| match f.target {
+                NumberTarget::Slot(slot) => self.numbers[slot],
+                NumberTarget::HoverAlpha => self.hover_alpha,
+            })
     }
 
     /// 写一个滑块，**自动夹进声明的范围**；返回"值是否真的变了"。
@@ -400,10 +470,20 @@ impl ColorSettings {
     /// 未知键返回 `None`（与"值没变"区分开：前者是调用方的错，后者是正常情况）。
     pub fn set_number(&mut self, key: &str, value: i64) -> Option<bool> {
         let spec = *SLIDER_FIELDS.iter().find(|f| f.key == key)?;
-        let (lo, hi) = NUMBER_RANGES[spec.slot];
+        let (lo, hi) = spec.range();
         let next = value.clamp(lo, hi);
-        let changed = self.numbers[spec.slot] != next;
-        self.numbers[spec.slot] = next;
+        let changed = match spec.target {
+            NumberTarget::Slot(slot) => {
+                let changed = self.numbers[slot] != next;
+                self.numbers[slot] = next;
+                changed
+            }
+            NumberTarget::HoverAlpha => {
+                let changed = self.hover_alpha != next;
+                self.hover_alpha = next;
+                changed
+            }
+        };
         Some(changed)
     }
 
@@ -489,6 +569,7 @@ impl ColorSettings {
             threshold: permille(self.numbers[N_THRESHOLD]),
             ewma_alpha: permille(self.numbers[N_EWMA]).clamp(0.05, 1.0),
             normal_alpha: alpha_pct_to_u8(self.numbers[N_ALPHA]),
+            hover_alpha: alpha_pct_to_u8(self.hover_alpha),
             ..PolicyCfg::default()
         };
         let items = ItemColors {

@@ -20,6 +20,12 @@
 #include <UIAutomationClient.h>
 #include <windows.foundation.h>
 #include <windows.ui.core.h>
+#include <windows.ui.xaml.h>
+#include <windows.ui.xaml.controls.h>
+#include <windows.ui.xaml.media.h>
+#include <roapi.h>
+#include <wrl.h>
+#include <wrl/wrappers/corewrappers.h>
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <vector>
@@ -241,6 +247,9 @@ static int g_indFailBudget = 30;         // 指示条写入失败日志预算
 static void ResetSharedBrush();
 static void ResetTreeHandles();
 static bool SetBrushColorDirect(InstanceHandle brushH, unsigned argb);
+// 悬停属性监听（定义在下方）：Add/Remove 回调里要清理，先声明。
+static void DropBackgroundWatcher(InstanceHandle h);
+static void DropAllBackgroundWatchers();
 
 static std::wstring GuidToStr(REFIID r) {
     wchar_t b[64];
@@ -365,6 +374,8 @@ public:
     HRESULT STDMETHODCALLTYPE OnVisualTreeChange(
         ParentChildRelation relation, VisualElement element, VisualMutationType type) override {
         InitOnceExecuteOnce(&g_treeOnce, TreeInit_, nullptr, nullptr);
+        InstanceHandle removed = 0;
+        bool cleared = false;
         EnterCriticalSection(&g_treeCs);
         if (type == Add) {
             // 新连接/重放开始：第一个 Add 到达时清掉旧树与失效句柄，之后重新累积。
@@ -372,6 +383,7 @@ public:
                 g_tree.clear(); g_typeMap.clear(); g_nameMap.clear(); g_parentMap.clear();
                 g_labelHandles.clear(); g_hiddenLabels.clear();
                 ResetTreeHandles();
+                cleared = true;
                 LogW(L"[Tap] 全量快照重建开始（新连接首个 Add）");
             }
 
@@ -469,6 +481,7 @@ public:
                 InterlockedExchange(&g_dirty, 1);
             }
         } else {
+            removed = element.Handle;
             g_typeMap.erase(element.Handle);
             g_nameMap.erase(element.Handle);
             g_parentMap.erase(element.Handle);
@@ -487,6 +500,9 @@ public:
             g_hiddenLabels.erase(element.Handle);
         }
         LeaveCriticalSection(&g_treeCs);
+        // WinRT 注销放在锁外：重连清树时旧元素可能已失效，注销失败也无害。
+        if (cleared) DropAllBackgroundWatchers();
+        else if (removed) DropBackgroundWatcher(removed);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle, VisualElementState, LPCWSTR) override {
@@ -698,6 +714,128 @@ static std::map<InstanceHandle, unsigned> g_hoverBrushOrig;   // 画刷 → 原�
 static std::map<InstanceHandle, bool> g_hoverActiveCache;     // 元素 → 当前是否悬停
 static unsigned g_lastHover = 0;                              // 上一拍下发的悬停色
 static int g_hoverLogBudget = 60;                             // 悬停诊断日志预算
+
+// ---------------------------------------------------------------- 悬停属性监听
+//
+// 轮询最快也要 100+ ms，用户会先看到系统色再变色。这里用**官方 WinRT 接口**在
+// explorer 进程内给 BackgroundElement 注册依赖属性变更回调：VisualState 一改
+// Background，回调就在同一帧内把新画刷染成配置色，无需等待下一拍。
+//
+// 不写机器码、不做 inline hook；回调在 XAML UI 线程触发，只做一次 Brush.Color 写入。
+static Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IDependencyProperty> g_bgDp;
+static std::map<InstanceHandle, Microsoft::WRL::ComPtr<
+    ABI::Windows::UI::Xaml::IDependencyObject2>> g_bgWatchObj;
+static std::map<InstanceHandle, INT64> g_bgWatchToken;
+
+/// 依赖属性变更回调：元素 Background 一变就立刻重染。
+class HoverBackgroundWatcher final
+    : public Microsoft::WRL::RuntimeClass<
+          Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::Delegate>,
+          ABI::Windows::UI::Xaml::IDependencyPropertyChangedCallback> {
+public:
+    HRESULT STDMETHODCALLTYPE Invoke(
+        ABI::Windows::UI::Xaml::IDependencyObject* sender,
+        ABI::Windows::UI::Xaml::IDependencyProperty* dp) override;
+};
+
+static std::map<InstanceHandle, Microsoft::WRL::ComPtr<
+    HoverBackgroundWatcher>> g_bgWatchDel;
+
+/// 取 `Border.BackgroundProperty`（只取一次）。
+static ABI::Windows::UI::Xaml::IDependencyProperty* BackgroundDp() {
+    if (g_bgDp) return g_bgDp.Get();
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorderStatics> statics;
+    Microsoft::WRL::Wrappers::HStringReference cls(L"Windows.UI.Xaml.Controls.Border");
+    if (FAILED(RoGetActivationFactory(cls.Get(), IID_PPV_ARGS(&statics))) || !statics) {
+        LogW(L"[HoverWatch] 取 Border 静态接口失败");
+        return nullptr;
+    }
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IDependencyProperty> dp;
+    if (FAILED(statics->get_BackgroundProperty(&dp)) || !dp) {
+        LogW(L"[HoverWatch] 取 BackgroundProperty 失败");
+        return nullptr;
+    }
+    g_bgDp = dp;
+    return g_bgDp.Get();
+}
+
+/// 把画刷对象染成目标 ARGB（只处理 SolidColorBrush；全透明 = 非悬停态，跳过）。
+static void TintBrushInspectable(IInspectable* value, unsigned want) {
+    if (!value || !want) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> scb;
+    if (FAILED(value->QueryInterface(IID_PPV_ARGS(&scb))) || !scb) return;
+    ABI::Windows::UI::Color c{};
+    if (FAILED(scb->get_Color(&c)) || c.A == 0) return;
+    const ABI::Windows::UI::Color target{
+        static_cast<BYTE>(want >> 24), static_cast<BYTE>(want >> 16),
+        static_cast<BYTE>(want >> 8), static_cast<BYTE>(want)};
+    if (c.A == target.A && c.R == target.R && c.G == target.G && c.B == target.B) return;
+    scb->put_Color(target);
+}
+
+HRESULT STDMETHODCALLTYPE HoverBackgroundWatcher::Invoke(
+    ABI::Windows::UI::Xaml::IDependencyObject* sender,
+    ABI::Windows::UI::Xaml::IDependencyProperty*) {
+    if (sender && g_bgDp) {
+        Microsoft::WRL::ComPtr<IInspectable> value;
+        if (SUCCEEDED(sender->GetValue(g_bgDp.Get(), &value)) && value) {
+            TintBrushInspectable(value.Get(), g_lastHover);
+        }
+    }
+    InterlockedExchange(&g_dirty, 1);
+    return S_OK;
+}
+
+/// 给一个 BackgroundElement 注册属性监听（幂等；失败时保留轮询兜底）。
+static void EnsureBackgroundWatcher(InstanceHandle h) {
+    if (!h || !g_diag || g_bgWatchObj.count(h)) return;
+    auto dp = BackgroundDp();
+    if (!dp) return;
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(h, &insp)) || !insp) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IDependencyObject2> obj;
+    if (FAILED(insp.As(&obj)) || !obj) return;
+    auto del = Microsoft::WRL::Make<HoverBackgroundWatcher>();
+    if (!del) return;
+    INT64 token = 0;
+    if (FAILED(obj->RegisterPropertyChangedCallback(dp, del.Get(), &token))) {
+        LogW(L"[HoverWatch] Register 失败 el=0x%llX", (unsigned long long)h);
+        return;
+    }
+    g_bgWatchObj.emplace(h, obj);
+    g_bgWatchToken.emplace(h, token);
+    g_bgWatchDel.emplace(h, del);
+    if (g_hoverLogBudget > 0) {
+        --g_hoverLogBudget;
+        LogW(L"[HoverWatch] 已监听 el=0x%llX", (unsigned long long)h);
+    }
+}
+
+/// 注销单个监听（元素移除时调用，避免持有已失效元素）。
+static void DropBackgroundWatcher(InstanceHandle h) {
+    auto it = g_bgWatchObj.find(h);
+    if (it == g_bgWatchObj.end()) return;
+    if (g_bgDp && it->second) {
+        it->second->UnregisterPropertyChangedCallback(g_bgDp.Get(), g_bgWatchToken[h]);
+    }
+    g_bgWatchObj.erase(it);
+    g_bgWatchToken.erase(h);
+    g_bgWatchDel.erase(h);
+}
+
+/// 注销全部监听（重连清树 / 退出时调用）。
+static void DropAllBackgroundWatchers() {
+    if (g_bgDp) {
+        for (auto& kv : g_bgWatchObj) {
+            if (kv.second) {
+                kv.second->UnregisterPropertyChangedCallback(g_bgDp.Get(), g_bgWatchToken[kv.first]);
+            }
+        }
+    }
+    g_bgWatchObj.clear();
+    g_bgWatchToken.clear();
+    g_bgWatchDel.clear();
+}
 
 /// 还原所有被改过的悬停画刷；返回成功条数。
 static int RestoreHoverBrushes() {
@@ -1356,6 +1494,8 @@ static void ApplyColors() {
             }
         } else if (e.name == L"BackgroundElement") {
             if (mask & kMaskHover) {
+                // 先挂属性监听：VisualState 一换背景就同帧重染，不等轮询。
+                EnsureBackgroundWatcher(e.handle);
                 ApplyHoverBackground(e.handle, cmd.reserved[4], &hoverSeen, &nHover);
             }
         }
@@ -1372,6 +1512,10 @@ static void ApplyColors() {
         }
     } else if (g_activeMask & kMaskHover) {
         nHoverUndo += RestoreHoverBrushes();
+    }
+    if (!(mask & kMaskHover)) {
+        // 功能关闭时把目标色清空：监听回调还挂着也不会再乱染。
+        g_lastHover = 0;
     }
     nUndo += nHoverUndo;
     if (mask & kMaskHover) {
@@ -1413,6 +1557,10 @@ static void ApplyColors() {
 }
 
 static void RestoreAll() {
+    // 先停掉属性监听与悬停目标色，避免还原过程中回调又把它染回去。
+    // 这一步不受"从未改过色"的早退影响：监听本身也要注销。
+    g_lastHover = 0;
+    DropAllBackgroundWatchers();
     if (!g_touched && g_hoverBrushOrig.empty()) {
         LogW(L"[Restore] 从未改过色，跳过（避免误清空系统视觉状态）");
         InterlockedExchange(&g_applied, 0);
