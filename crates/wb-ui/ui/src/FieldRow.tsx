@@ -57,7 +57,7 @@ export function FieldRow({ field, disabled = false, onCommand }: Props): ReactEl
 }
 
 /** 拖动的过程中只动本地显示，松手才发命令——否则一次拖动会打出几十条命令。 */
-function NumberControl({ field, disabled = false, onCommand }: Props): ReactElement {
+export function NumberControl({ field, disabled = false, onCommand }: Props): ReactElement {
   if (field.control.kind !== "number") {
     return <span />;
   }

@@ -55,7 +55,7 @@ fn main() {
     let resources_dir = workspace_root.join("resources");
 
     compile_resources(&resources_dir, &out_dir, &version);
-    embed_payload_tag(&workspace_root);
+    embed_payload_tag(workspace_root);
 }
 
 /// 生成版本头、编译 `barwright.rc`、把 `.res` 交给链接器。
@@ -173,7 +173,9 @@ fn render_version_header(version: &str) -> String {
 
     let mut s = String::new();
     s.push_str("// 由 crates/barwright-app/build.rs 自动生成，请勿手工编辑。\n");
-    s.push_str("// 版本号来源：crates/barwright-app/Cargo.toml 的 [package] version（本 crate 自身）\n");
+    s.push_str(
+        "// 版本号来源：crates/barwright-app/Cargo.toml 的 [package] version（本 crate 自身）\n",
+    );
     s.push_str("#pragma code_page(65001)\n\n");
     s.push_str("#ifndef BW_VERSION_H\n#define BW_VERSION_H\n\n");
     s.push_str(&format!("#define BW_VERSION_CSV {csv}\n"));
@@ -232,7 +234,10 @@ fn find_rc_exe() -> Option<PathBuf> {
     // 3) Windows SDK：%ProgramFiles(x86)%\Windows Kits\10\bin\<ver>\x64\rc.exe
     for key in ["ProgramFiles(x86)", "ProgramFiles"] {
         if let Ok(pf) = std::env::var(key) {
-            let base = PathBuf::from(pf).join("Windows Kits").join("10").join("bin");
+            let base = PathBuf::from(pf)
+                .join("Windows Kits")
+                .join("10")
+                .join("bin");
             if let Some(dir) = newest_versioned_dir(&base) {
                 let candidate = dir.join("x64").join("rc.exe");
                 if candidate.is_file() {

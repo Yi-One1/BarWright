@@ -60,7 +60,7 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     #[cfg(test)]
     {
         let _ = enabled;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(test))]
     {

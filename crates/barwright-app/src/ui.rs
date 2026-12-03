@@ -28,19 +28,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use wb_core::feature::{Availability, Feature};
 use wb_core::identity::ProductIdentity;
 use wb_glom::{unmerge, GlomFeature};
-use wb_recolor::settings::{
-    choice_options, field_title, ColorSwitch, COLOR_FIELDS, COLOR_PAIRS, NUMBER_DEFAULTS,
-    NUMBER_RANGES,
-};
+use wb_recolor::settings::{choice_options, field_title, ColorSwitch, COLOR_FIELDS, COLOR_PAIRS};
 use wb_recolor::{Hooks, RecolorService};
 use wb_shell::host;
 use wb_shell::{config_store, logging};
+use wb_ui::app_settings::{self, AppValues, AppearanceValues};
+use wb_ui::CloseAction as WindowClose;
 use wb_ui::{
     assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
     SectionContent, SectionId, Toggle, UiCommand, UiHost, UpdateInfo,
 };
-use wb_ui::app_settings::{self, AppValues, AppearanceValues};
-use wb_ui::CloseAction as WindowClose;
 
 use crate::autostart;
 use crate::settings;
@@ -97,6 +94,8 @@ pub enum Key {
     Autostart,
     /// 启动时最小化（只进托盘）。
     StartMinimized,
+    /// 图标边框总开关（追加项，不在 [`ColorSwitch`] 里）。
+    Border,
     /// 着色功能的一个布尔开关。
     Color(ColorSwitch),
 }
@@ -110,6 +109,7 @@ impl Key {
             Self::HideLabels => "hide-labels",
             Self::Autostart => AUTOSTART_KEY,
             Self::StartMinimized => START_MINIMIZED_KEY,
+            Self::Border => "color.border-on",
             Self::Color(switch) => switch.key(),
         }
     }
@@ -122,6 +122,7 @@ impl Key {
             "hide-labels" => Some(Self::HideLabels),
             AUTOSTART_KEY => Some(Self::Autostart),
             START_MINIMIZED_KEY => Some(Self::StartMinimized),
+            "color.border-on" => Some(Self::Border),
             other => ColorSwitch::from_key(other).map(Self::Color),
         }
     }
@@ -191,7 +192,12 @@ impl Runtime {
     /// # Errors
     ///
     /// glom 功能不可用时返回带原因的错误。
-    pub fn set_key(&mut self, key: Key, on: bool, availability: Availability) -> Result<(), String> {
+    pub fn set_key(
+        &mut self,
+        key: Key,
+        on: bool,
+        availability: Availability,
+    ) -> Result<(), String> {
         match key {
             Key::Merge | Key::HideLabels => {
                 if !availability.is_ready() {
@@ -222,6 +228,12 @@ impl Runtime {
                 if on != self.settings.start_minimized {
                     self.settings.start_minimized = on;
                     self.persist("启动时最小化", on);
+                }
+            }
+            Key::Border => {
+                if self.settings.color.set_border_on(on) {
+                    self.persist("图标边框", on);
+                    self.apply_color();
                 }
             }
             Key::Color(switch) => {
@@ -267,7 +279,10 @@ impl Runtime {
         let key = id.as_str();
         match self.settings.color.set_color(key, argb) {
             Some(true) => {
-                self.note("配置", &format!("{}，已保存", field_title(key).unwrap_or(key)));
+                self.note(
+                    "配置",
+                    &format!("{}，已保存", field_title(key).unwrap_or(key)),
+                );
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
                 self.apply_color();
@@ -338,7 +353,10 @@ impl Runtime {
         }
         let options = choice_options(key).ok_or_else(|| format!("未知控件：{id}"))?;
         if !options.iter().any(|(v, _)| *v == choice) {
-            return Err(format!("{} 没有「{choice}」这个选项", field_title(key).unwrap_or(key)));
+            return Err(format!(
+                "{} 没有「{choice}」这个选项",
+                field_title(key).unwrap_or(key)
+            ));
         }
         let changed = self.settings.color.set_choice(key, choice).unwrap_or(false);
         if changed {
@@ -471,6 +489,7 @@ impl Runtime {
             Key::HideLabels => "隐藏标签",
             Key::Autostart => "开机自启动",
             Key::StartMinimized => "启动时最小化",
+            Key::Border => "图标边框",
             Key::Color(switch) => switch.label(),
         };
         self.persist(label, on);
@@ -549,7 +568,10 @@ impl Runtime {
     fn stop_color(&mut self, why: &str) {
         if let Some(mut service) = self.service.take() {
             service.stop();
-            self.note("着色", &format!("窗口载荷已停止（{why}），颜色与标签已还原"));
+            self.note(
+                "着色",
+                &format!("窗口载荷已停止（{why}），颜色与标签已还原"),
+            );
         }
     }
 
@@ -641,6 +663,8 @@ fn apply_to_settings(
         Key::Autostart => next.autostart = on,
         // 「启动时最小化」由 `set_key` 自己处理（不在通用映射里）。
         Key::StartMinimized => return None,
+        // 「图标边框」由 `set_key` 自己处理（它有自己的 getter/setter）。
+        Key::Border => return None,
         Key::Color(switch) => {
             if !next.color.set(switch, on) {
                 return None;
@@ -874,27 +898,25 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         ],
     );
 
-    // 配色：五组「暗底 / 亮底」并排一行。
+    // 配色：四态图标背景 + 两种图标边框 + 其余元素。
     //
-    // 两个透明度滑块紧跟在各自颜色行**下面**（用户指定的行序）：
-    // 「图标悬停背景透明度」在悬停行下，「正常态指示条不透明度」在正常态行下。
+    // 四种背景的透明度滑块与颜色**同一行**（滑块在暗底色块左侧）；
+    // 边框开关紧挨在边框两行之前。
     let palette = Group::new("color-palette", "配色", {
         let mut rows = Vec::new();
-        for (id, label, dark, light) in COLOR_PAIRS {
-            rows.push(Row::Colors(ColorPair::new(
+        for (id, label, dark, light, alpha) in COLOR_PAIRS {
+            let mut pair = ColorPair::new(
                 id,
                 label,
                 color_field(rt, dark).enabled_when("color.enabled"),
                 color_field(rt, light).enabled_when("color.enabled"),
-            )));
-            match id {
-                "hover" => rows.push(Row::Field(
-                    slider(rt, "color.hover-alpha").enabled_when("color.enabled"),
-                )),
-                "normal" => rows.push(Row::Field(
-                    slider(rt, "color.alpha").enabled_when("color.enabled"),
-                )),
-                _ => {}
+            );
+            if let Some(key) = alpha {
+                pair = pair.with_alpha(slider(rt, key).enabled_when("color.enabled"));
+            }
+            rows.push(Row::Colors(pair));
+            if id == "border-hover" {
+                rows.push(Row::Toggle(border_toggle(rt).enabled_when("color.enabled")));
             }
         }
         rows
@@ -955,14 +977,15 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
 
     // 各节是否已等于默认值：只比较"恢复默认"会动的项（数据目录不参与）。
     let defaults = settings::Settings::default();
-    let at_taskbar = rt.settings.unmerge == defaults.unmerge
-        && rt.settings.hide_labels == defaults.hide_labels;
+    let at_taskbar =
+        rt.settings.unmerge == defaults.unmerge && rt.settings.hide_labels == defaults.hide_labels;
     let at_color = rt.settings.color == defaults.color;
     let at_app = rt.settings.autostart == defaults.autostart
         && rt.settings.start_minimized == defaults.start_minimized
         && rt.settings.close_action == defaults.close_action
         && rt.settings.tray_click == defaults.tray_click;
-    let at_appearance = rt.settings.accent == defaults.accent && rt.settings.theme == defaults.theme;
+    let at_appearance =
+        rt.settings.accent == defaults.accent && rt.settings.theme == defaults.theme;
 
     assemble(
         product_info(rt),
@@ -1030,7 +1053,11 @@ fn slider(rt: &Runtime, key: &str) -> Field {
         .iter()
         .find(|f| f.key == key)
         .expect("滑块键必须在 SLIDER_FIELDS 里");
-    let value = rt.settings.color.number(key).unwrap_or(spec.default_value());
+    let value = rt
+        .settings
+        .color
+        .number(key)
+        .unwrap_or(spec.default_value());
     let (lo, hi) = spec.range();
     // 步长：采样间隔 100 ms 一档（细调没有意义），其余 1。
     let step = if key == "color.interval" { 100 } else { 1 };
@@ -1058,9 +1085,18 @@ fn choice(rt: &Runtime, key: &str) -> Field {
         .iter()
         .map(|(value, label)| ChoiceOption::new(*value, *label))
         .collect();
-    let current = wb_recolor::settings::choice_value(&rt.settings.color, key)
-        .unwrap_or_default();
+    let current = wb_recolor::settings::choice_value(&rt.settings.color, key).unwrap_or_default();
     Field::choice(ItemId::new(key), title, current, options)
+}
+
+/// 图标边框总开关（追加项，不属于 [`ColorSwitch`]，避免旧配置下标漂移）。
+fn border_toggle(rt: &Runtime) -> Toggle {
+    Toggle::new(
+        ItemId::new("color.border-on"),
+        "图标边框",
+        rt.settings.color.border_on(),
+    )
+    .with_hint("给任务栏图标加一圈 1px 边框；关闭时完全使用系统原样。")
 }
 
 /// 单个着色开关。
@@ -1074,7 +1110,6 @@ fn color_toggle(rt: &Runtime, switch: ColorSwitch) -> Toggle {
         toggle.with_hint(hint)
     }
 }
-
 
 /// 当前数据目录的展示形态：统一以 `\` 结尾。
 fn display_data_dir() -> String {
@@ -1123,12 +1158,17 @@ mod tests {
     fn every_model_toggle_resolves_back_to_a_key() {
         let model = build_model_with(&runtime(false, false), Availability::Ready);
         let mut seen = 0;
-        for toggle in model.sections.iter().flat_map(|s| s.groups.iter()).flat_map(|g| {
-            g.rows.iter().filter_map(|row| match row {
-                Row::Toggle(t) => Some(t),
-                _ => None,
+        for toggle in model
+            .sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .flat_map(|g| {
+                g.rows.iter().filter_map(|row| match row {
+                    Row::Toggle(t) => Some(t),
+                    _ => None,
+                })
             })
-        }) {
+        {
             assert!(
                 Key::from_id(toggle.id.as_str()).is_some(),
                 "模型里的开关 {} 无法反查成动作",
@@ -1141,8 +1181,8 @@ mod tests {
         // 但 `Key` 仍认它们（旧配置文件里还在），所以这里是"至少"。
         assert_eq!(
             seen,
-            2 + 1 + 3 + 1 + 1,
-            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区 + 开机自启动 + 启动时最小化"
+            2 + 1 + 3 + 1 + 1 + 1,
+            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区 + 开机自启动 + 启动时最小化 + 图标边框"
         );
     }
 
@@ -1152,10 +1192,21 @@ mod tests {
         let rt = runtime(false, false);
         let model = build_model_with(&rt, Availability::Ready);
         let mut seen = 0;
-        for row in model.sections.iter().flat_map(|s| s.groups.iter()).flat_map(|g| g.rows.iter()) {
+        for row in model
+            .sections
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .flat_map(|g| g.rows.iter())
+        {
             let fields: Vec<&Field> = match row {
                 Row::Field(f) => vec![f],
-                Row::Colors(p) => vec![&p.dark, &p.light],
+                Row::Colors(p) => {
+                    let mut fields = vec![&p.dark, &p.light];
+                    if let Some(alpha) = &p.alpha {
+                        fields.push(alpha);
+                    }
+                    fields
+                }
                 Row::Toggle(_) => Vec::new(),
             };
             for field in fields {
@@ -1184,7 +1235,7 @@ mod tests {
         assert_eq!(
             seen,
             SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
-            "字段数量 = 四个滑块 + 十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
+            "字段数量 = 全部滑块（含配色行内透明度）+ 二十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
         );
     }
 
@@ -1236,11 +1287,7 @@ mod tests {
                         "{} 必须在总开关或图标区关闭时禁用",
                         f.id
                     );
-                    assert_eq!(
-                        f.visible_when, None,
-                        "{} 不得再随图标区开关折叠",
-                        f.id
-                    );
+                    assert_eq!(f.visible_when, None, "{} 不得再随图标区开关折叠", f.id);
                 }
             }
         }
@@ -1248,9 +1295,7 @@ mod tests {
         // 全任务栏统一时，粒度下方的所有分区设置都必须灰显（choiceWhen）。
         for row in &group.rows {
             let (id, conditions) = match row {
-                Row::Field(f) if f.id.as_str() != "color.mode" => {
-                    (f.id.as_str(), &f.choice_when)
-                }
+                Row::Field(f) if f.id.as_str() != "color.mode" => (f.id.as_str(), &f.choice_when),
                 Row::Toggle(t) => (t.id.as_str(), &t.choice_when),
                 _ => continue,
             };
@@ -1260,8 +1305,10 @@ mod tests {
         }
     }
 
-    /// 配色区：四组「暗底/亮底」并排，行标题按用户口径改名，
-    /// 「正常态指示条不透明度」在正常态颜色行**上面**。
+    /// 配色区：四态图标背景 → 边框开关 + 两行边框 → 其余元素。
+    ///
+    /// 四种背景的透明度滑块必须挂在**同一行**里（`pair.alpha`），
+    /// 边框开关紧挨在边框两行之前。
     #[test]
     fn palette_rows_pair_dark_and_light() {
         let model = build_model_with(&runtime(false, false), Availability::Ready);
@@ -1273,10 +1320,8 @@ mod tests {
             .expect("配色组必须存在");
 
         let mut labels = Vec::new();
-        let mut alpha_after = None;
-        let mut alpha_label = None;
-        let mut hover_alpha_after = None;
-        let mut hover_alpha_label = None;
+        let mut alphas: Vec<(&str, Option<&str>)> = Vec::new();
+        let mut border_on_at = None;
         for (index, row) in group.rows.iter().enumerate() {
             match row {
                 Row::Colors(pair) => {
@@ -1288,49 +1333,45 @@ mod tests {
                         "{} 的两格必须分别是暗底与亮底",
                         pair.label
                     );
+                    alphas.push((pair.id.as_str(), pair.alpha.as_ref().map(|a| a.id.as_str())));
                 }
-                Row::Field(f) if f.id.as_str() == "color.alpha" => {
-                    alpha_after = Some(index);
-                    alpha_label = Some(f.label.as_str());
-                }
-                Row::Field(f) if f.id.as_str() == "color.hover-alpha" => {
-                    hover_alpha_after = Some(index);
-                    hover_alpha_label = Some(f.label.as_str());
-                }
+                Row::Toggle(t) if t.id.as_str() == "color.border-on" => border_on_at = Some(index),
                 _ => {}
             }
         }
         assert_eq!(
             labels,
             vec![
+                "图标默认背景",
                 "图标悬停背景",
+                "图标选中背景",
+                "图标通知背景",
+                "图标边框 · 悬停",
+                "图标边框 · 选中",
                 "正常态指示条",
                 "选中态指示条",
                 "托盘图标",
                 "时间日期"
             ],
-            "五个元素的名字按用户口径，悬停背景排在最上"
+            "行序按用户口径：四种背景 → 两种边框 → 其余元素"
         );
         assert_eq!(
-            hover_alpha_after,
-            Some(1),
-            "悬停透明度紧跟「图标悬停背景」颜色行下面"
+            alphas,
+            vec![
+                ("default", Some("color.default-alpha")),
+                ("hover", Some("color.hover-alpha")),
+                ("selected-bg", Some("color.selected-alpha")),
+                ("attention", Some("color.attention-alpha")),
+                ("border-hover", None),
+                ("border-selected", None),
+                ("normal", Some("color.alpha")),
+                ("selected", None),
+                ("tray", None),
+                ("clock", None),
+            ],
+            "四种背景与正常态指示条的透明度必须挂在各自颜色行内"
         );
-        assert_eq!(
-            hover_alpha_label,
-            Some("图标悬停背景透明度"),
-            "它只管悬停背景，名字要点明"
-        );
-        assert_eq!(
-            alpha_after,
-            Some(3),
-            "正常态透明度紧跟「正常态指示条」颜色行下面"
-        );
-        assert_eq!(
-            alpha_label,
-            Some("正常态指示条不透明度"),
-            "它只管正常态那条指示条，名字要点明"
-        );
+        assert_eq!(border_on_at, Some(5), "边框开关紧挨在边框两行之前");
     }
 
     /// 每张卡片都要有子标题。
@@ -1342,11 +1383,7 @@ mod tests {
         let model = build_model_with(&runtime(false, false), Availability::Ready);
         let mut seen = 0;
         for group in model.sections.iter().flat_map(|s| s.groups.iter()) {
-            assert!(
-                !group.title.trim().is_empty(),
-                "组 {} 没有子标题",
-                group.id
-            );
+            assert!(!group.title.trim().is_empty(), "组 {} 没有子标题", group.id);
             seen += 1;
         }
         assert_eq!(seen, 6, "任务栏一张 + 颜色三张 + 通用一张 + 外观一张");
@@ -1377,8 +1414,10 @@ mod tests {
 
         // 改一个、落盘、再读回来。
         assert_eq!(settings::accent_index("purple"), Some(3));
-        let mut changed = settings::Settings::default();
-        changed.accent = settings::accent_index("purple").expect("紫");
+        let changed = settings::Settings {
+            accent: settings::accent_index("purple").expect("紫"),
+            ..settings::Settings::default()
+        };
         assert_eq!(
             settings::Settings::from_values(&changed.to_values()),
             changed,
@@ -1414,8 +1453,12 @@ mod tests {
             options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
             vec!["follow", "light", "dark", "custom"]
         );
-        rt.set_choice(&ItemId::new(THEME_KEY), "dark").expect("深色");
-        assert_eq!(rt.settings.theme, settings::theme_index("dark").expect("深色"));
+        rt.set_choice(&ItemId::new(THEME_KEY), "dark")
+            .expect("深色");
+        assert_eq!(
+            rt.settings.theme,
+            settings::theme_index("dark").expect("深色")
+        );
         assert_eq!(build_model(&rt).theme, "dark");
     }
 
@@ -1468,7 +1511,10 @@ mod tests {
             .iter()
             .map(|s| s.id)
             .filter(|id| {
-                matches!(id, SectionId::App | SectionId::Appearance | SectionId::About)
+                matches!(
+                    id,
+                    SectionId::App | SectionId::Appearance | SectionId::About
+                )
             })
             .collect();
         assert_eq!(
@@ -1572,7 +1618,8 @@ mod tests {
         rt.settings.autostart = true;
         rt.settings.tray_click = 1;
 
-        rt.reset_section(SectionId::Appearance).expect("外观可恢复默认");
+        rt.reset_section(SectionId::Appearance)
+            .expect("外观可恢复默认");
         assert_eq!(rt.settings.accent, 0, "外观恢复成默认橙");
         assert_eq!(rt.settings.theme, 0, "明暗恢复成跟随系统");
         assert_eq!(
@@ -1715,8 +1762,7 @@ mod tests {
         let after = apply_to_settings(merged, Key::Merge, false).expect("值变了要返回新配置");
         assert!(after.unmerge, "「合并」关闭 = 落盘位 unmerge=true");
 
-        let after =
-            apply_to_settings(unmerged, Key::HideLabels, true).expect("值变了要返回新配置");
+        let after = apply_to_settings(unmerged, Key::HideLabels, true).expect("值变了要返回新配置");
         assert!(after.hide_labels, "「隐藏标签」必须写 hide_labels");
         assert!(after.unmerge, "「隐藏标签」不许碰 unmerge");
 

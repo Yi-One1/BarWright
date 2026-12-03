@@ -18,6 +18,8 @@ use std::process::ExitCode;
 use wb_shell::update::{self, Policy};
 use wb_ui::UpdateInfo;
 
+// parse_version / REG_INSTALL_DIR / RELEASE_PAGE 只在测试里核对，二进制入口不直接调用。
+#[allow(unused_imports)]
 pub use wb_shell::update::{
     parse_version, Candidate, State, Status, REG_INSTALL_DIR, RELEASE_PAGE,
 };
@@ -38,10 +40,13 @@ pub const POLICY: Policy = Policy {
 };
 
 /// 数据目录指针与安装标记共用的注册表位置。
+#[allow(dead_code)] // 只在测试里核对与 POLICY 的一致性
 pub const REG_SUBKEY: &str = POLICY.registry_subkey;
 /// 栏匠自己的 Release tag 前缀。
+#[allow(dead_code)] // 只在测试里核对与 POLICY 的一致性
 pub const TAG_PREFIX: &str = POLICY.tag_prefix;
 /// 安装器写入的程序文件名。
+#[allow(dead_code)] // 只在测试里核对与 POLICY 的一致性
 const INSTALLED_EXE: &str = POLICY.exe_name;
 
 /// 共享状态 → 窗口层形态。
@@ -70,6 +75,7 @@ pub fn check(current: &str, installed: bool) -> Status {
 /// # Errors
 ///
 /// 响应不是合法的发布数组。
+#[allow(dead_code)] // 产品侧保留的纯函数入口，供诊断与后续接线
 pub fn pick_release(json: &str, current: &str) -> Result<Option<Candidate>, String> {
     update::pick_release(&POLICY, json, current)
 }
@@ -82,6 +88,7 @@ pub fn is_installed() -> bool {
 
 /// 纯安装版判据。
 #[must_use]
+#[allow(dead_code)] // 产品侧保留的纯函数入口，供诊断与后续接线
 pub fn is_installed_in(exe_dir: Option<&Path>, install_dir: Option<&Path>) -> bool {
     update::is_installed_in(exe_dir, install_dir)
 }

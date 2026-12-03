@@ -15,8 +15,10 @@
 //! [`reconcile`] 以配置为准修正一次，避免出现"开关看着是开的，其实没生效"。
 
 const HKEY_CURRENT_USER: usize = 0x8000_0001;
+#[allow(dead_code)] // 测试构建走 early-return 分支，不调用注册表 API
 const REG_SZ: u32 = 1;
 const ERROR_SUCCESS: i32 = 0;
+#[allow(dead_code)] // 同上
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -25,6 +27,7 @@ const VALUE_NAME: &str = "ShadeBar";
 
 #[link(name = "advapi32")]
 extern "system" {
+    #[allow(dead_code)] // 测试构建不写注册表
     fn RegSetKeyValueW(
         hkey: usize,
         sub_key: *const u16,
@@ -33,6 +36,7 @@ extern "system" {
         data: *const u8,
         cb_data: u32,
     ) -> i32;
+    #[allow(dead_code)] // 测试构建不写注册表
     fn RegDeleteKeyValueW(hkey: usize, sub_key: *const u16, value_name: *const u16) -> i32;
     fn RegGetValueW(
         hkey: usize,
@@ -64,43 +68,43 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     #[cfg(test)]
     {
         let _ = enabled;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(test))]
     {
-    let sub = wide(RUN_KEY);
-    let name = wide(VALUE_NAME);
-    if enabled {
-        let exe = exe_path().ok_or_else(|| "取不到当前 exe 路径".to_string())?;
-        // 带引号：路径含空格时注册表启动才不会截断
-        let value = format!("\"{}\"", exe.display());
-        let mut data: Vec<u16> = value.encode_utf16().collect();
-        data.push(0);
-        let cb = (data.len() * 2) as u32;
-        // SAFETY: 字符串均为合法 UTF-16 且以 0 结尾；data 长度与 cb 一致。
-        let rc = unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                sub.as_ptr(),
-                name.as_ptr(),
-                REG_SZ,
-                data.as_ptr().cast(),
-                cb,
-            )
-        };
-        if rc != ERROR_SUCCESS {
-            return Err(format!("RegSetKeyValueW 失败 rc={rc}"));
-        }
-        Ok(())
-    } else {
-        // SAFETY: 同上；值不存在时返回 ERROR_FILE_NOT_FOUND，视作成功。
-        let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, sub.as_ptr(), name.as_ptr()) };
-        if rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND {
+        let sub = wide(RUN_KEY);
+        let name = wide(VALUE_NAME);
+        if enabled {
+            let exe = exe_path().ok_or_else(|| "取不到当前 exe 路径".to_string())?;
+            // 带引号：路径含空格时注册表启动才不会截断
+            let value = format!("\"{}\"", exe.display());
+            let mut data: Vec<u16> = value.encode_utf16().collect();
+            data.push(0);
+            let cb = (data.len() * 2) as u32;
+            // SAFETY: 字符串均为合法 UTF-16 且以 0 结尾；data 长度与 cb 一致。
+            let rc = unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    sub.as_ptr(),
+                    name.as_ptr(),
+                    REG_SZ,
+                    data.as_ptr().cast(),
+                    cb,
+                )
+            };
+            if rc != ERROR_SUCCESS {
+                return Err(format!("RegSetKeyValueW 失败 rc={rc}"));
+            }
             Ok(())
         } else {
-            Err(format!("RegDeleteKeyValueW 失败 rc={rc}"))
+            // SAFETY: 同上；值不存在时返回 ERROR_FILE_NOT_FOUND，视作成功。
+            let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, sub.as_ptr(), name.as_ptr()) };
+            if rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND {
+                Ok(())
+            } else {
+                Err(format!("RegDeleteKeyValueW 失败 rc={rc}"))
+            }
         }
-    }
     } // #[cfg(not(test))] 块结束
 }
 

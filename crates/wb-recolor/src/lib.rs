@@ -78,21 +78,47 @@ mod raw {
     #[link(name = "kernel32")]
     extern "system" {
         pub fn CreateFileMappingW(
-            file: Handle, attrs: *const c_void, protect: u32,
-            size_high: u32, size_low: u32, name: *const u16,
+            file: Handle,
+            attrs: *const c_void,
+            protect: u32,
+            size_high: u32,
+            size_low: u32,
+            name: *const u16,
         ) -> Handle;
-        pub fn MapViewOfFile(map: Handle, access: u32, off_high: u32, off_low: u32, view: usize) -> *mut c_void;
+        pub fn MapViewOfFile(
+            map: Handle,
+            access: u32,
+            off_high: u32,
+            off_low: u32,
+            view: usize,
+        ) -> *mut c_void;
         pub fn UnmapViewOfFile(base: *const c_void) -> i32;
         pub fn CloseHandle(h: Handle) -> i32;
 
         pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-        pub fn VirtualAllocEx(proc: Handle, addr: *mut c_void, size: usize, alloc_type: u32, protect: u32) -> *mut c_void;
+        pub fn VirtualAllocEx(
+            proc: Handle,
+            addr: *mut c_void,
+            size: usize,
+            alloc_type: u32,
+            protect: u32,
+        ) -> *mut c_void;
         pub fn VirtualFreeEx(proc: Handle, addr: *mut c_void, size: usize, free_type: u32) -> i32;
-        pub fn WriteProcessMemory(proc: Handle, base: *mut c_void, buf: *const c_void, size: usize, written: *mut usize) -> i32;
+        pub fn WriteProcessMemory(
+            proc: Handle,
+            base: *mut c_void,
+            buf: *const c_void,
+            size: usize,
+            written: *mut usize,
+        ) -> i32;
         pub fn CreateRemoteThread(
-            proc: Handle, attrs: *const c_void, stack: usize,
+            proc: Handle,
+            attrs: *const c_void,
+            stack: usize,
             start: Option<unsafe extern "system" fn(*mut c_void) -> u32>,
-            param: *mut c_void, flags: u32, tid: *mut u32,
+            param: *mut c_void,
+            flags: u32,
+            tid: *mut u32,
         ) -> Handle;
         pub fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
         pub fn GetExitCodeThread(h: Handle, code: *mut u32) -> i32;
@@ -108,14 +134,49 @@ mod raw {
     }
 
     #[link(name = "gdi32")]
-    extern "system" {
-    }
+    extern "system" {}
 }
 
 /// 共享内存名（与 `payload/ShadeBarIpc.h` 严格一致）。
 const IPC_NAME: &str = "Local\\ShadeBar.Ipc.v1";
 const IPC_MAGIC: u32 = 0x5342_5231;
 const IPC_VERSION: u32 = 1;
+
+/// 扩展共享内存名（与 `payload/ShadeBarIpc.h` 严格一致）。
+const IPC_EXT_NAME: &str = "Local\\ShadeBar.Ipc.ext.v2";
+const IPC_EXT_MAGIC: u32 = 0x5342_5832; // "SBX2"
+const IPC_EXT_VERSION: u32 = 1;
+
+/// 主结构 `reserved[5]` 的协议标记：载荷看到它才启用四态背景与边框。
+pub const IPC_PROTOCOL_V2: u32 = 0x0002_0000;
+
+/// 协议标记所在槽位（与 `ShadeBarIpc.h` 一致）。
+pub const PROTOCOL_INDEX: usize = 5;
+
+/// 扩展共享内存布局（64 字节）。
+/// **字段顺序/类型必须与 `payload/ShadeBarIpc.h` 的 `ShadeBarIpcExt` 逐字节一致**。
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShadeBarIpcExt {
+    /// 魔数，用于识别本产品创建的映射。
+    pub magic: u32,
+    /// 协议版本。
+    pub version: u32,
+    /// 图标默认背景色（`0xAARRGGBB`）。
+    pub default_bg: u32,
+    /// 图标选中背景色。
+    pub selected_bg: u32,
+    /// 图标通知背景色。
+    pub attention_bg: u32,
+    /// 图标边框 · 悬停。
+    pub border_hover: u32,
+    /// 图标边框 · 选中。
+    pub border_selected: u32,
+    /// 位标记：bit0 = 图标边框开关。
+    pub flags: u32,
+    /// 保留槽位，保持 64 字节。
+    pub reserved: [u32; 8],
+}
 const _STATUS_READY: i32 = 1;
 
 /// 共享内存布局。**字段顺序/类型必须与 `payload/ShadeBarIpc.h` 逐字节一致**。
@@ -181,10 +242,12 @@ pub mod elem_mask {
     pub const TRAY: u32 = 1 << 2;
     /// 图标状态条（正常 + 选中）。
     pub const INDICATOR: u32 = 1 << 3;
-    /// 图标悬停背景（任务栏左侧应用按钮的悬停高亮块）。
+    /// 图标背景（默认 / 悬停 / 选中 / 通知四态）。
     pub const HOVER: u32 = 1 << 4;
+    /// 图标边框（悬停 / 选中两态，另受「边框开关」控制）。
+    pub const BORDER: u32 = 1 << 5;
     /// 全部开启。
-    pub const ALL: u32 = TIME | DATE | TRAY | INDICATOR | HOVER;
+    pub const ALL: u32 = TIME | DATE | TRAY | INDICATOR | HOVER | BORDER;
 }
 
 /// 图标悬停背景的默认不透明度（取色器只给 RGB）。
@@ -208,6 +271,18 @@ pub struct ColorPlan {
     pub indicator_selected: u32,
     /// 图标悬停背景。
     pub hover: u32,
+    /// 图标默认背景（未交互、未激活、无通知）。
+    pub default_bg: u32,
+    /// 图标选中背景（该图标对应窗口已激活）。
+    pub selected_bg: u32,
+    /// 图标通知背景（应用请求注意）。
+    pub attention_bg: u32,
+    /// 图标边框 · 悬停。
+    pub border_hover: u32,
+    /// 图标边框 · 选中。
+    pub border_selected: u32,
+    /// 图标边框总开关。
+    pub border_on: bool,
     /// 本次要应用的 [`elem_mask`] 位集合。
     pub mask: u32,
 }
@@ -222,6 +297,12 @@ impl ColorPlan {
         indicator_normal: 0,
         indicator_selected: 0,
         hover: 0,
+        default_bg: 0,
+        selected_bg: 0,
+        attention_bg: 0,
+        border_hover: 0,
+        border_selected: 0,
+        border_on: false,
         mask: 0,
     };
 
@@ -239,6 +320,13 @@ impl ColorPlan {
             indicator_normal: (u32::from(normal_alpha) << 24) | rgb,
             indicator_selected: 0xFF00_0000 | rgb,
             hover: (u32::from(HOVER_ALPHA) << 24) | rgb,
+            // 默认/选中/通知背景默认 0% 透明：只保留 RGB，alpha 由策略叠加。
+            default_bg: rgb,
+            selected_bg: rgb,
+            attention_bg: rgb,
+            border_hover: argb,
+            border_selected: argb,
+            border_on: false,
             mask: elem_mask::ALL,
         }
     }
@@ -259,6 +347,12 @@ pub struct PolicyCfg {
     pub normal_alpha: u8,
     /// 图标悬停背景透明度。
     pub hover_alpha: u8,
+    /// 图标默认背景透明度。
+    pub default_alpha: u8,
+    /// 图标选中背景透明度。
+    pub selected_alpha: u8,
+    /// 图标通知背景透明度。
+    pub attention_alpha: u8,
     /// EWMA 平滑系数（越小越平滑，见 S-18）。
     pub ewma_alpha: f32,
 }
@@ -273,6 +367,10 @@ impl Default for PolicyCfg {
             on_light: Rgba::opaque(0x1A, 0x1A, 0x1A),
             normal_alpha: 0x72,
             hover_alpha: HOVER_ALPHA,
+            // 默认/选中/通知与系统一致：不常亮，用户调高才可见。
+            default_alpha: 0,
+            selected_alpha: 0,
+            attention_alpha: 0,
             ewma_alpha: 0.3,
         }
     }
@@ -304,6 +402,26 @@ pub struct ItemColors {
     pub hover_on_dark: Rgba,
     /// 图标悬停背景。
     pub hover_on_light: Rgba,
+    /// 图标默认背景。
+    pub default_bg_on_dark: Rgba,
+    /// 图标默认背景。
+    pub default_bg_on_light: Rgba,
+    /// 图标选中背景。
+    pub selected_bg_on_dark: Rgba,
+    /// 图标选中背景。
+    pub selected_bg_on_light: Rgba,
+    /// 图标通知背景。
+    pub attention_on_dark: Rgba,
+    /// 图标通知背景。
+    pub attention_on_light: Rgba,
+    /// 图标边框 · 悬停。
+    pub border_hover_on_dark: Rgba,
+    /// 图标边框 · 悬停。
+    pub border_hover_on_light: Rgba,
+    /// 图标边框 · 选中。
+    pub border_selected_on_dark: Rgba,
+    /// 图标边框 · 选中。
+    pub border_selected_on_light: Rgba,
 }
 
 impl Default for ItemColors {
@@ -321,6 +439,16 @@ impl Default for ItemColors {
             clock_on_light: dark,
             hover_on_dark: light,
             hover_on_light: dark,
+            default_bg_on_dark: light,
+            default_bg_on_light: dark,
+            selected_bg_on_dark: light,
+            selected_bg_on_light: dark,
+            attention_on_dark: light,
+            attention_on_light: dark,
+            border_hover_on_dark: light,
+            border_hover_on_light: dark,
+            border_selected_on_dark: light,
+            border_selected_on_light: dark,
         }
     }
 }
@@ -342,7 +470,10 @@ pub struct RegionJudge {
 
 impl Default for RegionJudge {
     fn default() -> Self {
-        Self { is_light: false, luma: 0.0 }
+        Self {
+            is_light: false,
+            luma: 0.0,
+        }
     }
 }
 
@@ -352,7 +483,11 @@ impl RegionJudge {
         if !luma.is_finite() {
             return;
         }
-        self.luma = if self.luma <= 0.0 { luma } else { self.luma + (luma - self.luma) * cfg.ewma_alpha };
+        self.luma = if self.luma <= 0.0 {
+            luma
+        } else {
+            self.luma + (luma - self.luma) * cfg.ewma_alpha
+        };
         let hi = cfg.threshold + cfg.hysteresis;
         let lo = cfg.threshold - cfg.hysteresis;
         if self.luma >= hi {
@@ -381,6 +516,8 @@ impl RegionJudge {
 pub struct Ipc {
     map: raw::Handle,
     view: *mut ShadeBarIpc,
+    ext_map: raw::Handle,
+    ext: *mut ShadeBarIpcExt,
     log: LogFn,
 }
 
@@ -407,17 +544,74 @@ impl Ipc {
             )
         };
         if map.is_null() {
-            return Err(format!("CreateFileMappingW failed: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "CreateFileMappingW failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         // SAFETY: 句柄有效，映射长度与创建时一致。
         let view = unsafe { raw::MapViewOfFile(map, raw::FILE_MAP_ALL_ACCESS, 0, 0, size) };
         if view.is_null() {
             // SAFETY: 句柄有效。
             unsafe { raw::CloseHandle(map) };
-            return Err(format!("MapViewOfFile failed: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "MapViewOfFile failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
-        let this = Self { map, view: view.cast::<ShadeBarIpc>(), log };
-        // SAFETY: 视图已按 ShadeBarIpc 大小映射；首次创建时清零初始化。
+
+        // 扩展映射：放四态背景与边框数据。主结构 80 字节不变，新旧载荷据此平滑交接。
+        let ext_name: Vec<u16> = IPC_EXT_NAME
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let ext_size = std::mem::size_of::<ShadeBarIpcExt>();
+        // SAFETY: 参数均为本进程合法值。
+        let ext_map = unsafe {
+            raw::CreateFileMappingW(
+                raw::INVALID_HANDLE_VALUE,
+                std::ptr::null(),
+                raw::PAGE_READWRITE,
+                0,
+                ext_size as u32,
+                ext_name.as_ptr(),
+            )
+        };
+        if ext_map.is_null() {
+            // SAFETY: 主映射有效但无法配套扩展映射，整体失败并回收。
+            unsafe {
+                raw::UnmapViewOfFile(view.cast::<c_void>());
+                raw::CloseHandle(map);
+            }
+            return Err(format!(
+                "CreateFileMappingW(ext) failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: 句柄有效，映射长度与创建时一致。
+        let ext_view =
+            unsafe { raw::MapViewOfFile(ext_map, raw::FILE_MAP_ALL_ACCESS, 0, 0, ext_size) };
+        if ext_view.is_null() {
+            // SAFETY: 句柄与主映射均有效。
+            unsafe {
+                raw::CloseHandle(ext_map);
+                raw::UnmapViewOfFile(view.cast::<c_void>());
+                raw::CloseHandle(map);
+            }
+            return Err(format!(
+                "MapViewOfFile(ext) failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+
+        let this = Self {
+            map,
+            view: view.cast::<ShadeBarIpc>(),
+            ext_map,
+            ext: ext_view.cast::<ShadeBarIpcExt>(),
+            log,
+        };
+        // SAFETY: 视图已按各自结构大小映射；首次创建时清零初始化。
         unsafe {
             let p = this.view;
             if (*p).magic != IPC_MAGIC {
@@ -429,13 +623,21 @@ impl Ipc {
                 // 又执行一次"宿主已退出"的还原流程（v1.1 实测：先还原再立刻被覆盖）
                 (this.log)(&format!(
                     "ipc create: reuse, clear shutdown (was={} enabled={} hb={})",
-                    (*p).shutdown, (*p).enabled, (*p).heartbeat
+                    (*p).shutdown,
+                    (*p).enabled,
+                    (*p).heartbeat
                 ));
                 (*p).shutdown = 0;
                 (*p).enabled = 0;
                 // 探针触发位也不能跨会话继承：上次没被载荷消费掉的触发
                 // 若留到本次会话，用户一开机就会看到一次来历不明的探测日志。
                 (*p).reserved[PROBE_TRIGGER_INDEX] = 0;
+            }
+            let e = this.ext;
+            if (*e).magic != IPC_EXT_MAGIC {
+                std::ptr::write_bytes(e, 0, 1);
+                (*e).magic = IPC_EXT_MAGIC;
+                (*e).version = IPC_EXT_VERSION;
             }
         }
         Ok(this)
@@ -470,6 +672,15 @@ impl Ipc {
             // reserved[0] = 元素掩码，载荷按位决定改哪些、还原哪些
             (*p).reserved[0] = plan.mask;
             (*p).reserved[HOVER_COLOR_INDEX] = plan.hover;
+            // 扩展数据：四态背景与边框。先写数据、再写协议标记，最后才置 enabled。
+            let e = self.ext;
+            (*e).default_bg = plan.default_bg;
+            (*e).selected_bg = plan.selected_bg;
+            (*e).attention_bg = plan.attention_bg;
+            (*e).border_hover = plan.border_hover;
+            (*e).border_selected = plan.border_selected;
+            (*e).flags = u32::from(plan.border_on);
+            (*p).reserved[PROTOCOL_INDEX] = IPC_PROTOCOL_V2;
             (*p).enabled = 1;
             (*p).seq = (*p).seq.wrapping_add(1);
         }
@@ -498,7 +709,9 @@ impl Ipc {
             (self.log)(&format!(
                 "ipc shutdown: write shutdown=1 (thread={:?} seq={} hb={} enabled={})",
                 std::thread::current().name().unwrap_or("unnamed"),
-                (*p).seq, (*p).heartbeat, (*p).enabled
+                (*p).seq,
+                (*p).heartbeat,
+                (*p).enabled
             ));
             // 顺序不可交换：先 enabled=0，最后才 shutdown=1。
             (*p).enabled = 0;
@@ -524,7 +737,6 @@ impl Ipc {
         #[cfg(test)]
         {
             let _ = self;
-            return;
         }
         #[cfg(not(test))]
         {
@@ -545,6 +757,14 @@ impl Ipc {
             (*p).enabled = 0;
             (*p).reserved[0] = 0;
             (*p).reserved[HOVER_COLOR_INDEX] = 0;
+            (*p).reserved[PROTOCOL_INDEX] = 0;
+            let e = self.ext;
+            (*e).default_bg = 0;
+            (*e).selected_bg = 0;
+            (*e).attention_bg = 0;
+            (*e).border_hover = 0;
+            (*e).border_selected = 0;
+            (*e).flags = 0;
             (*p).seq = (*p).seq.wrapping_add(1);
         }
     }
@@ -554,6 +774,8 @@ impl Drop for Ipc {
     fn drop(&mut self) {
         // SAFETY: 视图与句柄均由本结构创建。
         unsafe {
+            raw::UnmapViewOfFile(self.ext.cast::<c_void>());
+            raw::CloseHandle(self.ext_map);
             raw::UnmapViewOfFile(self.view.cast::<c_void>());
             raw::CloseHandle(self.map);
         }
@@ -565,7 +787,7 @@ fn probe_trigger_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     {
         let _ = PROBE_TRIGGER_FILE;
-        return None;
+        None
     }
     #[cfg(not(test))]
     {
@@ -582,7 +804,9 @@ fn probe_trigger_path() -> Option<std::path::PathBuf> {
 /// 检测并取走探针哨兵。只有成功删除才返回 `true`，保证一次创建恰好触发一次，
 /// 删除失败（权限/占用）时不触发，避免每拍重复探测把日志刷爆。
 fn take_probe_trigger(log: LogFn) -> bool {
-    let Some(path) = probe_trigger_path() else { return false };
+    let Some(path) = probe_trigger_path() else {
+        return false;
+    };
     if !path.is_file() {
         return false;
     }
@@ -602,7 +826,10 @@ fn take_probe_trigger(log: LogFn) -> bool {
 /// 找到宿主任务栏所属进程（即 explorer）。
 #[must_use]
 pub fn taskbar_pid() -> Option<u32> {
-    let class: Vec<u16> = "Shell_TrayWnd".encode_utf16().chain(std::iter::once(0)).collect();
+    let class: Vec<u16> = "Shell_TrayWnd"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: 传入合法 UTF-16 字符串指针。
     let hwnd = unsafe { raw::FindWindowW(class.as_ptr(), std::ptr::null()) };
     if hwnd.is_null() {
@@ -638,7 +865,10 @@ pub fn inject(dll_path: &std::path::Path) -> Result<u32, String> {
             pid,
         );
         if proc.is_null() {
-            return Err(format!("OpenProcess({pid}) failed: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "OpenProcess({pid}) failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
 
         let bytes = wide.len() * 2;
@@ -654,14 +884,23 @@ pub fn inject(dll_path: &std::path::Path) -> Result<u32, String> {
             return Err("VirtualAllocEx failed".to_string());
         }
 
-        let ok = raw::WriteProcessMemory(proc, remote, wide.as_ptr().cast(), bytes, std::ptr::null_mut());
+        let ok = raw::WriteProcessMemory(
+            proc,
+            remote,
+            wide.as_ptr().cast(),
+            bytes,
+            std::ptr::null_mut(),
+        );
         if ok == 0 {
             raw::VirtualFreeEx(proc, remote, 0, raw::MEM_RELEASE);
             raw::CloseHandle(proc);
             return Err("WriteProcessMemory failed".to_string());
         }
 
-        let kernel: Vec<u16> = "kernel32.dll".encode_utf16().chain(std::iter::once(0)).collect();
+        let kernel: Vec<u16> = "kernel32.dll"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         let k32 = raw::GetModuleHandleW(kernel.as_ptr());
         let load = raw::GetProcAddress(k32, c"LoadLibraryW".as_ptr().cast());
         if load.is_null() {
@@ -672,11 +911,22 @@ pub fn inject(dll_path: &std::path::Path) -> Result<u32, String> {
 
         type ThreadStart = unsafe extern "system" fn(*mut c_void) -> u32;
         let start: ThreadStart = std::mem::transmute(load);
-        let th = raw::CreateRemoteThread(proc, std::ptr::null(), 0, Some(start), remote, 0, std::ptr::null_mut());
+        let th = raw::CreateRemoteThread(
+            proc,
+            std::ptr::null(),
+            0,
+            Some(start),
+            remote,
+            0,
+            std::ptr::null_mut(),
+        );
         if th.is_null() {
             raw::VirtualFreeEx(proc, remote, 0, raw::MEM_RELEASE);
             raw::CloseHandle(proc);
-            return Err(format!("CreateRemoteThread failed: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "CreateRemoteThread failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         raw::WaitForSingleObject(th, 15_000);
         let mut code = 0u32;
@@ -713,7 +963,10 @@ impl TaskbarRect {
     /// 通过 `Shell_TrayWnd` 取主屏任务栏真实矩形（物理像素）。
     #[must_use]
     pub fn bottom_taskbar() -> Option<Self> {
-        let class: Vec<u16> = "Shell_TrayWnd".encode_utf16().chain(std::iter::once(0)).collect();
+        let class: Vec<u16> = "Shell_TrayWnd"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         // SAFETY: 传入合法 UTF-16 字符串指针；失败时返回空指针。
         let hwnd = unsafe { raw::FindWindowW(class.as_ptr(), std::ptr::null()) };
         if hwnd.is_null() {
@@ -728,7 +981,12 @@ impl TaskbarRect {
         if right <= left || bottom <= top {
             return None;
         }
-        Some(Self { left, top, right, bottom })
+        Some(Self {
+            left,
+            top,
+            right,
+            bottom,
+        })
     }
 }
 
@@ -776,7 +1034,10 @@ pub const ICONS_SPAN_MAX: f32 = TRAY_SPAN.0;
 impl Default for RegionCfg {
     fn default() -> Self {
         // 默认左对齐、宽度 84（= 托盘区起点），不会把时钟与托盘一起平均进来。
-        Self { icons_anchor: IconsAnchor::Left, icons_width_pct: 50 }
+        Self {
+            icons_anchor: IconsAnchor::Left,
+            icons_width_pct: 50,
+        }
     }
 }
 
@@ -870,67 +1131,74 @@ impl RegionSampler {
 
         // 行内按步长抽样后取三行中位数（与原实现同口径）。
         // 同时累计平均色与有效像素数，供诊断面板显示「代表色 / 有效像素」。
-        let measure = |x_ratio0: f32, x_ratio1: f32| -> (Option<f32>, Option<wb_core::color::Rgba>, u32) {
-            let x0 = (width as f32 * x_ratio0) as u32;
-            let x1 = (width as f32 * x_ratio1) as u32;
-            if x1 <= x0 {
-                return (None, None, 0);
-            }
-            let step = ((x1 - x0) / 96).max(1);
-            let mut row_vals: Vec<f32> = Vec::with_capacity(rows.len());
-            let (mut sr, mut sg, mut sb) = (0u64, 0u64, 0u64);
-            let mut total = 0u32;
-            let mut rows_used = 0u32;
-            for ry in rows {
-                if ry >= BAND_HEIGHT_PX {
-                    continue;
+        let measure =
+            |x_ratio0: f32, x_ratio1: f32| -> (Option<f32>, Option<wb_core::color::Rgba>, u32) {
+                let x0 = (width as f32 * x_ratio0) as u32;
+                let x1 = (width as f32 * x_ratio1) as u32;
+                if x1 <= x0 {
+                    return (None, None, 0);
                 }
-                rows_used += 1;
-                let mut sum = 0.0f64;
-                let mut n = 0u32;
-                let mut x = x0;
-                while x < x1 {
-                    let idx = ((ry * width + x) as usize).saturating_mul(4);
-                    if let Some(px) = bytes.get(idx..idx + 3) {
-                        let b = f32::from(px[0]);
-                        let g = f32::from(px[1]);
-                        let r = f32::from(px[2]);
-                        sum += f64::from(0.2126 * r + 0.7152 * g + 0.0722 * b);
-                        n += 1;
-                        sr += u64::from(px[2]);
-                        sg += u64::from(px[1]);
-                        sb += u64::from(px[0]);
-                        total += 1;
+                let step = ((x1 - x0) / 96).max(1);
+                let mut row_vals: Vec<f32> = Vec::with_capacity(rows.len());
+                let (mut sr, mut sg, mut sb) = (0u64, 0u64, 0u64);
+                let mut total = 0u32;
+                let mut rows_used = 0u32;
+                for ry in rows {
+                    if ry >= BAND_HEIGHT_PX {
+                        continue;
                     }
-                    x += step;
+                    rows_used += 1;
+                    let mut sum = 0.0f64;
+                    let mut n = 0u32;
+                    let mut x = x0;
+                    while x < x1 {
+                        let idx = ((ry * width + x) as usize).saturating_mul(4);
+                        if let Some(px) = bytes.get(idx..idx + 3) {
+                            let b = f32::from(px[0]);
+                            let g = f32::from(px[1]);
+                            let r = f32::from(px[2]);
+                            sum += f64::from(0.2126 * r + 0.7152 * g + 0.0722 * b);
+                            n += 1;
+                            sr += u64::from(px[2]);
+                            sg += u64::from(px[1]);
+                            sb += u64::from(px[0]);
+                            total += 1;
+                        }
+                        x += step;
+                    }
+                    if n > 0 {
+                        row_vals.push((sum / f64::from(n) / 255.0) as f32);
+                    }
                 }
-                if n > 0 {
-                    row_vals.push((sum / f64::from(n) / 255.0) as f32);
-                }
-            }
-            row_vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-            let luma = row_vals.get(row_vals.len() / 2).copied();
-            let rep = if total > 0 {
-                Some(wb_core::color::Rgba::opaque(
-                    (sr / u64::from(total)) as u8,
-                    (sg / u64::from(total)) as u8,
-                    (sb / u64::from(total)) as u8,
-                ))
-            } else {
-                None
+                row_vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                let luma = row_vals.get(row_vals.len() / 2).copied();
+                let rep = if total > 0 {
+                    Some(wb_core::color::Rgba::opaque(
+                        (sr / u64::from(total)) as u8,
+                        (sg / u64::from(total)) as u8,
+                        (sb / u64::from(total)) as u8,
+                    ))
+                } else {
+                    None
+                };
+                // 「有效像素」按区域实际可用像素数报，不是抽样点数：
+                // 抽样是每行固定约 96 点（性能考虑），拿它比 `SMALL_REGION_VALID_PX`
+                // （1500，按真实像素定的）会永远误报"采样区过小"。
+                (luma, rep, (x1 - x0).saturating_mul(rows_used))
             };
-            // 「有效像素」按区域实际可用像素数报，不是抽样点数：
-            // 抽样是每行固定约 96 点（性能考虑），拿它比 `SMALL_REGION_VALID_PX`
-            // （1500，按真实像素定的）会永远误报"采样区过小"。
-            (luma, rep, (x1 - x0).saturating_mul(rows_used))
-        };
 
         // 时钟贴最右、托盘紧随其左，图标区范围可调（S-20/S-21），但不得越进托盘区。
         let (clock, _, _) = measure(CLOCK_SPAN.0, CLOCK_SPAN.1);
         let (tray, _, _) = measure(TRAY_SPAN.0, TRAY_SPAN.1);
         let (i0, i1) = region.icons_span();
         let (icons, icons_rep, icons_px) = measure(i0, i1);
-        RegionLuma { clock, tray, icons, icons_rep, icons_px }
+        RegionLuma {
+            clock,
+            tray,
+            icons,
+            icons_rep,
+            icons_px,
+        }
     }
 }
 
@@ -966,6 +1234,8 @@ pub struct RuntimeCfg {
     pub region: RegionCfg,
     /// 元素开关掩码（S-30 ~ S-33）。
     pub mask: u32,
+    /// 图标边框总开关（复用系统 1px BorderBrush 槽位，默认关）。
+    pub border_on: bool,
     /// 隐藏任务栏标签（栏匠的开关，随影恒 `false`）。
     ///
     /// 为什么放在这份配置里：隐藏标签与着色**必须共用同一个载荷**。同一 explorer
@@ -988,6 +1258,7 @@ impl Default for RuntimeCfg {
             items: ItemColors::default(),
             region: RegionCfg::default(),
             mask: elem_mask::ALL,
+            border_on: false,
             hide_labels: false,
         }
     }
@@ -1056,17 +1327,16 @@ impl RecolorService {
         let handle = std::thread::Builder::new()
             .name("shadebar-recolor".to_string())
             .spawn(move || {
-                run_loop(
-                    &mut ipc,
-                    &dll_path,
-                    &cfg_thread,
-                    &stop_thread,
-                    &hooks,
-                );
+                run_loop(&mut ipc, &dll_path, &cfg_thread, &stop_thread, &hooks);
             })
             .map_err(|e| format!("spawn recolor thread failed: {e}"))?;
 
-        Ok(Self { stop, handle: Some(handle), ipc: None, cfg: shared })
+        Ok(Self {
+            stop,
+            handle: Some(handle),
+            ipc: None,
+            cfg: shared,
+        })
     }
 
     /// 热更新运行时配置（下一拍生效）。UI 线程调用，不阻塞。
@@ -1207,7 +1477,11 @@ fn run_loop(
 
         // 2) 采样 + 判定（S-11 关闭时不再采样，沿用上次判定色）
         let t_sample = std::time::Instant::now();
-        let luma = if cfg.follow { sampler.sample(&cfg.region) } else { RegionLuma::default() };
+        let luma = if cfg.follow {
+            sampler.sample(&cfg.region)
+        } else {
+            RegionLuma::default()
+        };
         let cost_us = u64::try_from(t_sample.elapsed().as_micros()).unwrap_or(u64::MAX);
         if let Some(v) = luma.clock {
             j_clock.update(v, &cfg.policy);
@@ -1226,13 +1500,8 @@ fn run_loop(
             j_global = RegionJudge::default();
             last_mode = cfg.mode;
         }
-        let (c_clock, c_tray, c_normal, c_selected, c_hover) = match cfg.mode {
-            JudgeMode::PerRegion => {
-                let (clock, tray, normal, selected) =
-                    four_colors(&cfg, &j_clock, &j_tray, &j_icons);
-                let hover = j_icons.item_color(cfg.items.hover_on_dark, cfg.items.hover_on_light);
-                (clock, tray, normal, selected, hover)
-            }
+        let (c_clock, c_tray, c_normal, c_selected) = match cfg.mode {
+            JudgeMode::PerRegion => four_colors(&cfg, &j_clock, &j_tray, &j_icons),
             JudgeMode::Global => {
                 // 全局模式：三区平均后统一判定（用同一个判定器平滑跟踪）
                 let avg = [luma.clock, luma.tray, luma.icons]
@@ -1242,17 +1511,39 @@ fn run_loop(
                 if avg.1 > 0 {
                     j_global.update(avg.0 / avg.1 as f32, &cfg.policy);
                 }
-                let (clock, tray, normal, selected) =
-                    four_colors(&cfg, &j_global, &j_global, &j_global);
-                let hover =
-                    j_global.item_color(cfg.items.hover_on_dark, cfg.items.hover_on_light);
-                (clock, tray, normal, selected, hover)
+                four_colors(&cfg, &j_global, &j_global, &j_global)
             }
         };
 
-        let to_u32 = |c: Rgba| u32::from_be_bytes([c.a, c.r, c.g, c.b]);
+        // 图标区的六项（四态背景 + 两种边框）跟随图标区判定；统一模式用全局判定。
+        let icons_side = if cfg.mode == JudgeMode::PerRegion {
+            &j_icons
+        } else {
+            &j_global
+        };
+        let c_hover = icons_side.item_color(cfg.items.hover_on_dark, cfg.items.hover_on_light);
+        let c_default_bg =
+            icons_side.item_color(cfg.items.default_bg_on_dark, cfg.items.default_bg_on_light);
+        let c_selected_bg = icons_side.item_color(
+            cfg.items.selected_bg_on_dark,
+            cfg.items.selected_bg_on_light,
+        );
+        let c_attention =
+            icons_side.item_color(cfg.items.attention_on_dark, cfg.items.attention_on_light);
+        let c_border_hover = icons_side.item_color(
+            cfg.items.border_hover_on_dark,
+            cfg.items.border_hover_on_light,
+        );
+        let c_border_selected = icons_side.item_color(
+            cfg.items.border_selected_on_dark,
+            cfg.items.border_selected_on_light,
+        );
 
-        // 3) 组计划（时间/日期用时钟区，托盘字形用托盘区，状态条与悬停背景用图标区）
+        let to_u32 = |c: Rgba| u32::from_be_bytes([c.a, c.r, c.g, c.b]);
+        // 背景色只取 RGB，透明度按各自滑块叠加（0% → 完全透明）。
+        let with_alpha = |alpha: u8, c: Rgba| (u32::from(alpha) << 24) | (to_u32(c) & 0x00FF_FFFF);
+
+        // 3) 组计划（时间/日期用时钟区，托盘字形用托盘区，背景与边框用图标区）
         let plan = ColorPlan {
             time: to_u32(c_clock),
             date: to_u32(c_clock),
@@ -1260,7 +1551,14 @@ fn run_loop(
             indicator_normal: (u32::from(cfg.policy.normal_alpha) << 24)
                 | (to_u32(c_normal) & 0x00FF_FFFF),
             indicator_selected: 0xFF00_0000 | (to_u32(c_selected) & 0x00FF_FFFF),
-            hover: (u32::from(cfg.policy.hover_alpha) << 24) | (to_u32(c_hover) & 0x00FF_FFFF),
+            hover: with_alpha(cfg.policy.hover_alpha, c_hover),
+            default_bg: with_alpha(cfg.policy.default_alpha, c_default_bg),
+            selected_bg: with_alpha(cfg.policy.selected_alpha, c_selected_bg),
+            attention_bg: with_alpha(cfg.policy.attention_alpha, c_attention),
+            // 边框自身不叠加透明度：颜色里的 alpha 原样生效。
+            border_hover: to_u32(c_border_hover),
+            border_selected: to_u32(c_border_selected),
+            border_on: cfg.border_on,
             mask: cfg.mask,
         };
 
@@ -1286,7 +1584,7 @@ fn run_loop(
         if plan != last_plan {
             ipc.apply(&plan);
             last_plan = plan;
-        } else if ticks % 2 == 0 {
+        } else if ticks.is_multiple_of(2) {
             // 周期重发：任务栏重建、或指示条的视觉状态把 Fill 改回系统色时，
             // 靠这次重发在 2 秒内收敛回目标色（实测选中态切换会覆盖一次）
             ipc.apply(&plan);
@@ -1320,6 +1618,11 @@ mod tests {
         // 与 C 结构体保持 80 字节
         assert_eq!(std::mem::size_of::<ShadeBarIpc>(), 80);
         assert_eq!(std::mem::align_of::<ShadeBarIpc>(), 4);
+        // 扩展映射保持 64 字节，协议标记占 reserved[5]。
+        assert_eq!(std::mem::size_of::<ShadeBarIpcExt>(), 64);
+        assert_eq!(std::mem::align_of::<ShadeBarIpcExt>(), 4);
+        assert_eq!(PROTOCOL_INDEX, 5);
+        assert_eq!(IPC_PROTOCOL_V2, 0x0002_0000);
     }
 
     /// 探针触发位只能用空闲槽位 reserved[2]：改位会同时破坏载荷与宿主的契约。
@@ -1328,7 +1631,7 @@ mod tests {
         assert_eq!(PROBE_TRIGGER_INDEX, 2);
         assert_eq!(PROBE_TRIGGER_FILE, "probe.trigger");
         // 与 C 侧注释里的占用槽位逐项核对，防止以后有人把探针挪到已用槽位。
-        let occupied = [0usize, 1, 6]; // 元素掩码 / 代际 / 活跃计数
+        let occupied = [0usize, 1, 4, 5, 6]; // 掩码 / 代际 / 悬停色 / 协议标记 / 活跃计数
         assert!(!occupied.contains(&PROBE_TRIGGER_INDEX));
         // 单测下哨兵路径必须为空：不得读用户的 LOCALAPPDATA。
         assert!(probe_trigger_path().is_none());
@@ -1355,15 +1658,20 @@ mod tests {
         let items = ItemColors::default();
 
         // 分区独立：时钟判亮、图标判暗 → 两组颜色分道扬镳。
-        let mut j_clock = RegionJudge::default();
-        j_clock.is_light = true;
+        let j_clock = RegionJudge {
+            is_light: true,
+            ..RegionJudge::default()
+        };
         let j_icons = RegionJudge::default();
         let (clock, _, normal, _) = four_colors(&cfg, &j_clock, &j_icons, &j_icons);
         assert_eq!(clock, items.clock_on_light, "时钟区走亮端");
         assert_eq!(normal, items.normal_on_dark, "图标区走暗端");
 
         // 统一模式：同一个判定 → 四项同侧。
-        let j_all = RegionJudge { is_light: true, luma: 0.9 };
+        let j_all = RegionJudge {
+            is_light: true,
+            luma: 0.9,
+        };
         let (clock, tray, normal, selected) = four_colors(&cfg, &j_all, &j_all, &j_all);
         assert_eq!(clock, items.clock_on_light);
         assert_eq!(tray, items.tray_on_light);
@@ -1405,26 +1713,43 @@ mod tests {
     /// 左对齐：从 0 起，宽度就是要的宽度（上限 100%，不再卡在托盘区起点）。
     #[test]
     fn icons_span_left_anchor_starts_at_zero() {
-        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Left, icons_width_pct: 30 }.icons_span();
+        let (a, b) = RegionCfg {
+            icons_anchor: IconsAnchor::Left,
+            icons_width_pct: 30,
+        }
+        .icons_span();
         assert_eq!(a, 0.0);
         assert!((b - 0.30).abs() < 1e-6);
 
-        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Left, icons_width_pct: 100 }.icons_span();
+        let (a, b) = RegionCfg {
+            icons_anchor: IconsAnchor::Left,
+            icons_width_pct: 100,
+        }
+        .icons_span();
         assert_eq!(a, 0.0);
-        assert!((b - 1.0).abs() < 1e-6, "宽度允许到 100%，用户要全宽就是他选的");
+        assert!(
+            (b - 1.0).abs() < 1e-6,
+            "宽度允许到 100%，用户要全宽就是他选的"
+        );
     }
 
     /// 居中：以 0.5 为轴两侧各一半。
     #[test]
     fn icons_span_center_anchor_splits_around_middle() {
-        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Center, icons_width_pct: 40 }
-            .icons_span();
+        let (a, b) = RegionCfg {
+            icons_anchor: IconsAnchor::Center,
+            icons_width_pct: 40,
+        }
+        .icons_span();
         assert!((a - 0.30).abs() < 1e-6, "40% 宽居中 → 从 30% 起");
         assert!((b - 0.70).abs() < 1e-6);
 
         // 满宽时贴边，不能算出负起点。
-        let (a, b) = RegionCfg { icons_anchor: IconsAnchor::Center, icons_width_pct: 100 }
-            .icons_span();
+        let (a, b) = RegionCfg {
+            icons_anchor: IconsAnchor::Center,
+            icons_width_pct: 100,
+        }
+        .icons_span();
         assert_eq!(a, 0.0);
         assert!((b - 1.0).abs() < 1e-6);
         assert!(a >= 0.0, "起点不得为负，否则采样矩形为空、判定永远拿不到值");

@@ -138,6 +138,14 @@ static BOOL CALLBACK TreeInit_(PINIT_ONCE, PVOID, PVOID*) {
 }
 
 static ShadeBarIpc* g_ipc = nullptr;
+// 扩展映射：四态图标背景与图标边框。旧宿主不创建它，这里为 nullptr。
+static ShadeBarIpcExt* g_ipcExt = nullptr;
+
+/// 扩展数据是否可用：宿主写了协议标记且扩展映射魔数正确。
+static bool ExtReady() {
+    return g_ipc && g_ipcExt && g_ipcExt->magic == SHADEBAR_IPC_EXT_MAGIC
+        && g_ipc->reserved[5] == SHADEBAR_IPC_PROTOCOL_V2;
+}
 
 // SetSite 连接序号：冷开机后其他工具可能后连接并抢走增量 Add 事件流，
 // 随影需要建立"新连接"夺回席位。序号只用于日志与取证。
@@ -715,6 +723,16 @@ static std::map<InstanceHandle, bool> g_hoverActiveCache;     // 元素 → 当�
 static unsigned g_lastHover = 0;                              // 上一拍下发的悬停色
 static int g_hoverLogBudget = 60;                             // 悬停诊断日志预算
 
+// 四态背景与图标边框（追加能力）。
+//   * g_bgTarget  ：元素 → 本拍目标背景色（0 = 不染），轮询据此判断"颜色被系统改回去了"；
+//   * g_ownBg     ：元素 → 我们自己新建的背景画刷（系统没有可见层时用，绝不改共享透明画刷）；
+//   * g_ownBorder ：元素 → 我们自己新建的边框画刷；
+//   * g_borderOrig：系统原有边框画刷 → 原色，退出/关开关时写回。
+static std::map<InstanceHandle, unsigned> g_bgTarget;
+static std::map<InstanceHandle, InstanceHandle> g_ownBg;
+static std::map<InstanceHandle, InstanceHandle> g_ownBorder;
+static std::map<InstanceHandle, unsigned> g_borderOrig;
+
 // ---------------------------------------------------------------- 悬停属性监听
 //
 // 轮询最快也要 100+ ms，用户会先看到系统色再变色。这里用**官方 WinRT 接口**在
@@ -1157,6 +1175,7 @@ static const unsigned kMaskDate = 1u << 1;
 static const unsigned kMaskTray = 1u << 2;
 static const unsigned kMaskIndicator = 1u << 3;
 static const unsigned kMaskHover = 1u << 4;
+static const unsigned kMaskBorder = 1u << 5;
 
 /// 某元素是否在任务栏应用按钮（`Taskbar.TaskListButton`）的子树里。
 ///
@@ -1171,6 +1190,69 @@ static bool IsTaskListButtonDescendant(InstanceHandle h) {
         h = p->second;
     }
     return false;
+}
+
+/// 读一个属性在诊断链里的字符串值（布尔属性形如 "True"/"False"）。
+static bool ReadPropText(InstanceHandle h, const wchar_t* propName, std::wstring* out) {
+    IVisualTreeService* svc = VtsBase();
+    if (!svc || !out) return false;
+    unsigned int sc = 0, pc = 0;
+    PropertyChainSource* src = nullptr;
+    PropertyChainValue* pr = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(svc->GetPropertyValuesChain(h, &sc, &src, &pc, &pr))) {
+        for (unsigned int i = 0; i < pc; ++i) {
+            if (pr[i].PropertyName && wcscmp(pr[i].PropertyName, propName) == 0 && pr[i].Value) {
+                *out = pr[i].Value;
+                ok = true;
+                break;
+            }
+        }
+        for (unsigned int i = 0; i < pc; ++i) {
+            SysFreeString(pr[i].Type); SysFreeString(pr[i].DeclaringType);
+            SysFreeString(pr[i].ValueType); SysFreeString(pr[i].ItemType);
+            SysFreeString(pr[i].Value); SysFreeString(pr[i].PropertyName);
+        }
+        for (unsigned int i = 0; i < sc; ++i) { SysFreeString(src[i].TargetType); SysFreeString(src[i].Name); }
+        if (pr) CoTaskMemFree(pr);
+        if (src) CoTaskMemFree(src);
+    }
+    return ok;
+}
+
+/// 读一个布尔属性。读不到（属性不在链上）时返回 false。
+static bool ReadBoolProp(InstanceHandle h, const wchar_t* propName, bool* out) {
+    std::wstring text;
+    if (!ReadPropText(h, propName, &text) || text.empty()) return false;
+    if (_wcsicmp(text.c_str(), L"True") == 0 || text == L"1") { *out = true; return true; }
+    if (_wcsicmp(text.c_str(), L"False") == 0 || text == L"0") { *out = false; return true; }
+    return false;
+}
+
+/// 从 BackgroundElement 往上找任务栏应用按钮，读它的三种视觉状态。
+///
+/// `Taskbar.TaskListButton` 暴露 `IsPointerOver` / `IsActive` /
+/// `IsRequestingAttention`，分别对应 CTM 的「背景热点 / 背景选中 / 背景通知」。
+/// 三个都读不到时返回 false，调用方退回旧的"画刷 alpha 判悬停"逻辑。
+static bool TaskButtonState(InstanceHandle bg, bool* hover, bool* active, bool* attention) {
+    InstanceHandle btn = 0;
+    for (int depth = 0; depth < 32 && bg; ++depth) {
+        auto t = g_typeMap.find(bg);
+        if (t != g_typeMap.end() && t->second == L"Taskbar.TaskListButton") { btn = bg; break; }
+        auto p = g_parentMap.find(bg);
+        if (p == g_parentMap.end()) break;
+        bg = p->second;
+    }
+    if (!btn) return false;
+    bool h = false, a = false, r = false;
+    const bool okH = ReadBoolProp(btn, L"IsPointerOver", &h);
+    const bool okA = ReadBoolProp(btn, L"IsActive", &a);
+    const bool okR = ReadBoolProp(btn, L"IsRequestingAttention", &r);
+    if (!okH && !okA && !okR) return false;
+    *hover = h;
+    *active = a;
+    *attention = r;
+    return true;
 }
 
 /// 取某属性链上所有画刷句柄（去重）。
@@ -1201,31 +1283,107 @@ static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
     }
 }
 
-/// 给一个任务栏应用按钮的悬停背景染色。
+/// 给一个任务栏应用按钮的背景染色（四态）。
 ///
+/// `want` 是宿主算好的最终色（alpha 已叠加）。给 0 或全透明表示"这一态不染"。
+/// 优先改系统当前实际显示的画刷（跟随 VisualState）；系统没有可见层
+/// （正常态 / 尚未绘制）时，才新建独立画刷挂到元素上——绝不改共享透明画刷。
 /// `seen` 收集本轮真正生效的画刷，调用方据此写回"已经离开悬停"的画刷原色。
-static void ApplyHoverBackground(InstanceHandle h, unsigned want,
-                                 std::set<InstanceHandle>* seen, int* wrote) {
-    if (!want || !seen || !wrote) return;
+static void ApplyIconBackground(InstanceHandle h, unsigned want,
+                                std::set<InstanceHandle>* seen, int* wrote, int* restored) {
+    if (!seen || !wrote || !restored) return;
     if (!IsTaskListButtonDescendant(h)) return;
+
+    if (want == 0 || (want >> 24) == 0) {
+        // 这一态不染：撤掉我们自建的画刷，把元素交还给系统 VisualState。
+        auto it = g_ownBg.find(h);
+        if (it != g_ownBg.end()) {
+            if (ClearColorProp(h, L"Background")) ++*restored;
+            g_ownBg.erase(it);
+        }
+        return;
+    }
 
     std::vector<InstanceHandle> brushes;
     BrushHandlesOfProp(h, L"Background", &brushes);
+    bool tintedVisible = false;
     for (InstanceHandle bh : brushes) {
-        if (seen->count(bh)) continue;
+        if (seen->count(bh)) { tintedVisible = true; continue; }
         unsigned c = 0;
         if (!ReadColorOfBrush(bh, &c)) continue;
-        if ((c >> 24) == 0) continue;          // 全透明 = 当前不是悬停层
+        if ((c >> 24) == 0) continue;          // 全透明 = 当前不是这一态的可见层
         if (g_hoverLogBudget > 0) {
             --g_hoverLogBudget;
-            LogW(L"[HoverDiag] el=0x%llX brush=0x%llX color=%08X want=%08X",
+            LogW(L"[BgDiag] el=0x%llX brush=0x%llX color=%08X want=%08X",
                  (unsigned long long)h, (unsigned long long)bh, c, want);
         }
         if (!g_hoverBrushOrig.count(bh)) g_hoverBrushOrig[bh] = c;
         seen->insert(bh);
+        tintedVisible = true;
         if (c != want) {
             if (SetBrushColorDirect(bh, want)) ++*wrote;
         }
+    }
+    if (tintedVisible) return;
+
+    // 系统没有可见层：用自建画刷（只影响这一个元素）。
+    auto it = g_ownBg.find(h);
+    if (it != g_ownBg.end()) {
+        if (SetBrushColorDirect(it->second, want)) ++*wrote;
+        SetBrushProp(h, L"Background", it->second);
+        return;
+    }
+    InstanceHandle b = NewSolidBrush(want);
+    if (b && SetBrushProp(h, L"Background", b)) {
+        g_ownBg[h] = b;
+        ++*wrote;
+    }
+}
+
+/// 给一个任务栏应用按钮的图标边框染色。
+///
+/// 复用系统模板已有的 1px BorderBrush 槽位，只改颜色、不改厚度。
+static void ApplyIconBorder(InstanceHandle h, unsigned want,
+                            std::set<InstanceHandle>* seen, int* wrote, int* restored) {
+    if (!seen || !wrote || !restored) return;
+    if (!IsTaskListButtonDescendant(h)) return;
+
+    if (want == 0 || (want >> 24) == 0) {
+        auto it = g_ownBorder.find(h);
+        if (it != g_ownBorder.end()) {
+            if (ClearColorProp(h, L"BorderBrush")) ++*restored;
+            g_ownBorder.erase(it);
+        }
+        return;
+    }
+
+    std::vector<InstanceHandle> brushes;
+    BrushHandlesOfProp(h, L"BorderBrush", &brushes);
+    bool tintedVisible = false;
+    for (InstanceHandle bh : brushes) {
+        if (seen->count(bh)) { tintedVisible = true; continue; }
+        unsigned c = 0;
+        if (!ReadColorOfBrush(bh, &c)) continue;
+        if ((c >> 24) == 0) continue;
+        if (!g_borderOrig.count(bh)) g_borderOrig[bh] = c;
+        seen->insert(bh);
+        tintedVisible = true;
+        if (c != want) {
+            if (SetBrushColorDirect(bh, want)) ++*wrote;
+        }
+    }
+    if (tintedVisible) return;
+
+    auto it = g_ownBorder.find(h);
+    if (it != g_ownBorder.end()) {
+        if (SetBrushColorDirect(it->second, want)) ++*wrote;
+        SetBrushProp(h, L"BorderBrush", it->second);
+        return;
+    }
+    InstanceHandle b = NewSolidBrush(want);
+    if (b && SetBrushProp(h, L"BorderBrush", b)) {
+        g_ownBorder[h] = b;
+        ++*wrote;
     }
 }
 
@@ -1247,9 +1405,12 @@ static void PollHoverState() {
             unsigned c = 0;
             if (ReadColorOfBrush(bh, &c) && ((c >> 24) != 0)) {
                 active = true;
-                // 系统在每次进入悬停时会把这个画刷的颜色重置成主题色，
-                // 颜色一变就说明需要立刻重染（否则会看到最多 2 s 的系统色）。
-                if (g_lastHover && c != g_lastHover) colorChanged = true;
+                // 系统在每次进入某个状态时会把这个画刷的颜色重置成主题色，
+                // 与本拍目标色不同就说明需要立刻重染（否则会看到系统色残留）。
+                unsigned target = 0;
+                auto t = g_bgTarget.find(e.handle);
+                if (t != g_bgTarget.end()) target = t->second;
+                if (target && c != target) colorChanged = true;
             }
         }
         cur[e.handle] = active;
@@ -1339,8 +1500,16 @@ static void ApplyColors() {
         }
     }
     int nTime = 0, nDate = 0, nTray = 0, nInd = 0, nHover = 0, nUndo = 0, nShared = 0;
+    int nBorder = 0, nBorderUndo = 0, nHoverUndo = 0;
     // 本轮仍生效的悬停画刷：用于识别"已经离开悬停"的画刷并写回原色。
     std::set<InstanceHandle> hoverSeen;
+    std::set<InstanceHandle> borderSeen;
+    // 本轮出现过的 BackgroundElement（用于回收已消失元素的自建画刷）。
+    std::set<InstanceHandle> bgElems;
+    g_bgTarget.clear();
+    const bool extOk = ExtReady();
+    ShadeBarIpcExt ext{};
+    if (extOk) ext = *g_ipcExt;
     // 本轮是否把指示条从"着色"还原回了系统画刷。还原后共享画刷失去引用，
     // 句柄缓存必须丢弃（见循环后的注释与条目 4 的现场）。
     bool indRestored = false;
@@ -1493,16 +1662,41 @@ static void ApplyColors() {
                 indRestored = true;
             }
         } else if (e.name == L"BackgroundElement") {
+            bool hv = false, ac = false, at = false;
+            const bool haveState = extOk && TaskButtonState(e.handle, &hv, &ac, &at);
+            // 一次性只读诊断：确认三个状态属性是否可读，读不到会退回旧悬停逻辑。
+            static volatile LONG stateDiag = 0;
+            if (!InterlockedExchange(&stateDiag, 1)) {
+                LogW(L"[State] 四态属性 %s (hover=%d active=%d attention=%d)",
+                     haveState ? L"ok" : L"MISSING，降级为画刷 alpha 判悬停",
+                     (int)hv, (int)ac, (int)at);
+            }
+            if (IsTaskListButtonDescendant(e.handle)) bgElems.insert(e.handle);
+
             if (mask & kMaskHover) {
                 // 先挂属性监听：VisualState 一换背景就同帧重染，不等轮询。
                 EnsureBackgroundWatcher(e.handle);
-                ApplyHoverBackground(e.handle, cmd.reserved[4], &hoverSeen, &nHover);
+                unsigned want = cmd.reserved[4];
+                if (haveState) {
+                    // 优先级：通知 > 选中 > 悬停 > 默认。四色都由宿主按图标区明暗算好。
+                    want = at ? ext.attentionBg
+                         : ac ? ext.selectedBg
+                         : hv ? cmd.reserved[4]
+                              : ext.defaultBg;
+                }
+                g_bgTarget[e.handle] = want;
+                ApplyIconBackground(e.handle, want, &hoverSeen, &nHover, &nHoverUndo);
+            }
+
+            if (extOk && (mask & kMaskBorder) && (ext.flags & 1u) && haveState) {
+                // 通知态没有边框；选中优先于悬停。
+                const unsigned want = ac ? ext.borderSelected : (hv ? ext.borderHover : 0);
+                ApplyIconBorder(e.handle, want, &borderSeen, &nBorder, &nBorderUndo);
             }
         }
     }
-    // 悬停背景：mask 开着时，把本轮不再生效的画刷写回原色（鼠标已经移开）；
-    // mask 刚关掉时一次性全部还原。
-    int nHoverUndo = 0;
+    // 图标背景：mask 开着时，把本轮不再生效的画刷写回原色（状态已离开）；
+    // mask 刚关掉时一次性全部还原，并撤掉所有自建画刷。
     if (mask & kMaskHover) {
         g_lastHover = cmd.reserved[4];
         for (auto it = g_hoverBrushOrig.begin(); it != g_hoverBrushOrig.end();) {
@@ -1510,20 +1704,61 @@ static void ApplyColors() {
             if (SetBrushColorDirect(it->first, it->second)) ++nHoverUndo;
             it = g_hoverBrushOrig.erase(it);
         }
+        // 元素已不在树里：丢掉自建画刷记录（句柄本就失效，不必再还原）。
+        for (auto it = g_ownBg.begin(); it != g_ownBg.end();) {
+            if (!bgElems.count(it->first)) it = g_ownBg.erase(it); else ++it;
+        }
     } else if (g_activeMask & kMaskHover) {
         nHoverUndo += RestoreHoverBrushes();
+        for (const auto& kv : g_ownBg) {
+            if (ClearColorProp(kv.first, L"Background")) ++nHoverUndo;
+        }
+        g_ownBg.clear();
+        g_bgTarget.clear();
     }
     if (!(mask & kMaskHover)) {
         // 功能关闭时把目标色清空：监听回调还挂着也不会再乱染。
         g_lastHover = 0;
     }
     nUndo += nHoverUndo;
+
+    // 图标边框：开关打开时回收已离开状态的画刷；关闭或扩展失效时全部还原。
+    const bool borderActive = extOk && (mask & kMaskBorder) && (ext.flags & 1u);
+    if (borderActive) {
+        for (auto it = g_borderOrig.begin(); it != g_borderOrig.end();) {
+            if (borderSeen.count(it->first)) { ++it; continue; }
+            if (SetBrushColorDirect(it->first, it->second)) ++nBorderUndo;
+            it = g_borderOrig.erase(it);
+        }
+        for (auto it = g_ownBorder.begin(); it != g_ownBorder.end();) {
+            if (!bgElems.count(it->first)) it = g_ownBorder.erase(it); else ++it;
+        }
+    } else if (g_activeMask & kMaskBorder) {
+        for (const auto& kv : g_borderOrig) {
+            if (SetBrushColorDirect(kv.first, kv.second)) ++nBorderUndo;
+        }
+        g_borderOrig.clear();
+        for (const auto& kv : g_ownBorder) {
+            if (ClearColorProp(kv.first, L"BorderBrush")) ++nBorderUndo;
+        }
+        g_ownBorder.clear();
+    }
+    nUndo += nBorderUndo;
+
     if (mask & kMaskHover) {
         static int lastHN = -1, lastHU = -1;
         if (nHover != lastHN || nHoverUndo != lastHU) {
             lastHN = nHover; lastHU = nHoverUndo;
-            LogW(L"[Hover] tinted=%d restored=%d brushes=%zu want=%08X",
-                 nHover, nHoverUndo, g_hoverBrushOrig.size(), g_lastHover);
+            LogW(L"[Bg] tinted=%d restored=%d brushes=%zu own=%zu want=%08X",
+                 nHover, nHoverUndo, g_hoverBrushOrig.size(), g_ownBg.size(), g_lastHover);
+        }
+    }
+    if (borderActive) {
+        static int lastBN = -1, lastBU = -1;
+        if (nBorder != lastBN || nBorderUndo != lastBU) {
+            lastBN = nBorder; lastBU = nBorderUndo;
+            LogW(L"[Border] tinted=%d restored=%d brushes=%zu own=%zu",
+                 nBorder, nBorderUndo, g_borderOrig.size(), g_ownBorder.size());
         }
     }
     // 图标区判定关闭时，正常态的 Fill 已被换回系统画刷，共享画刷随之失去引用。
@@ -1549,9 +1784,9 @@ static void ApplyColors() {
     }
 
     g_activeMask = mask;
-    if (nTime + nDate + nTray + nInd + nHover > 0) InterlockedExchange(&g_touched, 1);
-    LogW(L"[Apply] seq=%ld mask=%X time=%d date=%d tray=%d ind=%d hover=%d undo=%d",
-         (long)cmd.seq, mask, nTime, nDate, nTray, nInd, nHover, nUndo);
+    if (nTime + nDate + nTray + nInd + nHover + nBorder > 0) InterlockedExchange(&g_touched, 1);
+    LogW(L"[Apply] seq=%ld mask=%X time=%d date=%d tray=%d ind=%d bg=%d border=%d undo=%d",
+         (long)cmd.seq, mask, nTime, nDate, nTray, nInd, nHover, nBorder, nUndo);
     InterlockedExchange(&g_applied, cmd.seq);
     InterlockedExchange(&g_dirty, 0);
 }
@@ -1561,7 +1796,8 @@ static void RestoreAll() {
     // 这一步不受"从未改过色"的早退影响：监听本身也要注销。
     g_lastHover = 0;
     DropAllBackgroundWatchers();
-    if (!g_touched && g_hoverBrushOrig.empty()) {
+    if (!g_touched && g_hoverBrushOrig.empty() && g_ownBg.empty()
+        && g_ownBorder.empty() && g_borderOrig.empty()) {
         LogW(L"[Restore] 从未改过色，跳过（避免误清空系统视觉状态）");
         InterlockedExchange(&g_applied, 0);
         return;
@@ -1610,11 +1846,28 @@ static void RestoreAll() {
     }
     // 5) 悬停背景画刷同样按记录写回原色（句柄失效时写失败，无害）。
     const int nHoverBack = RestoreHoverBrushes();
+    // 6) 四态背景 / 图标边框：撤掉自建画刷，再把系统画刷写回原色。
+    int nOwn = 0;
+    for (const auto& kv : g_ownBg) {
+        if (ClearColorProp(kv.first, L"Background")) ++nOwn;
+    }
+    g_ownBg.clear();
+    for (const auto& kv : g_ownBorder) {
+        if (ClearColorProp(kv.first, L"BorderBrush")) ++nOwn;
+    }
+    g_ownBorder.clear();
+    int nBorderBack = 0;
+    for (const auto& kv : g_borderOrig) {
+        if (SetBrushColorDirect(kv.first, kv.second)) ++nBorderBack;
+    }
+    g_borderOrig.clear();
+    g_bgTarget.clear();
     LogW(L"[Restore] restored=%d (cache t=%08X d=%08X g=%08X n=%08X s=%08X) "
-         L"选中层=%d 正常层=%d 画刷表=%d/%d 悬停=%d",
+         L"选中层=%d 正常层=%d 画刷表=%d/%d 悬停=%d 自建=%d 边框=%d",
          n, g_restore.time, g_restore.date, g_restore.tray,
          g_restore.indNormal, g_restore.indSelected,
-         nSelLayers, nNormLayers, nMap, (int)g_indBrushOrig.size(), nHoverBack);
+         nSelLayers, nNormLayers, nMap, (int)g_indBrushOrig.size(), nHoverBack,
+         nOwn, nBorderBack);
     if (nFail) LogW(L"[Restore] 写回失败 %d 层", nFail);
     g_indBrushOrig.clear();
     // 还原已把共享画刷从元素上换下来，句柄不要留到下一轮。
@@ -2114,6 +2367,16 @@ static DWORD WINAPI Worker(LPVOID) {
     g_ipc = (ShadeBarIpc*)MapViewOfFile(map, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(ShadeBarIpc));
     if (!g_ipc) { LogW(L"[Init] MapViewOfFile 失败"); CloseHandle(map); return 0; }
     LogW(L"[Init] IPC 就绪 magic=0x%08X ver=%u", g_ipc->magic, g_ipc->version);
+
+    // 扩展映射：打开失败不影响主功能，四态背景与边框会退回旧悬停路径。
+    HANDLE extMap = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, SHADEBAR_IPC_EXT_NAME);
+    if (extMap) {
+        g_ipcExt = (ShadeBarIpcExt*)MapViewOfFile(extMap, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(ShadeBarIpcExt));
+        if (g_ipcExt) LogW(L"[Init] 扩展 IPC 就绪 magic=0x%08X ver=%u", g_ipcExt->magic, g_ipcExt->version);
+        else LogW(L"[Init] 扩展 IPC 映射失败 (err=%lu)", GetLastError());
+    } else {
+        LogW(L"[Init] 旧宿主：无扩展映射，仅悬停背景可用");
+    }
     // 抢代际：后注入者接管
     g_generation = (unsigned)InterlockedIncrement((volatile LONG*)&g_ipc->reserved[1]);
     LogW(L"[Init] 代际=%u（更早的副本会自行退位）", g_generation);

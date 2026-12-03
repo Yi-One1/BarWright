@@ -18,14 +18,11 @@ use std::path::Path;
 use wb_core::SbResult;
 use wb_recolor::settings::{ColorSettings, ColorSwitch};
 use wb_shell::config_store;
+use wb_ui::app_settings;
 pub use wb_ui::app_settings::{
     accent_index, accent_key, theme_index, theme_key, tray_click_index, Accent, CloseAction,
     ThemeChoice, TrayClick,
 };
-use wb_ui::app_settings;
-
-/// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_HOVER_ALPHA + 1;
 
 /// 下标 0：「任务栏按钮不合并」开关。
 pub const ITEM_UNMERGE: usize = 0;
@@ -68,14 +65,49 @@ pub const ITEM_HOVER_LIGHT: usize = ITEM_HOVER_DARK + 1;
 /// 「图标悬停背景透明度」的下标（追加在整个配置数组末尾，默认 50%）。
 pub const ITEM_HOVER_ALPHA: usize = ITEM_HOVER_LIGHT + 1;
 
+/// 「图标默认背景 · 暗底 / 亮底」的下标（追加）。
+pub const ITEM_DEFAULT_DARK: usize = ITEM_HOVER_ALPHA + 1;
+/// 「图标默认背景 · 亮底」的下标。
+pub const ITEM_DEFAULT_LIGHT: usize = ITEM_DEFAULT_DARK + 1;
+
+/// 「图标选中背景 · 暗底 / 亮底」的下标（追加）。
+pub const ITEM_SELECTED_BG_DARK: usize = ITEM_DEFAULT_LIGHT + 1;
+/// 「图标选中背景 · 亮底」的下标。
+pub const ITEM_SELECTED_BG_LIGHT: usize = ITEM_SELECTED_BG_DARK + 1;
+
+/// 「图标通知背景 · 暗底 / 亮底」的下标（追加）。
+pub const ITEM_ATTENTION_DARK: usize = ITEM_SELECTED_BG_LIGHT + 1;
+/// 「图标通知背景 · 亮底」的下标。
+pub const ITEM_ATTENTION_LIGHT: usize = ITEM_ATTENTION_DARK + 1;
+
+/// 「图标边框 · 悬停 · 暗底 / 亮底」的下标（追加）。
+pub const ITEM_BORDER_HOVER_DARK: usize = ITEM_ATTENTION_LIGHT + 1;
+/// 「图标边框 · 悬停 · 亮底」的下标。
+pub const ITEM_BORDER_HOVER_LIGHT: usize = ITEM_BORDER_HOVER_DARK + 1;
+
+/// 「图标边框 · 选中 · 暗底 / 亮底」的下标（追加）。
+pub const ITEM_BORDER_SELECTED_DARK: usize = ITEM_BORDER_HOVER_LIGHT + 1;
+/// 「图标边框 · 选中 · 亮底」的下标。
+pub const ITEM_BORDER_SELECTED_LIGHT: usize = ITEM_BORDER_SELECTED_DARK + 1;
+
+/// 「图标默认背景透明度」的下标（追加，默认 0%）。
+pub const ITEM_DEFAULT_ALPHA: usize = ITEM_BORDER_SELECTED_LIGHT + 1;
+/// 「图标选中背景透明度」的下标（追加，默认 0%）。
+pub const ITEM_SELECTED_ALPHA: usize = ITEM_DEFAULT_ALPHA + 1;
+/// 「图标通知背景透明度」的下标（追加，默认 0%）。
+pub const ITEM_ATTENTION_ALPHA: usize = ITEM_SELECTED_ALPHA + 1;
+
+/// 「图标边框开关」的下标（追加，默认关）。
+pub const ITEM_BORDER_ON: usize = ITEM_ATTENTION_ALPHA + 1;
+
+/// 配置项数（落盘数组长度）。
+pub const ITEM_COUNT: usize = ITEM_BORDER_ON + 1;
+
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
 
 /// 默认主题下标。
 pub const DEFAULT_THEME: i64 = app_settings::DEFAULT_THEME.index();
-
-/// 默认托盘左键动作下标。
-pub const DEFAULT_TRAY_CLICK: i64 = app_settings::DEFAULT_TRAY_CLICK.index();
 
 /// 栏匠的配置值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,24 +171,44 @@ impl Settings {
         // 缺项按**栏匠自己的**默认值补齐，而不是共享的随影默认值。
         let mut color_values = defaults.color.to_values();
         let color_end = values.len().min(ITEM_ACCENT);
-        for index in ITEM_COLOR_BASE..color_end {
-            color_values[index - ITEM_COLOR_BASE] = values[index];
-        }
+        color_values[..color_end.saturating_sub(ITEM_COLOR_BASE)]
+            .copy_from_slice(&values[ITEM_COLOR_BASE.min(color_end)..color_end]);
         let mut color = ColorSettings::from_values(&color_values);
-        // 追加在末尾的两色：旧配置没有这两项，读不到就保持默认。
-        for (index, key) in [ITEM_HOVER_DARK, ITEM_HOVER_LIGHT]
-            .into_iter()
-            .zip(["color.hover-on-dark", "color.hover-on-light"])
-        {
+        // 追加在末尾的颜色：旧配置没有这些项，读不到就保持默认。
+        for (index, key) in [
+            (ITEM_HOVER_DARK, "color.hover-on-dark"),
+            (ITEM_HOVER_LIGHT, "color.hover-on-light"),
+            (ITEM_DEFAULT_DARK, "color.default-bg-on-dark"),
+            (ITEM_DEFAULT_LIGHT, "color.default-bg-on-light"),
+            (ITEM_SELECTED_BG_DARK, "color.selected-bg-on-dark"),
+            (ITEM_SELECTED_BG_LIGHT, "color.selected-bg-on-light"),
+            (ITEM_ATTENTION_DARK, "color.attention-on-dark"),
+            (ITEM_ATTENTION_LIGHT, "color.attention-on-light"),
+            (ITEM_BORDER_HOVER_DARK, "color.border-hover-on-dark"),
+            (ITEM_BORDER_HOVER_LIGHT, "color.border-hover-on-light"),
+            (ITEM_BORDER_SELECTED_DARK, "color.border-selected-on-dark"),
+            (ITEM_BORDER_SELECTED_LIGHT, "color.border-selected-on-light"),
+        ] {
             if let Some(value) = values.get(index) {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let argb = *value as u32;
                 let _ = color.set_color(key, argb);
             }
         }
-        // 悬停透明度同样追加在末尾；旧配置缺项时保持默认 50%。
-        if let Some(value) = values.get(ITEM_HOVER_ALPHA) {
-            let _ = color.set_number("color.hover-alpha", *value);
+        // 四个透明度同样追加在末尾；旧配置缺项时保持默认（悬停 50%、其余 0%）。
+        for (index, key) in [
+            (ITEM_HOVER_ALPHA, "color.hover-alpha"),
+            (ITEM_DEFAULT_ALPHA, "color.default-alpha"),
+            (ITEM_SELECTED_ALPHA, "color.selected-alpha"),
+            (ITEM_ATTENTION_ALPHA, "color.attention-alpha"),
+        ] {
+            if let Some(value) = values.get(index) {
+                let _ = color.set_number(key, *value);
+            }
+        }
+        // 边框开关：缺项取默认（关）。
+        if let Some(value) = values.get(ITEM_BORDER_ON) {
+            let _ = color.set_border_on(*value != 0);
         }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
@@ -190,15 +242,15 @@ impl Settings {
     /// 序列化为位置数组（长度恒为 [`ITEM_COUNT`]）。
     #[must_use]
     pub fn to_values(self) -> Vec<i64> {
-        // 着色块按旧宽度落盘；新增的悬停两色追加到数组末尾。
+        // 着色块按旧宽度落盘；新增的颜色与透明度追加到数组末尾。
         let mut color_values = self.color.to_values();
         color_values.truncate(ColorSettings::LEGACY_TOTAL_COUNT);
-        let hover_dark = i64::from(self.color.color("color.hover-on-dark").unwrap_or(0));
-        let hover_light = i64::from(self.color.color("color.hover-on-light").unwrap_or(0));
-        let hover_alpha = self
-            .color
-            .number("color.hover-alpha")
-            .unwrap_or(wb_recolor::settings::HOVER_ALPHA_DEFAULT);
+        let color_at = |key: &str| i64::from(self.color.color(key).unwrap_or(0));
+        let number_at = |key: &str| {
+            self.color
+                .number(key)
+                .unwrap_or(wb_recolor::settings::BG_ALPHA_DEFAULT)
+        };
 
         let mut values = vec![on_off(self.unmerge), on_off(self.hide_labels)];
         values.extend(color_values);
@@ -208,9 +260,26 @@ impl Settings {
         values.push(self.theme);
         values.push(self.tray_click);
         values.push(on_off(self.start_minimized));
-        values.push(hover_dark);
-        values.push(hover_light);
-        values.push(hover_alpha);
+        // 悬停背景（旧版本已有）。
+        values.push(color_at("color.hover-on-dark"));
+        values.push(color_at("color.hover-on-light"));
+        values.push(number_at("color.hover-alpha"));
+        // 四态背景的其余三态。
+        values.push(color_at("color.default-bg-on-dark"));
+        values.push(color_at("color.default-bg-on-light"));
+        values.push(color_at("color.selected-bg-on-dark"));
+        values.push(color_at("color.selected-bg-on-light"));
+        values.push(color_at("color.attention-on-dark"));
+        values.push(color_at("color.attention-on-light"));
+        // 图标边框。
+        values.push(color_at("color.border-hover-on-dark"));
+        values.push(color_at("color.border-hover-on-light"));
+        values.push(color_at("color.border-selected-on-dark"));
+        values.push(color_at("color.border-selected-on-light"));
+        values.push(number_at("color.default-alpha"));
+        values.push(number_at("color.selected-alpha"));
+        values.push(number_at("color.attention-alpha"));
+        values.push(i64::from(self.color.border_on()));
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -273,7 +342,9 @@ mod tests {
         assert_eq!(values[ITEM_COLOR_BASE], 1, "着色总开关默认开");
         let bools_end = ITEM_COLOR_BASE + ColorSettings::COUNT;
         assert!(
-            values[ITEM_COLOR_BASE + 1..bools_end].iter().all(|v| *v == 1),
+            values[ITEM_COLOR_BASE + 1..bools_end]
+                .iter()
+                .all(|v| *v == 1),
             "着色布尔子项默认全部打开"
         );
         let expected = Settings::default().color.to_values();
@@ -282,27 +353,74 @@ mod tests {
             &expected[ColorSettings::COUNT..ColorSettings::LEGACY_TOTAL_COUNT],
             "数值与 8 个颜色项必须按旧宽度原样落盘"
         );
+        let defaults = Settings::default();
         assert_eq!(
             values[ITEM_HOVER_DARK],
-            expected[ColorSettings::LEGACY_TOTAL_COUNT],
+            i64::from(defaults.color.color("color.hover-on-dark").unwrap_or(0)),
             "悬停背景 · 暗底追加在数组末尾"
         );
         assert_eq!(
             values[ITEM_HOVER_LIGHT],
-            expected[ColorSettings::LEGACY_TOTAL_COUNT + 1],
+            i64::from(defaults.color.color("color.hover-on-light").unwrap_or(0)),
             "悬停背景 · 亮底追加在数组末尾"
         );
         assert_eq!(
             values[ITEM_HOVER_ALPHA],
-            expected[ColorSettings::LEGACY_TOTAL_COUNT + 2],
+            defaults.color.number("color.hover-alpha").unwrap_or(-1),
             "悬停背景透明度追加在数组末尾"
         );
+        assert_eq!(
+            values[ITEM_DEFAULT_DARK],
+            i64::from(
+                defaults
+                    .color
+                    .color("color.default-bg-on-dark")
+                    .unwrap_or(0)
+            ),
+            "默认背景 · 暗底追加在数组末尾"
+        );
+        assert_eq!(
+            values[ITEM_SELECTED_BG_LIGHT],
+            i64::from(
+                defaults
+                    .color
+                    .color("color.selected-bg-on-light")
+                    .unwrap_or(0)
+            ),
+            "选中背景 · 亮底追加在数组末尾"
+        );
+        assert_eq!(
+            values[ITEM_ATTENTION_DARK],
+            i64::from(defaults.color.color("color.attention-on-dark").unwrap_or(0)),
+            "通知背景 · 暗底追加在数组末尾"
+        );
+        assert_eq!(
+            values[ITEM_BORDER_HOVER_DARK],
+            i64::from(
+                defaults
+                    .color
+                    .color("color.border-hover-on-dark")
+                    .unwrap_or(0)
+            ),
+            "边框 · 悬停 · 暗底追加在数组末尾"
+        );
+        assert_eq!(
+            values[ITEM_BORDER_SELECTED_LIGHT],
+            i64::from(
+                defaults
+                    .color
+                    .color("color.border-selected-on-light")
+                    .unwrap_or(0)
+            ),
+            "边框 · 选中 · 亮底追加在数组末尾"
+        );
+        assert_eq!(values[ITEM_DEFAULT_ALPHA], 0, "默认背景透明度默认 0%");
+        assert_eq!(values[ITEM_SELECTED_ALPHA], 0, "选中背景透明度默认 0%");
+        assert_eq!(values[ITEM_ATTENTION_ALPHA], 0, "通知背景透明度默认 0%");
+        assert_eq!(values[ITEM_BORDER_ON], 0, "图标边框默认关");
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
         assert_eq!(values[ITEM_AUTOSTART], 1, "开机自启动默认开");
-        assert_eq!(
-            values[ITEM_CLOSE_ACTION], 0,
-            "关窗行为默认隐藏到托盘"
-        );
+        assert_eq!(values[ITEM_CLOSE_ACTION], 0, "关窗行为默认隐藏到托盘");
         assert_eq!(values[ITEM_THEME], DEFAULT_THEME, "主题默认跟随系统");
         assert_eq!(values[ITEM_TRAY_CLICK], 1, "托盘左键默认双击打开主界面");
         assert_eq!(values[ITEM_START_MINIMIZED], 1, "启动时最小化默认开");
@@ -346,10 +464,7 @@ mod tests {
         assert_eq!(parsed.autostart, defaults.autostart, "自启动不得错位");
         assert_eq!(parsed.theme, defaults.theme, "主题不得错位");
         assert_eq!(parsed.tray_click, defaults.tray_click, "托盘动作不得错位");
-        assert!(
-            parsed.start_minimized,
-            "启动时最小化不得错位"
-        );
+        assert!(parsed.start_minimized, "启动时最小化不得错位");
         assert_eq!(
             parsed.color.color("color.hover-on-dark"),
             defaults.color.color("color.hover-on-dark"),
@@ -359,6 +474,24 @@ mod tests {
             parsed.color.number("color.hover-alpha"),
             defaults.color.number("color.hover-alpha"),
             "旧配置缺悬停透明度时取默认 50%"
+        );
+    }
+
+    /// 旧版（37 项，含悬停色与透明度）配置：新增的四态背景/边框项取默认，
+    /// 旧值全部保持原位，不因数组变长而漂移。
+    #[test]
+    fn legacy_config_without_four_state_items_uses_defaults() {
+        let mut values = Settings::default().to_values();
+        values.truncate(ITEM_HOVER_ALPHA + 1); // 旧版长度 37
+        values[ITEM_HOVER_ALPHA] = 70;
+        let parsed = Settings::from_values(&values);
+        assert_eq!(parsed.color.number("color.hover-alpha"), Some(70));
+        assert!(!parsed.color.border_on(), "旧配置没有边框开关，取默认关");
+        assert_eq!(parsed.color.number("color.default-alpha"), Some(0));
+        assert_eq!(
+            parsed.color.color("color.default-bg-on-dark"),
+            Settings::default().color.color("color.default-bg-on-dark"),
+            "旧配置缺默认背景色时取默认"
         );
     }
 

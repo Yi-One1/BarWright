@@ -24,18 +24,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use wb_core::identity::ProductIdentity;
-use wb_recolor::settings::{
-    choice_options, field_title, ColorSwitch, COLOR_FIELDS, COLOR_PAIRS, NUMBER_DEFAULTS,
-    NUMBER_RANGES,
-};
+use wb_recolor::settings::{choice_options, field_title, ColorSwitch, COLOR_FIELDS, COLOR_PAIRS};
 use wb_recolor::{Hooks, RecolorService};
 use wb_shell::{config_store, logging};
+use wb_ui::app_settings::{self, AppValues, AppearanceValues};
+use wb_ui::CloseAction as WindowClose;
 use wb_ui::{
     assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
     SectionContent, SectionId, Toggle, UiCommand, UiHost, UpdateInfo,
 };
-use wb_ui::app_settings::{self, AppValues, AppearanceValues};
-use wb_ui::CloseAction as WindowClose;
 
 use crate::autostart;
 use crate::config::{Config, SettingKey};
@@ -53,8 +50,8 @@ const TRAY_CLICK_KEY: &str = wb_ui::app_settings::TRAY_CLICK_KEY;
 const AUTOSTART_KEY: &str = wb_ui::app_settings::AUTOSTART_KEY;
 const DATA_DIR_KEY: &str = wb_ui::app_settings::DATA_DIR_KEY;
 
-/// 颜色项在落盘表里的下标（S-52 ~ S-59、S-64/S-65），顺序与 `COLOR_FIELDS` 一致。
-const COLOR_KEYS: [SettingKey; 10] = [
+/// 颜色项在落盘表里的下标（S-52 ~ S-59、S-64/S-65、S-67 ~ S-76），顺序与 `COLOR_FIELDS` 一致。
+const COLOR_KEYS: [SettingKey; 20] = [
     SettingKey::S52,
     SettingKey::S53,
     SettingKey::S54,
@@ -65,6 +62,16 @@ const COLOR_KEYS: [SettingKey; 10] = [
     SettingKey::S59,
     SettingKey::S64,
     SettingKey::S65,
+    SettingKey::S67,
+    SettingKey::S68,
+    SettingKey::S69,
+    SettingKey::S70,
+    SettingKey::S71,
+    SettingKey::S72,
+    SettingKey::S73,
+    SettingKey::S74,
+    SettingKey::S75,
+    SettingKey::S76,
 ];
 
 /// 「颜色自适应」节拥有的全部配置项。恢复默认只动这一组。
@@ -121,6 +128,8 @@ pub enum Key {
     Autostart,
     /// 启动时最小化（只进托盘）。
     StartMinimized,
+    /// 图标边框总开关（追加项，不在 [`ColorSwitch`] 里）。
+    Border,
 }
 
 impl Key {
@@ -130,6 +139,7 @@ impl Key {
         match id {
             AUTOSTART_KEY => Some(Self::Autostart),
             START_MINIMIZED_KEY => Some(Self::StartMinimized),
+            "color.border-on" => Some(Self::Border),
             other => ColorSwitch::from_key(other).map(Self::Color),
         }
     }
@@ -140,6 +150,7 @@ impl Key {
         match self {
             Self::Autostart => SettingKey::S02,
             Self::StartMinimized => SettingKey::S03,
+            Self::Border => SettingKey::S80,
             Self::Color(switch) => switch_setting(switch),
         }
     }
@@ -210,7 +221,7 @@ impl Runtime {
         }
         self.settings.set(key.setting(), value);
         self.persist()?;
-        if matches!(key, Key::Color(_)) {
+        if matches!(key, Key::Color(_) | Key::Border) {
             self.apply_color();
         }
         Ok(())
@@ -222,8 +233,7 @@ impl Runtime {
     ///
     /// 未知控件或落盘失败。
     pub fn set_number(&mut self, id: &ItemId, value: i64) -> Result<(), String> {
-        let key = number_setting(id.as_str())
-            .ok_or_else(|| format!("未知控件：{id}"))?;
+        let key = number_setting(id.as_str()).ok_or_else(|| format!("未知控件：{id}"))?;
         if !self.settings.set(key, value) {
             return Ok(());
         }
@@ -263,8 +273,7 @@ impl Runtime {
             ),
             THEME_KEY => (
                 SettingKey::S62,
-                app_settings::theme_index(choice)
-                    .ok_or_else(|| format!("未知主题：{choice}"))?,
+                app_settings::theme_index(choice).ok_or_else(|| format!("未知主题：{choice}"))?,
                 "主题",
             ),
             CLOSE_ACTION_KEY => (
@@ -648,24 +657,22 @@ pub fn build_model(rt: &Runtime) -> Model {
     );
 
     let palette = Group::new("color-palette", "配色", {
-        // 两个透明度滑块紧跟在各自颜色行**下面**（用户指定的行序）：
-        // 「图标悬停背景透明度」在悬停行下，「正常态指示条不透明度」在正常态行下。
+        // 四种背景的透明度滑块与颜色同一行（滑块在暗底色块左侧）；
+        // 边框开关紧挨在边框两行之前。
         let mut rows = Vec::new();
-        for (id, label, dark, light) in COLOR_PAIRS {
-            rows.push(Row::Colors(ColorPair::new(
+        for (id, label, dark, light, alpha) in COLOR_PAIRS {
+            let mut pair = ColorPair::new(
                 id,
                 label,
                 color_field(rt, dark).enabled_when("color.enabled"),
                 color_field(rt, light).enabled_when("color.enabled"),
-            )));
-            match id {
-                "hover" => rows.push(Row::Field(
-                    slider(rt, "color.hover-alpha").enabled_when("color.enabled"),
-                )),
-                "normal" => rows.push(Row::Field(
-                    slider(rt, "color.alpha").enabled_when("color.enabled"),
-                )),
-                _ => {}
+            );
+            if let Some(key) = alpha {
+                pair = pair.with_alpha(slider(rt, key).enabled_when("color.enabled"));
+            }
+            rows.push(Row::Colors(pair));
+            if id == "border-hover" {
+                rows.push(Row::Toggle(border_toggle(rt).enabled_when("color.enabled")));
             }
         }
         rows
@@ -774,8 +781,7 @@ fn slider(rt: &Runtime, key: &str) -> Field {
 /// 一个分项色。
 fn color_field(rt: &Runtime, index: usize) -> Field {
     let (key, label) = COLOR_FIELDS[index];
-    let argb = color_setting(key)
-        .map_or(0xFFFF_FFFF, |k| rt.settings.get(k) as u32);
+    let argb = color_setting(key).map_or(0xFFFF_FFFF, |k| rt.settings.get(k) as u32);
     Field::color(ItemId::new(key), label, argb)
 }
 
@@ -809,9 +815,22 @@ fn number_setting(key: &str) -> Option<SettingKey> {
         "color.interval" => Some(SettingKey::S16),
         "color.alpha" => Some(SettingKey::S60),
         "color.hover-alpha" => Some(SettingKey::S66),
+        "color.default-alpha" => Some(SettingKey::S77),
+        "color.selected-alpha" => Some(SettingKey::S78),
+        "color.attention-alpha" => Some(SettingKey::S79),
         "color.region-width" => Some(SettingKey::S21),
         _ => None,
     }
+}
+
+/// 图标边框总开关（追加项，不属于 [`ColorSwitch`]）。
+fn border_toggle(rt: &Runtime) -> Toggle {
+    Toggle::new(
+        ItemId::new("color.border-on"),
+        "图标边框",
+        rt.settings.get(SettingKey::S80) != 0,
+    )
+    .with_hint("给任务栏图标加一圈 1px 边框；关闭时完全使用系统原样。")
 }
 
 /// 分项色键 → 落盘项。
@@ -894,9 +913,7 @@ mod tests {
         }
 
         let mut changed = runtime();
-        changed
-            .settings
-            .set(SettingKey::S12, 2000); // 采样间隔
+        changed.settings.set(SettingKey::S12, 2000); // 采样间隔
         let model = build_model(&changed);
         let color = model
             .sections
@@ -931,7 +948,11 @@ mod tests {
             );
             seen += 1;
         }
-        assert_eq!(seen, 1 + 3 + 2, "颜色总开关 + 3 个判定区 + 自启 + 最小化");
+        assert_eq!(
+            seen,
+            1 + 3 + 2 + 1,
+            "颜色总开关 + 3 个判定区 + 自启 + 最小化 + 图标边框"
+        );
     }
 
     /// 模型里的每个字段都必须被认出来——滑块拖了没反应是最难查的一类 bug。
@@ -948,7 +969,13 @@ mod tests {
         {
             let fields: Vec<&Field> = match row {
                 Row::Field(f) => vec![f],
-                Row::Colors(p) => vec![&p.dark, &p.light],
+                Row::Colors(p) => {
+                    let mut fields = vec![&p.dark, &p.light];
+                    if let Some(alpha) = &p.alpha {
+                        fields.push(alpha);
+                    }
+                    fields
+                }
                 Row::Toggle(_) => Vec::new(),
             };
             for field in fields {
@@ -960,10 +987,7 @@ mod tests {
                         choice_options(key).is_some()
                             || matches!(
                                 key,
-                                ACCENT_KEY
-                                    | THEME_KEY
-                                    | CLOSE_ACTION_KEY
-                                    | TRAY_CLICK_KEY
+                                ACCENT_KEY | THEME_KEY | CLOSE_ACTION_KEY | TRAY_CLICK_KEY
                             )
                     }
                     Control::Path { .. } => key == DATA_DIR_KEY,
@@ -975,7 +999,7 @@ mod tests {
         assert_eq!(
             seen,
             SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
-            "四个滑块 + 十个分项色 + 两个着色下拉 + 关窗/托盘左键/数据目录/主题/强调色"
+            "全部滑块（含配色行内透明度）+ 二十个分项色 + 两个着色下拉 + 关窗/托盘左键/数据目录/主题/强调色"
         );
     }
 
@@ -1027,9 +1051,7 @@ mod tests {
         // 全任务栏统一时，粒度下方的所有分区设置都必须灰显（choiceWhen）。
         for row in &group.rows {
             let (id, conditions) = match row {
-                Row::Field(f) if f.id.as_str() != "color.mode" => {
-                    (f.id.as_str(), &f.choice_when)
-                }
+                Row::Field(f) if f.id.as_str() != "color.mode" => (f.id.as_str(), &f.choice_when),
                 Row::Toggle(t) => (t.id.as_str(), &t.choice_when),
                 _ => continue,
             };
@@ -1050,8 +1072,8 @@ mod tests {
             .find(|g| g.id == "color-palette")
             .expect("配色组必须存在");
         let mut labels = Vec::new();
-        let mut alpha_after = None;
-        let mut hover_alpha_after = None;
+        let mut alphas: Vec<(&str, Option<&str>)> = Vec::new();
+        let mut border_on_at = None;
         for (index, row) in group.rows.iter().enumerate() {
             match row {
                 Row::Colors(pair) => {
@@ -1060,18 +1082,21 @@ mod tests {
                         pair.dark.id.as_str().ends_with("on-dark")
                             && pair.light.id.as_str().ends_with("on-light")
                     );
+                    alphas.push((pair.id.as_str(), pair.alpha.as_ref().map(|a| a.id.as_str())));
                 }
-                Row::Field(f) if f.id.as_str() == "color.alpha" => alpha_after = Some(index),
-                Row::Field(f) if f.id.as_str() == "color.hover-alpha" => {
-                    hover_alpha_after = Some(index);
-                }
+                Row::Toggle(t) if t.id.as_str() == "color.border-on" => border_on_at = Some(index),
                 _ => {}
             }
         }
         assert_eq!(
             labels,
             vec![
+                "图标默认背景",
                 "图标悬停背景",
+                "图标选中背景",
+                "图标通知背景",
+                "图标边框 · 悬停",
+                "图标边框 · 选中",
                 "正常态指示条",
                 "选中态指示条",
                 "托盘图标",
@@ -1079,15 +1104,22 @@ mod tests {
             ]
         );
         assert_eq!(
-            hover_alpha_after,
-            Some(1),
-            "悬停透明度紧跟「图标悬停背景」颜色行下面"
+            alphas,
+            vec![
+                ("default", Some("color.default-alpha")),
+                ("hover", Some("color.hover-alpha")),
+                ("selected-bg", Some("color.selected-alpha")),
+                ("attention", Some("color.attention-alpha")),
+                ("border-hover", None),
+                ("border-selected", None),
+                ("normal", Some("color.alpha")),
+                ("selected", None),
+                ("tray", None),
+                ("clock", None),
+            ],
+            "四种背景与正常态指示条的透明度必须挂在各自颜色行内"
         );
-        assert_eq!(
-            alpha_after,
-            Some(3),
-            "正常态透明度紧跟「正常态指示条」颜色行下面"
-        );
+        assert_eq!(border_on_at, Some(5), "边框开关紧挨在边框两行之前");
     }
 
     /// 每张卡片都要有子标题。
@@ -1170,7 +1202,8 @@ mod tests {
             options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
             vec!["orange", "pink", "green", "blue", "purple"]
         );
-        rt.set_choice(&ItemId::new(ACCENT_KEY), "purple").expect("紫");
+        rt.set_choice(&ItemId::new(ACCENT_KEY), "purple")
+            .expect("紫");
         assert_eq!(rt.settings.get(SettingKey::S61), 3);
     }
 
@@ -1202,7 +1235,8 @@ mod tests {
             options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
             vec!["follow", "light", "dark", "custom"]
         );
-        rt.set_choice(&ItemId::new(THEME_KEY), "dark").expect("深色");
+        rt.set_choice(&ItemId::new(THEME_KEY), "dark")
+            .expect("深色");
         assert_eq!(rt.settings.get(SettingKey::S62), 2);
         assert_eq!(build_model(&rt).theme, "dark");
     }
@@ -1314,7 +1348,11 @@ mod tests {
         rt.reset_section(SectionId::Color).expect("颜色可恢复");
         assert_eq!(rt.settings.get(SettingKey::S01), 1);
         assert_eq!(rt.settings.get(SettingKey::S20), 0);
-        assert_eq!(rt.settings.get(SettingKey::S13), 0, "端色恢复后策略回到纯黑白");
+        assert_eq!(
+            rt.settings.get(SettingKey::S13),
+            0,
+            "端色恢复后策略回到纯黑白"
+        );
     }
 
     /// 「关于」没有可恢复项。
@@ -1388,7 +1426,10 @@ mod tests {
         let field = model
             .field(&ItemId::new("color.region-width"))
             .expect("宽度滑块");
-        let Control::Number { value, min, max, .. } = &field.control else {
+        let Control::Number {
+            value, min, max, ..
+        } = &field.control
+        else {
             panic!("必须是数值控件");
         };
         assert_eq!((*value, *min, *max), (100, 0, 100));

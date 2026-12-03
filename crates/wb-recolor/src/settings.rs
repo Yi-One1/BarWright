@@ -18,7 +18,7 @@
 //! 两两组合的位运算最容易复制粘贴时漏一项，而漏了的表现是"某个开关点了没反应"，
 //! 很难从现象反推。所以换算只写一遍，用金样测试锁住（见文件末尾）。
 
-use crate::{elem_mask, alpha_pct_to_u8, ItemColors, JudgeMode, PolicyCfg, RegionCfg, RuntimeCfg};
+use crate::{alpha_pct_to_u8, elem_mask, ItemColors, JudgeMode, PolicyCfg, RegionCfg, RuntimeCfg};
 use wb_core::color::Rgba;
 
 /// 着色功能的布尔开关。
@@ -165,6 +165,12 @@ pub enum NumberTarget {
     Slot(usize),
     /// 图标悬停背景透明度（独立字段）。
     HoverAlpha,
+    /// 图标默认背景透明度（独立字段）。
+    DefaultAlpha,
+    /// 图标选中背景透明度（独立字段）。
+    SelectedAlpha,
+    /// 图标通知背景透明度（独立字段）。
+    AttentionAlpha,
 }
 
 /// 一个滑块项。
@@ -187,6 +193,10 @@ impl NumberSpec {
         match self.target {
             NumberTarget::Slot(slot) => NUMBER_DEFAULTS[slot],
             NumberTarget::HoverAlpha => HOVER_ALPHA_DEFAULT,
+            // 系统默认/选中/通知三态的图标背景本身不是常亮色：默认 0%，用户调高才可见。
+            NumberTarget::DefaultAlpha
+            | NumberTarget::SelectedAlpha
+            | NumberTarget::AttentionAlpha => BG_ALPHA_DEFAULT,
         }
     }
 
@@ -195,7 +205,10 @@ impl NumberSpec {
     pub fn range(self) -> (i64, i64) {
         match self.target {
             NumberTarget::Slot(slot) => NUMBER_RANGES[slot],
-            NumberTarget::HoverAlpha => (0, 100),
+            NumberTarget::HoverAlpha
+            | NumberTarget::DefaultAlpha
+            | NumberTarget::SelectedAlpha
+            | NumberTarget::AttentionAlpha => (0, 100),
         }
     }
 }
@@ -205,6 +218,12 @@ impl NumberSpec {
 /// 实测 Windows 11 悬停画刷为 `0x80FFFFFF`，即 alpha 0x80 = 50%，故默认与系统一致。
 pub const HOVER_ALPHA_DEFAULT: i64 = 50;
 
+/// 图标默认 / 选中 / 通知背景透明度的默认值（%）。
+///
+/// 系统这三态的背景并非常亮色：默认态完全透明，选中与通知也只是短暂高亮。
+/// 取 0 表示"与系统一致"，用户想要常亮背景时自行调高。
+pub const BG_ALPHA_DEFAULT: i64 = 0;
+
 /// 界面上真正显示的滑块。
 ///
 /// **亮度阈值与平滑系数不在这里**（用户明确"看不懂、不要显示"）：它们是判定
@@ -213,9 +232,10 @@ pub const HOVER_ALPHA_DEFAULT: i64 = 50;
 ///
 /// 采样间隔留下：它对应一个用户能理解的问题——"多久看一次壁纸"。
 ///
-/// 两个不透明度项分别点明作用对象：`normal_alpha` 只作用于正常态指示条，
-/// `hover_alpha` 只作用于图标悬停背景。
-pub const SLIDER_FIELDS: [NumberSpec; 4] = [
+/// 四个不透明度项分别点明作用对象：`default_alpha` / `hover_alpha` /
+/// `selected_alpha` / `attention_alpha` 各自只作用于对应状态的图标背景。
+/// 它们在界面上不单独成行，而是挂在各自配色行里（见 [`COLOR_PAIRS`] 的 `alpha`）。
+pub const SLIDER_FIELDS: [NumberSpec; 7] = [
     NumberSpec {
         key: "color.interval",
         title: "采样间隔",
@@ -223,9 +243,27 @@ pub const SLIDER_FIELDS: [NumberSpec; 4] = [
         unit: "s",
     },
     NumberSpec {
+        key: "color.default-alpha",
+        title: "图标默认背景透明度",
+        target: NumberTarget::DefaultAlpha,
+        unit: "%",
+    },
+    NumberSpec {
         key: "color.hover-alpha",
         title: "图标悬停背景透明度",
         target: NumberTarget::HoverAlpha,
+        unit: "%",
+    },
+    NumberSpec {
+        key: "color.selected-alpha",
+        title: "图标选中背景透明度",
+        target: NumberTarget::SelectedAlpha,
+        unit: "%",
+    },
+    NumberSpec {
+        key: "color.attention-alpha",
+        title: "图标通知背景透明度",
+        target: NumberTarget::AttentionAlpha,
         unit: "%",
     },
     NumberSpec {
@@ -251,8 +289,8 @@ pub const COLOR_COUNT: usize = COLOR_FIELDS.len();
 /// 标题只写元素名——"暗底 / 亮底"由并排两格的角标给出，不必挤进标题。
 ///
 /// **新增项一律追加在末尾**：这里的前 8 项已经被旧配置文件写下标锁死。
-/// 「图标悬停背景」虽然显示在配色组最上方，落盘仍在 8/9 位（见 [`COLOR_PAIRS`]）。
-pub const COLOR_FIELDS: [(&str, &str); 10] = [
+/// 8/9 是「图标悬停背景」，10~19 是后补的四态背景与图标边框（见 [`COLOR_PAIRS`]）。
+pub const COLOR_FIELDS: [(&str, &str); 20] = [
     ("color.normal-on-dark", "正常态指示条"),
     ("color.normal-on-light", "正常态指示条"),
     ("color.selected-on-dark", "选中态指示条"),
@@ -263,17 +301,51 @@ pub const COLOR_FIELDS: [(&str, &str); 10] = [
     ("color.clock-on-light", "时间日期"),
     ("color.hover-on-dark", "图标悬停背景"),
     ("color.hover-on-light", "图标悬停背景"),
+    ("color.default-bg-on-dark", "图标默认背景"),
+    ("color.default-bg-on-light", "图标默认背景"),
+    ("color.selected-bg-on-dark", "图标选中背景"),
+    ("color.selected-bg-on-light", "图标选中背景"),
+    ("color.attention-on-dark", "图标通知背景"),
+    ("color.attention-on-light", "图标通知背景"),
+    ("color.border-hover-on-dark", "图标边框 · 悬停"),
+    ("color.border-hover-on-light", "图标边框 · 悬停"),
+    ("color.border-selected-on-dark", "图标边框 · 选中"),
+    ("color.border-selected-on-light", "图标边框 · 选中"),
 ];
 
-/// 界面上的一行两格：`(行 ID, 行标题, 暗底下标, 亮底下标)`。
+/// 界面上的一行两格：`(行 ID, 行标题, 暗底下标, 亮底下标, 透明度键)`。
 ///
-/// 行序即界面顺序：「图标悬停背景」排在「正常态指示条」上方（用户指定）。
-pub const COLOR_PAIRS: [(&str, &str, usize, usize); 5] = [
-    ("hover", "图标悬停背景", 8, 9),
-    ("normal", "正常态指示条", 0, 1),
-    ("selected", "选中态指示条", 2, 3),
-    ("tray", "托盘图标", 4, 5),
-    ("clock", "时间日期", 6, 7),
+/// 行序即界面顺序（用户指定）：四种图标背景 → 图标边框 → 其余元素。
+/// 只有四种背景带透明度键，它们渲染为同一行里的滑块，紧贴暗底色块左侧。
+pub const COLOR_PAIRS: [(&str, &str, usize, usize, Option<&str>); 10] = [
+    (
+        "default",
+        "图标默认背景",
+        10,
+        11,
+        Some("color.default-alpha"),
+    ),
+    ("hover", "图标悬停背景", 8, 9, Some("color.hover-alpha")),
+    (
+        "selected-bg",
+        "图标选中背景",
+        12,
+        13,
+        Some("color.selected-alpha"),
+    ),
+    (
+        "attention",
+        "图标通知背景",
+        14,
+        15,
+        Some("color.attention-alpha"),
+    ),
+    ("border-hover", "图标边框 · 悬停", 16, 17, None),
+    ("border-selected", "图标边框 · 选中", 18, 19, None),
+    ("normal", "正常态指示条", 0, 1, Some("color.alpha")),
+    ("selected", "选中态指示条", 2, 3, None),
+    ("tray", "托盘图标", 4, 5, None),
+    ("clock", "时间日期", 6, 7, None),
 ];
 
 /// 下拉项：`(稳定键, 标题)`。
@@ -285,10 +357,7 @@ pub const CHOICE_FIELDS: [(&str, &str); 2] = [
     ("color.region-anchor", "图标区起点"),
 ];
 
-const MODE_OPTIONS: [(&str, &str); 2] = [
-    ("per-region", "分区独立"),
-    ("global", "全任务栏统一"),
-];
+const MODE_OPTIONS: [(&str, &str); 2] = [("per-region", "分区独立"), ("global", "全任务栏统一")];
 
 const ANCHOR_OPTIONS: [(&str, &str); 2] = [
     ("left", "左侧（与图标左对齐）"),
@@ -320,7 +389,11 @@ pub fn choice_options(key: &str) -> Option<&'static [(&'static str, &'static str
 #[must_use]
 pub fn choice_value(settings: &ColorSettings, key: &str) -> Option<&'static str> {
     match key {
-        "color.mode" => Some(if settings.mode == 1 { "global" } else { "per-region" }),
+        "color.mode" => Some(if settings.mode == 1 {
+            "global"
+        } else {
+            "per-region"
+        }),
         "color.region-anchor" => Some(if settings.numbers[N_ANCHOR] == 1 {
             "center"
         } else {
@@ -341,10 +414,18 @@ pub struct ColorSettings {
     numbers: [i64; NUMBER_SLOTS],
     /// 判定粒度：0 分区独立 / 1 全任务栏统一。
     mode: i64,
-    /// 十个分项色（`0xAARRGGBB`），顺序见 [`COLOR_FIELDS`]。
+    /// 二十个分项色（`0xAARRGGBB`），顺序见 [`COLOR_FIELDS`]。
     colors: [u32; COLOR_COUNT],
-    /// 图标悬停背景透明度（0–100%）。追加项，落盘在数组末尾。
+    /// 图标悬停背景透明度（0–100%）。追加项，落盘在颜色之后。
     hover_alpha: i64,
+    /// 图标默认背景透明度（0–100%）。
+    default_alpha: i64,
+    /// 图标选中背景透明度（0–100%）。
+    selected_alpha: i64,
+    /// 图标通知背景透明度（0–100%）。
+    attention_alpha: i64,
+    /// 图标边框总开关（默认关，复用系统 1px 边框槽位）。
+    border_on: bool,
 }
 
 impl Default for ColorSettings {
@@ -355,6 +436,10 @@ impl Default for ColorSettings {
             mode: 0,
             colors: ColorSettings::default_colors(),
             hover_alpha: HOVER_ALPHA_DEFAULT,
+            default_alpha: BG_ALPHA_DEFAULT,
+            selected_alpha: BG_ALPHA_DEFAULT,
+            attention_alpha: BG_ALPHA_DEFAULT,
+            border_on: false,
         };
         for switch in ColorSwitch::ALL {
             // 只有总开关默认关。
@@ -370,12 +455,13 @@ impl ColorSettings {
     /// 布尔项个数，用于切片下标。
     pub const COUNT: usize = ColorSwitch::ALL.len();
 
-    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 十个颜色 + 悬停透明度）。
+    /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 二十个颜色 +
+    /// 四个透明度 + 边框开关）。
     ///
     /// 第二个下拉槽是已删除的「强制配色方向」：**位置保留、值恒写 0 并忽略**，
     /// 否则它之后的所有项都会整体挪位，用户升级后设置会错乱。
-    /// 悬停透明度排在最后，老配置读不到时取默认。
-    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT + 1;
+    /// 四个透明度与边框开关排在最后，老配置读不到时取默认。
+    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT + 5;
 
     /// 8 个分项色时代的落盘长度。
     ///
@@ -384,9 +470,10 @@ impl ColorSettings {
     /// 新增的 2 个颜色追加到整个配置数组末尾（见栏匠的 `Settings`）。
     pub const LEGACY_TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + 8;
 
-    /// 十个分项色的默认值：暗底用近白、亮底用近黑。
+    /// 二十个分项色的默认值：暗底用近白、亮底用近黑。
     ///
-    /// 悬停背景只取 RGB，透明度另由「图标悬停背景透明度」滑块控制（默认 50%）。
+    /// 四态背景与图标边框只取 RGB，透明度另由各自滑块控制
+    /// （默认 0%、悬停 50%、选中/通知 0%）。
     const fn default_colors() -> [u32; COLOR_COUNT] {
         const LIGHT: u32 = 0xFFFF_FFFF;
         const DARK: u32 = 0xFF00_0000;
@@ -396,6 +483,11 @@ impl ColorSettings {
             LIGHT, DARK, // 托盘
             LIGHT, DARK, // 时钟日期
             LIGHT, DARK, // 图标悬停背景
+            LIGHT, DARK, // 图标默认背景
+            LIGHT, DARK, // 图标选中背景
+            LIGHT, DARK, // 图标通知背景
+            LIGHT, DARK, // 图标边框 · 悬停
+            LIGHT, DARK, // 图标边框 · 选中
         ]
     }
 
@@ -410,10 +502,9 @@ impl ColorSettings {
                 out.set(switch, *value != 0);
             }
         }
-        for slot in 0..NUMBER_SLOTS {
+        for (slot, (lo, hi)) in NUMBER_RANGES.iter().enumerate() {
             if let Some(v) = values.get(ColorSettings::COUNT + slot) {
-                let (lo, hi) = NUMBER_RANGES[slot];
-                out.numbers[slot] = (*v).clamp(lo, hi);
+                out.numbers[slot] = (*v).clamp(*lo, *hi);
             }
         }
         let base = ColorSettings::COUNT + NUMBER_SLOTS;
@@ -429,9 +520,22 @@ impl ColorSettings {
                 out.colors[i] = argb;
             }
         }
-        // 悬停透明度在数组末尾：旧配置没有这一项，读不到就保持默认。
-        if let Some(v) = values.get(base + 2 + COLOR_COUNT) {
+        // 四个透明度与边框开关排在数组末尾：旧配置读不到就保持默认。
+        let alpha_base = base + 2 + COLOR_COUNT;
+        if let Some(v) = values.get(alpha_base) {
             out.hover_alpha = (*v).clamp(0, 100);
+        }
+        if let Some(v) = values.get(alpha_base + 1) {
+            out.default_alpha = (*v).clamp(0, 100);
+        }
+        if let Some(v) = values.get(alpha_base + 2) {
+            out.selected_alpha = (*v).clamp(0, 100);
+        }
+        if let Some(v) = values.get(alpha_base + 3) {
+            out.attention_alpha = (*v).clamp(0, 100);
+        }
+        if let Some(v) = values.get(alpha_base + 4) {
+            out.border_on = *v != 0;
         }
         out
     }
@@ -449,6 +553,10 @@ impl ColorSettings {
         out.push(0);
         out.extend(self.colors.iter().map(|c| i64::from(*c)));
         out.push(self.hover_alpha);
+        out.push(self.default_alpha);
+        out.push(self.selected_alpha);
+        out.push(self.attention_alpha);
+        out.push(i64::from(self.border_on));
         debug_assert_eq!(out.len(), ColorSettings::TOTAL_COUNT);
         out
     }
@@ -462,6 +570,9 @@ impl ColorSettings {
             .map(|f| match f.target {
                 NumberTarget::Slot(slot) => self.numbers[slot],
                 NumberTarget::HoverAlpha => self.hover_alpha,
+                NumberTarget::DefaultAlpha => self.default_alpha,
+                NumberTarget::SelectedAlpha => self.selected_alpha,
+                NumberTarget::AttentionAlpha => self.attention_alpha,
             })
     }
 
@@ -483,14 +594,45 @@ impl ColorSettings {
                 self.hover_alpha = next;
                 changed
             }
+            NumberTarget::DefaultAlpha => {
+                let changed = self.default_alpha != next;
+                self.default_alpha = next;
+                changed
+            }
+            NumberTarget::SelectedAlpha => {
+                let changed = self.selected_alpha != next;
+                self.selected_alpha = next;
+                changed
+            }
+            NumberTarget::AttentionAlpha => {
+                let changed = self.attention_alpha != next;
+                self.attention_alpha = next;
+                changed
+            }
         };
         Some(changed)
+    }
+
+    /// 图标边框总开关。
+    #[must_use]
+    pub const fn border_on(self) -> bool {
+        self.border_on
+    }
+
+    /// 写图标边框总开关，返回"值是否真的变了"。
+    pub fn set_border_on(&mut self, on: bool) -> bool {
+        let changed = self.border_on != on;
+        self.border_on = on;
+        changed
     }
 
     /// 一个分项色的当前值。
     #[must_use]
     pub fn color(&self, key: &str) -> Option<u32> {
-        COLOR_FIELDS.iter().position(|f| f.0 == key).map(|i| self.colors[i])
+        COLOR_FIELDS
+            .iter()
+            .position(|f| f.0 == key)
+            .map(|i| self.colors[i])
     }
 
     /// 写一个分项色；返回"值是否真的变了"。未知键返回 `None`。
@@ -561,8 +703,8 @@ impl ColorSettings {
             mask |= elem_mask::TRAY;
         }
         if self.get(ColorSwitch::RegionIcons) {
-            // 指示条与图标悬停背景都属于图标区：关掉图标区时一起停用。
-            mask |= elem_mask::INDICATOR | elem_mask::HOVER;
+            // 指示条、图标四态背景与图标边框都属于图标区：关掉时一起停用。
+            mask |= elem_mask::INDICATOR | elem_mask::HOVER | elem_mask::BORDER;
         }
         let policy = PolicyCfg {
             // 阈值与平滑系数不再显示，但仍在换算链上：用户看不到不等于可以不传。
@@ -570,6 +712,9 @@ impl ColorSettings {
             ewma_alpha: permille(self.numbers[N_EWMA]).clamp(0.05, 1.0),
             normal_alpha: alpha_pct_to_u8(self.numbers[N_ALPHA]),
             hover_alpha: alpha_pct_to_u8(self.hover_alpha),
+            default_alpha: alpha_pct_to_u8(self.default_alpha),
+            selected_alpha: alpha_pct_to_u8(self.selected_alpha),
+            attention_alpha: alpha_pct_to_u8(self.attention_alpha),
             ..PolicyCfg::default()
         };
         let items = ItemColors {
@@ -583,6 +728,16 @@ impl ColorSettings {
             clock_on_light: argb_to_rgba(self.colors[7]),
             hover_on_dark: argb_to_rgba(self.colors[8]),
             hover_on_light: argb_to_rgba(self.colors[9]),
+            default_bg_on_dark: argb_to_rgba(self.colors[10]),
+            default_bg_on_light: argb_to_rgba(self.colors[11]),
+            selected_bg_on_dark: argb_to_rgba(self.colors[12]),
+            selected_bg_on_light: argb_to_rgba(self.colors[13]),
+            attention_on_dark: argb_to_rgba(self.colors[14]),
+            attention_on_light: argb_to_rgba(self.colors[15]),
+            border_hover_on_dark: argb_to_rgba(self.colors[16]),
+            border_hover_on_light: argb_to_rgba(self.colors[17]),
+            border_selected_on_dark: argb_to_rgba(self.colors[18]),
+            border_selected_on_light: argb_to_rgba(self.colors[19]),
         };
         let region = RegionCfg {
             icons_anchor: if self.numbers[N_ANCHOR] == 1 {
@@ -607,6 +762,7 @@ impl ColorSettings {
             items,
             region,
             mask,
+            border_on: self.border_on,
             // 隐藏标签不属于着色设置：由产品在装配点覆盖（栏匠读自己的开关）。
             hide_labels: false,
         }
@@ -665,13 +821,16 @@ mod tests {
         for switch in ColorSwitch::ALL {
             if switch != ColorSwitch::Enabled {
                 assert!(s.get(switch), "{} 默认应当是开的", switch.key());
-                assert!(!switch.hint().is_empty() || matches!(
-                    switch,
-                    ColorSwitch::Time
-                        | ColorSwitch::Date
-                        | ColorSwitch::Tray
-                        | ColorSwitch::Indicator
-                ));
+                assert!(
+                    !switch.hint().is_empty()
+                        || matches!(
+                            switch,
+                            ColorSwitch::Time
+                                | ColorSwitch::Date
+                                | ColorSwitch::Tray
+                                | ColorSwitch::Indicator
+                        )
+                );
             }
         }
     }
@@ -721,6 +880,11 @@ mod tests {
         assert_eq!(m & elem_mask::TRAY, elem_mask::TRAY);
         assert_eq!(m & elem_mask::INDICATOR, elem_mask::INDICATOR);
         assert_eq!(m & elem_mask::HOVER, elem_mask::HOVER, "悬停背景属于图标区");
+        assert_eq!(
+            m & elem_mask::BORDER,
+            elem_mask::BORDER,
+            "图标边框属于图标区"
+        );
 
         // 分区关 → 该区元素不下发
         let mut s = ColorSettings::default();
@@ -730,6 +894,11 @@ mod tests {
             s.to_runtime_cfg().mask & elem_mask::HOVER,
             0,
             "图标区关掉后悬停背景也不得下发"
+        );
+        assert_eq!(
+            s.to_runtime_cfg().mask & elem_mask::BORDER,
+            0,
+            "图标区关掉后图标边框也不得下发"
         );
 
         // 元素开关（旧配置里可能还是 0）不再参与：掩码照样有指示条。
@@ -837,12 +1006,22 @@ mod tests {
         assert_eq!(cfg.region.icons_width_pct, 60);
         assert_eq!(
             cfg.items.clock_on_dark,
-            Rgba { r: 0x11, g: 0x22, b: 0x33, a: 0xFF },
+            Rgba {
+                r: 0x11,
+                g: 0x22,
+                b: 0x33,
+                a: 0xFF
+            },
             "分项色要按 ARGB 拆到正确通道"
         );
         assert_eq!(
             cfg.items.hover_on_light,
-            Rgba { r: 0x44, g: 0x55, b: 0x66, a: 0xFF },
+            Rgba {
+                r: 0x44,
+                g: 0x55,
+                b: 0x66,
+                a: 0xFF
+            },
             "新增的悬停背景色也要进运行时配置"
         );
     }

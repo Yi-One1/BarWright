@@ -47,8 +47,8 @@ pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
         mask |= elem_mask::TRAY;
     }
     if c.get(SettingKey::S50) != 0 {
-        // 指示条与图标悬停背景都属于图标区。
-        mask |= elem_mask::INDICATOR | elem_mask::HOVER;
+        // 指示条、四态图标背景与图标边框都属于图标区。
+        mask |= elem_mask::INDICATOR | elem_mask::HOVER | elem_mask::BORDER;
     }
     RuntimeCfg {
         enabled: c.get(SettingKey::S01) != 0,
@@ -66,6 +66,7 @@ pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
         items: items_from_config(c),
         region: region_from_config(c),
         mask,
+        border_on: c.get(SettingKey::S80) != 0,
         // 随影没有「隐藏标签」开关：这一位恒 false，载荷据此保持标签可见。
         hide_labels: false,
     }
@@ -76,11 +77,17 @@ pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
 /// 判定始终是自动的；S-13/S-14/S-15 只影响"暗背景用哪种浅色 / 亮背景用哪种深色"，
 /// 不构成手动指定颜色的路径。S-10「强制配色方向」已删除：槽位保留但值一律忽略。
 fn policy_from_config(c: &Config) -> PolicyCfg {
-    let mut p = PolicyCfg::default();
-    p.threshold = c.get(SettingKey::S12) as f32 / 1000.0;
-    p.ewma_alpha = (c.get(SettingKey::S18) as f32 / 1000.0).clamp(0.05, 1.0);
-    p.normal_alpha = wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S60));
-    p.hover_alpha = wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S66));
+    let mut p = PolicyCfg {
+        threshold: c.get(SettingKey::S12) as f32 / 1000.0,
+        ewma_alpha: (c.get(SettingKey::S18) as f32 / 1000.0).clamp(0.05, 1.0),
+        normal_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S60)),
+        hover_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S66)),
+        default_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S77)),
+        selected_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S78)),
+        attention_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S79)),
+        ..PolicyCfg::default()
+    };
+
     if c.get(SettingKey::S13) != 0 {
         p.on_dark = argb_to_rgba(c.get(SettingKey::S14));
         p.on_light = argb_to_rgba(c.get(SettingKey::S15));
@@ -88,7 +95,7 @@ fn policy_from_config(c: &Config) -> PolicyCfg {
     p
 }
 
-/// 由用户配置派生 10 个分项色（S-52 ~ S-59、S-64/S-65）。
+/// 由用户配置派生 20 个分项色（S-52 ~ S-59、S-64/S-65、S-67 ~ S-76）。
 fn items_from_config(c: &Config) -> ItemColors {
     ItemColors {
         normal_on_dark: argb_to_rgba(c.get(SettingKey::S52)),
@@ -101,6 +108,16 @@ fn items_from_config(c: &Config) -> ItemColors {
         clock_on_light: argb_to_rgba(c.get(SettingKey::S59)),
         hover_on_dark: argb_to_rgba(c.get(SettingKey::S64)),
         hover_on_light: argb_to_rgba(c.get(SettingKey::S65)),
+        default_bg_on_dark: argb_to_rgba(c.get(SettingKey::S67)),
+        default_bg_on_light: argb_to_rgba(c.get(SettingKey::S68)),
+        selected_bg_on_dark: argb_to_rgba(c.get(SettingKey::S69)),
+        selected_bg_on_light: argb_to_rgba(c.get(SettingKey::S70)),
+        attention_on_dark: argb_to_rgba(c.get(SettingKey::S71)),
+        attention_on_light: argb_to_rgba(c.get(SettingKey::S72)),
+        border_hover_on_dark: argb_to_rgba(c.get(SettingKey::S73)),
+        border_hover_on_light: argb_to_rgba(c.get(SettingKey::S74)),
+        border_selected_on_dark: argb_to_rgba(c.get(SettingKey::S75)),
+        border_selected_on_light: argb_to_rgba(c.get(SettingKey::S76)),
     }
 }
 
@@ -130,7 +147,11 @@ mod tests {
     #[test]
     fn s47_selects_judge_mode() {
         let mut c = Config::default();
-        assert_eq!(runtime_cfg(&c).mode, JudgeMode::PerRegion, "默认必须是分区独立");
+        assert_eq!(
+            runtime_cfg(&c).mode,
+            JudgeMode::PerRegion,
+            "默认必须是分区独立"
+        );
         assert!(c.set(SettingKey::S47, 1));
         assert_eq!(runtime_cfg(&c).mode, JudgeMode::Global);
         assert!(c.set(SettingKey::S47, 0));
@@ -158,7 +179,11 @@ mod tests {
         let items = items_from_config(&c);
         assert_eq!(items.normal_on_dark, Rgba::opaque(0xFF, 0x00, 0x00));
         assert_eq!(items.clock_on_light, Rgba::opaque(0x00, 0xFF, 0x00));
-        assert_eq!(wb_recolor::alpha_pct_to_u8(45), 0x72, "默认 45% 必须等于旧常量 0x72");
+        assert_eq!(
+            wb_recolor::alpha_pct_to_u8(45),
+            0x72,
+            "默认 45% 必须等于旧常量 0x72"
+        );
         assert_eq!(wb_recolor::alpha_pct_to_u8(0), 0);
         assert_eq!(wb_recolor::alpha_pct_to_u8(100), 255);
         assert_eq!(runtime_cfg(&c).policy.normal_alpha, 127);
@@ -187,7 +212,10 @@ mod tests {
         assert_eq!(cfg.mode, JudgeMode::Global);
 
         // 统一判定为暗背景 → 四项都取"偏暗"列
-        let j = RegionJudge { is_light: false, luma: 0.0 };
+        let j = RegionJudge {
+            is_light: false,
+            luma: 0.0,
+        };
         let (clock, tray, normal, selected) = four_colors(&cfg, &j, &j, &j);
         assert_eq!(clock, Rgba::opaque(0x77, 0, 0), "时钟用 S-58");
         assert_eq!(tray, Rgba::opaque(0x55, 0, 0), "托盘用 S-56");
@@ -195,7 +223,10 @@ mod tests {
         assert_eq!(selected, Rgba::opaque(0x33, 0, 0), "选中态指示条用 S-54");
 
         // 统一判定为亮背景 → 四项切到"偏亮"列
-        let j = RegionJudge { is_light: true, luma: 1.0 };
+        let j = RegionJudge {
+            is_light: true,
+            luma: 1.0,
+        };
         let (clock, tray, normal, selected) = four_colors(&cfg, &j, &j, &j);
         assert_eq!(clock, Rgba::opaque(0x88, 0, 0), "时钟用 S-59");
         assert_eq!(tray, Rgba::opaque(0x66, 0, 0), "托盘用 S-57");
@@ -214,8 +245,14 @@ mod tests {
         let cfg = runtime_cfg(&c);
         assert_eq!(cfg.mode, JudgeMode::PerRegion);
 
-        let light = RegionJudge { is_light: true, luma: 1.0 };
-        let dark = RegionJudge { is_light: false, luma: 0.0 };
+        let light = RegionJudge {
+            is_light: true,
+            luma: 1.0,
+        };
+        let dark = RegionJudge {
+            is_light: false,
+            luma: 0.0,
+        };
         let (clock, tray, _, _) = four_colors(&cfg, &dark, &light, &dark);
         assert_eq!(clock, Rgba::opaque(0x77, 0, 0), "时钟区暗背景用 S-58");
         assert_eq!(tray, Rgba::opaque(0x66, 0, 0), "托盘区亮背景用 S-57");
@@ -282,9 +319,15 @@ mod tests {
     fn region_anchor_maps_zero_to_left_and_any_offset_to_center() {
         let mut c = Config::default();
         assert_eq!(c.get(SettingKey::S20), 0);
-        assert_eq!(runtime_cfg(&c).region.icons_anchor, wb_recolor::IconsAnchor::Left);
+        assert_eq!(
+            runtime_cfg(&c).region.icons_anchor,
+            wb_recolor::IconsAnchor::Left
+        );
         assert!(c.set(SettingKey::S20, 25));
-        assert_eq!(runtime_cfg(&c).region.icons_anchor, wb_recolor::IconsAnchor::Center);
+        assert_eq!(
+            runtime_cfg(&c).region.icons_anchor,
+            wb_recolor::IconsAnchor::Center
+        );
         assert!(c.set(SettingKey::S20, 7));
         assert_eq!(
             runtime_cfg(&c).region.icons_anchor,

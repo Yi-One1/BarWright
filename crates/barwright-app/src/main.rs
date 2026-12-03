@@ -232,7 +232,10 @@ impl App {
         };
         if let config_store::LoadOutcome::Corrupt { backup } = outcome {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
-            app.note("配置", &format!("配置文件损坏，已回退默认值（备份：{kept}）"));
+            app.note(
+                "配置",
+                &format!("配置文件损坏，已回退默认值（备份：{kept}）"),
+            );
         }
         app.note("图标", &format!("托盘图标来源：{}", icon_source.describe()));
         let line = format!("{}，常驻托盘", app.tip);
@@ -267,7 +270,12 @@ impl App {
             }
             HostMessage::Activate => {
                 if let Some(hwnd) = self.hwnd {
-                    TrayIcon::balloon(hwnd, TRAY_UID, &self.id.full_name(), "已在运行，右键托盘图标打开菜单");
+                    TrayIcon::balloon(
+                        hwnd,
+                        TRAY_UID,
+                        &self.id.full_name(),
+                        "已在运行，右键托盘图标打开菜单",
+                    );
                 }
                 HostAction::Continue
             }
@@ -389,17 +397,6 @@ impl App {
         }
     }
 
-    /// 把当前状态推给窗口（窗口没开着时是空操作）。
-    fn publish_model(&self) {
-        let model = {
-            let runtime = self.lock();
-            ui::build_model(&runtime)
-        };
-        if let Some(window) = &self.window {
-            window.publish(&model);
-        }
-    }
-
     /// 启动时把系统状态收敛到配置：功能可用才动系统。
     fn sync_from_settings(&mut self) {
         let mut runtime = self.lock();
@@ -447,7 +444,10 @@ impl App {
             self.note("托盘", "图标已挂载");
         } else if let TrayOutcome::Failed { first, code } = outcome {
             let action = if first { "挂载" } else { "更新" };
-            self.note("托盘", &format!("{action}失败（错误码 {code}），下次交互重试"));
+            self.note(
+                "托盘",
+                &format!("{action}失败（错误码 {code}），下次交互重试"),
+            );
         }
     }
 
@@ -522,7 +522,10 @@ fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &settings::Settings) 
             on_off_text(cfg.unmerge),
             on_off_text(cfg.hide_labels)
         ),
-        format!("着色        : 总开关={}", on_off_text(cfg.color.to_runtime_cfg().enabled)),
+        format!(
+            "着色        : 总开关={}",
+            on_off_text(cfg.color.to_runtime_cfg().enabled)
+        ),
     ]
 }
 
@@ -652,9 +655,12 @@ mod tests {
     /// `--status` 的数据目录来自实际解析结果，缺分隔符时补上。
     #[test]
     fn status_lines_show_the_resolved_data_dir() {
-        let lines =
-            status_lines(&BARWRIGHT, r"D:\Data\BarWright", &settings::Settings::default())
-                .join("\n");
+        let lines = status_lines(
+            &BARWRIGHT,
+            r"D:\Data\BarWright",
+            &settings::Settings::default(),
+        )
+        .join("\n");
         assert!(
             lines.contains(r"数据目录    : D:\Data\BarWright\"),
             "数据目录行必须使用传入的真实路径：{lines}"
@@ -665,7 +671,8 @@ mod tests {
     /// 验收核心：两个产品的 `--status` 输出必须没有任何一条资源名相同。
     #[test]
     fn status_of_two_products_share_no_runtime_resource() {
-        let barwright = status_lines(&BARWRIGHT, r"C:\Apps\BarWright", &sample_settings()).join("\n");
+        let barwright =
+            status_lines(&BARWRIGHT, r"C:\Apps\BarWright", &sample_settings()).join("\n");
         let shadebar = status_lines(&SHADEBAR, r"C:\Apps\ShadeBar", &sample_settings()).join("\n");
         for needle in [
             r"Local\BarWright.SingleInstance",
@@ -694,7 +701,14 @@ mod tests {
     #[test]
     fn help_text_lists_every_supported_flag() {
         let help = help_text(&BARWRIGHT);
-        for flag in ["--main", "--settings", "--version", "--status", "--check-update", "--help"] {
+        for flag in [
+            "--main",
+            "--settings",
+            "--version",
+            "--status",
+            "--check-update",
+            "--help",
+        ] {
             assert!(help.contains(flag), "用法里缺少 {flag}：{help}");
         }
         assert!(
@@ -709,7 +723,10 @@ mod tests {
     fn update_lines_describe_the_current_state() {
         let text = update_lines(&update::Status::idle(VERSION, false)).join("\n");
         assert!(text.contains("更新状态    : idle"), "{text}");
-        assert!(text.contains(&format!("当前版本    : v{VERSION}")), "{text}");
+        assert!(
+            text.contains(&format!("当前版本    : v{VERSION}")),
+            "{text}"
+        );
         assert!(text.contains("安装版      : 否"), "{text}");
         assert!(text.contains("可一键安装  : 否"), "{text}");
     }

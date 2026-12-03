@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { ColorSwatch, FieldRow } from "./FieldRow";
+import { ColorSwatch, FieldRow, NumberControl } from "./FieldRow";
 import type { ChoiceCondition, Field, Row, Section, Toggle, ToggleId, UiCommand } from "./types";
 
 interface Props {
@@ -117,6 +117,9 @@ function RowView({ row, busy, onToggle, onCommand, shown, enabled }: RowProps): 
         <div className="row-label">{row.label}</div>
       </div>
       <div className="row-ctl swatch-pair">
+        {row.alpha !== null && (
+          <NumberControl field={row.alpha} disabled={disabled} onCommand={onCommand} />
+        )}
         <ColorSwatch field={row.dark} disabled={disabled} onCommand={onCommand} caption="暗底" />
         <ColorSwatch field={row.light} disabled={disabled} onCommand={onCommand} caption="亮底" />
       </div>

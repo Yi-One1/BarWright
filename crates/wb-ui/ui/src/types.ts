@@ -79,6 +79,8 @@ export interface ColorPair {
   label: string;
   dark: Field;
   light: Field;
+  /** 行内透明度滑块（四种图标背景才有），渲染在暗底色块左侧。 */
+  alpha: Field | null;
 }
 
 /** 卡片里的一行。顺序即显示顺序。 */

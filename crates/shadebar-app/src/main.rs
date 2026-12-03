@@ -179,9 +179,15 @@ impl App {
         };
         if let config_store::LoadOutcome::Corrupt { backup } = outcome {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
-            app.note("配置", &format!("配置文件损坏，已回退默认值（备份：{kept}）"));
+            app.note(
+                "配置",
+                &format!("配置文件损坏，已回退默认值（备份：{kept}）"),
+            );
         }
-        app.note("启动", &format!("{} v{}，常驻托盘", id.full_name(), VERSION));
+        app.note(
+            "启动",
+            &format!("{} v{}，常驻托盘", id.full_name(), VERSION),
+        );
         app
     }
 
@@ -301,17 +307,6 @@ impl App {
                 self.note("窗口", &format!("窗口已打开（{}）", view_name(view)));
             }
             Err(e) => self.note("窗口", &format!("窗口打不开：{e}")),
-        }
-    }
-
-    /// 把当前状态推给窗口（窗口没开着时是空操作）。
-    fn publish_model(&self) {
-        let model = {
-            let runtime = self.lock();
-            ui::build_model(&runtime)
-        };
-        if let Some(window) = &self.window {
-            window.publish(&model);
         }
     }
 
@@ -593,7 +588,8 @@ mod tests {
     #[test]
     fn tray_menu_commands_are_valid() {
         assert_eq!(MENU_MAIN, crate::tray::MENU_ID_BASE);
-        assert!(MENU_VERSION < 0xFFFF);
+        let fits_menu = MENU_VERSION < 0xFFFF;
+        assert!(fits_menu);
         assert_eq!(CMD_QUIT, MENU_EXIT);
     }
 }

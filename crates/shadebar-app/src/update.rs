@@ -105,7 +105,8 @@ mod tests {
     #[test]
     fn policy_matches_release_contract() {
         assert_eq!(POLICY.registry_subkey, "Software\\ShadeBar");
-        assert!(POLICY.accept_plain_v, "历史发布是不带前缀的 v1.5.6");
+        let accept_plain_v = POLICY.accept_plain_v;
+        assert!(accept_plain_v, "历史发布是不带前缀的 v1.5.6");
         // GitHub 上的安装包资产名：<英文名>_v<版本>_setup.exe（中文会被滤掉）
         assert_eq!(POLICY.asset_prefix, "ShadeBar");
     }

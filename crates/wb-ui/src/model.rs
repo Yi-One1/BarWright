@@ -244,8 +244,7 @@ impl Toggle {
         choice: impl Into<ItemId>,
         value: impl Into<String>,
     ) -> Self {
-        self.choice_when
-            .push(ChoiceCondition::new(choice, value));
+        self.choice_when.push(ChoiceCondition::new(choice, value));
         self
     }
 }
@@ -272,8 +271,12 @@ pub struct Group {
 }
 
 /// 卡片里的一行。
+///
+/// `Colors` 变体比另外两个大（两格颜色 + 可选行内滑块），但行数是个位数，
+/// 用 `Vec<Row>` 存整体不会造成可观浪费；装箱反而让构造与前端序列化更绕。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 pub enum Row {
     /// 一个开关。
     Toggle(Toggle),
@@ -298,10 +301,15 @@ pub struct ColorPair {
     pub dark: Field,
     /// 亮底那一格。
     pub light: Field,
+    /// 可选的行内透明度滑块（四种图标背景才有）。
+    ///
+    /// 放在同一行里是用户指定的：滑块与颜色属于同一个元素，分两行会让
+    /// 用户误以为它是独立设置。
+    pub alpha: Option<Field>,
 }
 
 impl ColorPair {
-    /// 造一行两格。
+    /// 造一行两格（不带透明度滑块）。
     #[must_use]
     pub fn new(id: impl Into<String>, label: impl Into<String>, dark: Field, light: Field) -> Self {
         Self {
@@ -309,7 +317,15 @@ impl ColorPair {
             label: label.into(),
             dark,
             light,
+            alpha: None,
         }
+    }
+
+    /// 附带一个行内透明度滑块。
+    #[must_use]
+    pub fn with_alpha(mut self, alpha: Field) -> Self {
+        self.alpha = Some(alpha);
+        self
     }
 }
 
@@ -320,7 +336,13 @@ impl Row {
         match self {
             Self::Toggle(t) => vec![&t.id],
             Self::Field(f) => vec![&f.id],
-            Self::Colors(p) => vec![&p.dark.id, &p.light.id],
+            Self::Colors(p) => {
+                let mut ids = vec![&p.dark.id, &p.light.id];
+                if let Some(alpha) = &p.alpha {
+                    ids.push(&alpha.id);
+                }
+                ids
+            }
         }
     }
 }
@@ -455,6 +477,7 @@ impl Model {
                 Row::Field(f) if &f.id == id => Some(f),
                 Row::Colors(p) if &p.dark.id == id => Some(&p.dark),
                 Row::Colors(p) if &p.light.id == id => Some(&p.light),
+                Row::Colors(p) if p.alpha.as_ref().is_some_and(|a| &a.id == id) => p.alpha.as_ref(),
                 _ => None,
             })
     }
@@ -669,9 +692,7 @@ mod tests {
                 taskbar: true,
                 ..Capabilities::none()
             },
-            vec![
-                SectionContent::new(SectionId::Taskbar, taskbar_groups()).at_defaults(false),
-            ],
+            vec![SectionContent::new(SectionId::Taskbar, taskbar_groups()).at_defaults(false)],
         );
         let taskbar = model
             .sections
@@ -696,10 +717,7 @@ mod tests {
                 taskbar: true,
                 ..Capabilities::none()
             },
-            vec![SectionContent::new(
-                SectionId::Taskbar,
-                taskbar_groups(),
-            )],
+            vec![SectionContent::new(SectionId::Taskbar, taskbar_groups())],
         );
         assert!(barwright.has_section(SectionId::Taskbar));
         assert!(barwright.has_section(SectionId::About));
@@ -753,10 +771,7 @@ mod tests {
                 ..Capabilities::none()
             },
             vec![
-                SectionContent::new(
-                    SectionId::Taskbar,
-                    taskbar_groups(),
-                ),
+                SectionContent::new(SectionId::Taskbar, taskbar_groups()),
                 SectionContent::new(SectionId::Color, color_groups()),
             ],
         );
@@ -891,10 +906,7 @@ mod tests {
                 taskbar: true,
                 ..Capabilities::none()
             },
-            vec![SectionContent::new(
-                SectionId::Taskbar,
-                taskbar_groups(),
-            )],
+            vec![SectionContent::new(SectionId::Taskbar, taskbar_groups())],
         );
         let value = serde_json::to_value(&model).expect("Model 必须可序列化");
 
@@ -1039,10 +1051,7 @@ mod tests {
                 app: true,
                 about: true,
             },
-            vec![SectionContent::new(
-                SectionId::Taskbar,
-                taskbar_groups(),
-            )],
+            vec![SectionContent::new(SectionId::Taskbar, taskbar_groups())],
         );
         let json = serde_json::to_string(&model).expect("序列化");
         let back: Model = serde_json::from_str(&json).expect("反序列化");

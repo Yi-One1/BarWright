@@ -12,6 +12,14 @@
 #define SHADEBAR_IPC_MAGIC   0x53425231u   /* "SBR1" */
 #define SHADEBAR_IPC_VERSION 1u
 
+/* 扩展映射：主结构保持 80 字节不变，四态图标背景与图标边框放在这里。
+ * 宿主在主结构 reserved[5] 写 SHADEBAR_IPC_PROTOCOL_V2 表示扩展有效；
+ * 载荷据此判断新能力是否可用，旧宿主（不写标记）走原悬停逻辑。 */
+#define SHADEBAR_IPC_EXT_NAME    L"Local\\ShadeBar.Ipc.ext.v2"
+#define SHADEBAR_IPC_EXT_MAGIC   0x53425832u   /* "SBX2" */
+#define SHADEBAR_IPC_EXT_VERSION 1u
+#define SHADEBAR_IPC_PROTOCOL_V2 0x00020000u
+
 #define SHADEBAR_STATUS_IDLE    0
 #define SHADEBAR_STATUS_READY   1
 #define SHADEBAR_STATUS_FAILED  2
@@ -48,9 +56,26 @@ struct ShadeBarIpc {
      *              与 enabled 无关：着色关着也能单独隐藏标签，所以载荷不能
      *              把它放在 `if (enabled)` 分支里处理。
      * reserved[4] = 图标悬停背景色（0xAARRGGBB），透明度由宿主统一叠加。
-     * reserved[6] = 载荷活跃计数（主循环每轮 +1，宿主注入前探测）。
-     * reserved[5] 保留，保持 80 字节对齐。 */
+     * reserved[5] = 协议标记：等于 SHADEBAR_IPC_PROTOCOL_V2 时，扩展映射有效，
+     *               载荷按四态背景与图标边框处理；否则退回旧悬停逻辑。
+     * reserved[6] = 载荷活跃计数（主循环每轮 +1，宿主注入前探测）。 */
     unsigned int reserved[7];        /* 52..79 */
+};
+#pragma pack(pop)
+
+/* 扩展映射（64 字节）：四态图标背景与图标边框。
+ * 所有颜色均为宿主算好的最终 0xAARRGGBB（背景透明度已叠加）。 */
+#pragma pack(push, 4)
+struct ShadeBarIpcExt {
+    unsigned int magic;              /* 0   SHADEBAR_IPC_EXT_MAGIC */
+    unsigned int version;            /* 4   SHADEBAR_IPC_EXT_VERSION */
+    unsigned int defaultBg;          /* 8   图标默认背景 */
+    unsigned int selectedBg;         /* 12  图标选中背景 */
+    unsigned int attentionBg;        /* 16  图标通知背景 */
+    unsigned int borderHover;        /* 20  图标边框 · 悬停 */
+    unsigned int borderSelected;     /* 24  图标边框 · 选中 */
+    unsigned int flags;              /* 28  bit0 = 图标边框开关 */
+    unsigned int reserved[8];        /* 32..63 */
 };
 #pragma pack(pop)
 

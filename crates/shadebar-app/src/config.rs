@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 55;
+pub const SETTING_COUNT: usize = 69;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,28 +108,97 @@ pub enum SettingKey {
     S65,
     // 7.4 图标悬停背景透明度（1，S-66）——默认 50%，与系统悬停画刷一致。
     S66,
+    // 7.5 图标四态背景与图标边框（10，S-67 ~ S-76）——追加在末尾，缺项取默认（白/黑）。
+    S67,
+    S68,
+    S69,
+    S70,
+    S71,
+    S72,
+    S73,
+    S74,
+    S75,
+    S76,
+    // 7.6 其余三态背景透明度（3，S-77 ~ S-79）——默认 0%，与系统一致。
+    S77,
+    S78,
+    S79,
+    // 7.7 图标边框开关（1，S-80）——默认关。
+    S80,
 }
 
 impl SettingKey {
     /// 全部 55 项，按落盘顺序。
     pub const ALL: [Self; SETTING_COUNT] = [
-        Self::S01, Self::S02, Self::S03, Self::S04, Self::S05, Self::S06,
-        Self::S10, Self::S11, Self::S12, Self::S13, Self::S14, Self::S15, Self::S16,
-        Self::S17, Self::S18, Self::S19,
-        Self::S20, Self::S21, Self::S22, Self::S23,
-        Self::S30, Self::S31, Self::S32, Self::S33, Self::S34, Self::S35,
-        Self::S36, Self::S37,
-        Self::S40, Self::S41, Self::S42, Self::S43, Self::S44, Self::S45, Self::S46,
+        Self::S01,
+        Self::S02,
+        Self::S03,
+        Self::S04,
+        Self::S05,
+        Self::S06,
+        Self::S10,
+        Self::S11,
+        Self::S12,
+        Self::S13,
+        Self::S14,
+        Self::S15,
+        Self::S16,
+        Self::S17,
+        Self::S18,
+        Self::S19,
+        Self::S20,
+        Self::S21,
+        Self::S22,
+        Self::S23,
+        Self::S30,
+        Self::S31,
+        Self::S32,
+        Self::S33,
+        Self::S34,
+        Self::S35,
+        Self::S36,
+        Self::S37,
+        Self::S40,
+        Self::S41,
+        Self::S42,
+        Self::S43,
+        Self::S44,
+        Self::S45,
+        Self::S46,
         Self::S47,
-        Self::S48, Self::S49, Self::S50, Self::S51,
-        Self::S52, Self::S53, Self::S54, Self::S55, Self::S56, Self::S57,
-        Self::S58, Self::S59, Self::S60,
+        Self::S48,
+        Self::S49,
+        Self::S50,
+        Self::S51,
+        Self::S52,
+        Self::S53,
+        Self::S54,
+        Self::S55,
+        Self::S56,
+        Self::S57,
+        Self::S58,
+        Self::S59,
+        Self::S60,
         Self::S61,
         Self::S62,
         Self::S63,
         Self::S64,
         Self::S65,
         Self::S66,
+        Self::S67,
+        Self::S68,
+        Self::S69,
+        Self::S70,
+        Self::S71,
+        Self::S72,
+        Self::S73,
+        Self::S74,
+        Self::S75,
+        Self::S76,
+        Self::S77,
+        Self::S78,
+        Self::S79,
+        Self::S80,
     ];
 
     /// 值表下标。
@@ -143,29 +212,75 @@ impl SettingKey {
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
-            Self::S01 => "S-01", Self::S02 => "S-02", Self::S03 => "S-03",
-            Self::S04 => "S-04", Self::S05 => "S-05", Self::S06 => "S-06",
-            Self::S10 => "S-10", Self::S11 => "S-11", Self::S12 => "S-12",
-            Self::S13 => "S-13", Self::S14 => "S-14", Self::S15 => "S-15",
-            Self::S16 => "S-16", Self::S17 => "S-17", Self::S18 => "S-18",
-            Self::S19 => "S-19", Self::S20 => "S-20", Self::S21 => "S-21",
-            Self::S22 => "S-22", Self::S23 => "S-23", Self::S30 => "S-30",
-            Self::S31 => "S-31", Self::S32 => "S-32", Self::S33 => "S-33",
-            Self::S34 => "S-34", Self::S35 => "S-35", Self::S36 => "S-36",
-            Self::S37 => "S-37", Self::S40 => "S-40", Self::S41 => "S-41",
-            Self::S42 => "S-42", Self::S43 => "S-43", Self::S44 => "S-44",
-            Self::S45 => "S-45", Self::S46 => "S-46", Self::S47 => "S-47",
-            Self::S48 => "S-48", Self::S49 => "S-49", Self::S50 => "S-50",
+            Self::S01 => "S-01",
+            Self::S02 => "S-02",
+            Self::S03 => "S-03",
+            Self::S04 => "S-04",
+            Self::S05 => "S-05",
+            Self::S06 => "S-06",
+            Self::S10 => "S-10",
+            Self::S11 => "S-11",
+            Self::S12 => "S-12",
+            Self::S13 => "S-13",
+            Self::S14 => "S-14",
+            Self::S15 => "S-15",
+            Self::S16 => "S-16",
+            Self::S17 => "S-17",
+            Self::S18 => "S-18",
+            Self::S19 => "S-19",
+            Self::S20 => "S-20",
+            Self::S21 => "S-21",
+            Self::S22 => "S-22",
+            Self::S23 => "S-23",
+            Self::S30 => "S-30",
+            Self::S31 => "S-31",
+            Self::S32 => "S-32",
+            Self::S33 => "S-33",
+            Self::S34 => "S-34",
+            Self::S35 => "S-35",
+            Self::S36 => "S-36",
+            Self::S37 => "S-37",
+            Self::S40 => "S-40",
+            Self::S41 => "S-41",
+            Self::S42 => "S-42",
+            Self::S43 => "S-43",
+            Self::S44 => "S-44",
+            Self::S45 => "S-45",
+            Self::S46 => "S-46",
+            Self::S47 => "S-47",
+            Self::S48 => "S-48",
+            Self::S49 => "S-49",
+            Self::S50 => "S-50",
             Self::S51 => "S-51",
-            Self::S52 => "S-52", Self::S53 => "S-53", Self::S54 => "S-54",
-            Self::S55 => "S-55", Self::S56 => "S-56", Self::S57 => "S-57",
-            Self::S58 => "S-58", Self::S59 => "S-59", Self::S60 => "S-60",
+            Self::S52 => "S-52",
+            Self::S53 => "S-53",
+            Self::S54 => "S-54",
+            Self::S55 => "S-55",
+            Self::S56 => "S-56",
+            Self::S57 => "S-57",
+            Self::S58 => "S-58",
+            Self::S59 => "S-59",
+            Self::S60 => "S-60",
             Self::S61 => "S-61",
             Self::S62 => "S-62",
             Self::S63 => "S-63",
             Self::S64 => "S-64",
             Self::S65 => "S-65",
             Self::S66 => "S-66",
+            Self::S67 => "S-67",
+            Self::S68 => "S-68",
+            Self::S69 => "S-69",
+            Self::S70 => "S-70",
+            Self::S71 => "S-71",
+            Self::S72 => "S-72",
+            Self::S73 => "S-73",
+            Self::S74 => "S-74",
+            Self::S75 => "S-75",
+            Self::S76 => "S-76",
+            Self::S77 => "S-77",
+            Self::S78 => "S-78",
+            Self::S79 => "S-79",
+            Self::S80 => "S-80",
         }
     }
 
@@ -233,6 +348,23 @@ impl SettingKey {
             Self::S64 => SettingMeta::color(0xFFFF_FFFF),
             Self::S65 => SettingMeta::color(0xFF00_0000),
             Self::S66 => SettingMeta::slider(50, 0, 100, 1),
+            // 7.5 四态背景与图标边框：白/黑默认端色。
+            Self::S67 => SettingMeta::color(0xFFFF_FFFF),
+            Self::S68 => SettingMeta::color(0xFF00_0000),
+            Self::S69 => SettingMeta::color(0xFFFF_FFFF),
+            Self::S70 => SettingMeta::color(0xFF00_0000),
+            Self::S71 => SettingMeta::color(0xFFFF_FFFF),
+            Self::S72 => SettingMeta::color(0xFF00_0000),
+            Self::S73 => SettingMeta::color(0xFFFF_FFFF),
+            Self::S74 => SettingMeta::color(0xFF00_0000),
+            Self::S75 => SettingMeta::color(0xFFFF_FFFF),
+            Self::S76 => SettingMeta::color(0xFF00_0000),
+            // 7.6 其余三态背景透明度：默认 0%。
+            Self::S77 => SettingMeta::slider(0, 0, 100, 1),
+            Self::S78 => SettingMeta::slider(0, 0, 100, 1),
+            Self::S79 => SettingMeta::slider(0, 0, 100, 1),
+            // 7.7 图标边框开关：默认关。
+            Self::S80 => SettingMeta::toggle(0),
         }
     }
 
@@ -245,10 +377,28 @@ impl SettingKey {
     #[must_use]
     const fn normalize_color(self, value: i64) -> i64 {
         match self {
-            Self::S14 | Self::S15 | Self::S52 | Self::S53 | Self::S54 | Self::S55
-            | Self::S56 | Self::S57 | Self::S58 | Self::S59 | Self::S64 | Self::S65 => {
-                value | 0xFF00_0000
-            }
+            Self::S14
+            | Self::S15
+            | Self::S52
+            | Self::S53
+            | Self::S54
+            | Self::S55
+            | Self::S56
+            | Self::S57
+            | Self::S58
+            | Self::S59
+            | Self::S64
+            | Self::S65
+            | Self::S67
+            | Self::S68
+            | Self::S69
+            | Self::S70
+            | Self::S71
+            | Self::S72
+            | Self::S73
+            | Self::S74
+            | Self::S75
+            | Self::S76 => value | 0xFF00_0000,
             _ => value,
         }
     }
@@ -288,31 +438,79 @@ pub struct SettingMeta {
 
 impl SettingMeta {
     const fn toggle(def: i64) -> Self {
-        Self { kind: ControlKind::Toggle, default_value: def, min: 0, max: 1, step: 1 }
+        Self {
+            kind: ControlKind::Toggle,
+            default_value: def,
+            min: 0,
+            max: 1,
+            step: 1,
+        }
     }
     const fn slider(def: i64, min: i64, max: i64, step: i64) -> Self {
-        Self { kind: ControlKind::Slider, default_value: def, min, max, step }
+        Self {
+            kind: ControlKind::Slider,
+            default_value: def,
+            min,
+            max,
+            step,
+        }
     }
     const fn dropdown(def: i64, count: i64) -> Self {
-        Self { kind: ControlKind::Dropdown, default_value: def, min: 0, max: count - 1, step: 1 }
+        Self {
+            kind: ControlKind::Dropdown,
+            default_value: def,
+            min: 0,
+            max: count - 1,
+            step: 1,
+        }
     }
     const fn color(def: i64) -> Self {
-        Self { kind: ControlKind::Color, default_value: def, min: 0, max: 0xFFFF_FFFF, step: 1 }
+        Self {
+            kind: ControlKind::Color,
+            default_value: def,
+            min: 0,
+            max: 0xFFFF_FFFF,
+            step: 1,
+        }
     }
     const fn button() -> Self {
-        Self { kind: ControlKind::Button, default_value: 0, min: 0, max: 0, step: 0 }
+        Self {
+            kind: ControlKind::Button,
+            default_value: 0,
+            min: 0,
+            max: 0,
+            step: 0,
+        }
     }
     const fn readonly() -> Self {
-        Self { kind: ControlKind::ReadOnly, default_value: 0, min: 0, max: 0, step: 0 }
+        Self {
+            kind: ControlKind::ReadOnly,
+            default_value: 0,
+            min: 0,
+            max: 0,
+            step: 0,
+        }
     }
 
     /// 把任意输入钳到合法范围（NFR-16：字段越界回退，不崩溃）。
     #[must_use]
     pub const fn clamp(self, value: i64) -> i64 {
         match self.kind {
-            ControlKind::Toggle => if value != 0 { 1 } else { 0 },
+            ControlKind::Toggle => {
+                if value != 0 {
+                    1
+                } else {
+                    0
+                }
+            }
             ControlKind::Slider | ControlKind::Dropdown => {
-                let v = if value < self.min { self.min } else if value > self.max { self.max } else { value };
+                let v = if value < self.min {
+                    self.min
+                } else if value > self.max {
+                    self.max
+                } else {
+                    value
+                };
                 if self.step > 1 {
                     self.min + ((v - self.min) / self.step) * self.step
                 } else {
@@ -322,7 +520,11 @@ impl SettingMeta {
             ControlKind::Color => {
                 // 禁用全透明：alpha 最低 1。
                 let a = (value >> 24) & 0xFF;
-                if a == 0 { value | 0x0100_0000 } else { value & 0xFFFF_FFFF }
+                if a == 0 {
+                    value | 0x0100_0000
+                } else {
+                    value & 0xFFFF_FFFF
+                }
             }
             ControlKind::Button | ControlKind::ReadOnly => 0,
         }
@@ -551,7 +753,10 @@ mod tests {
         assert!(c.set(SettingKey::S16, 2400));
         assert!(c.set(SettingKey::S04, 2));
         let legacy = c.to_json().replacen("{\"schema\":1,", "{", 1);
-        assert!(!legacy.contains("\"schema\""), "构造的旧文件不该含 schema：{legacy}");
+        assert!(
+            !legacy.contains("\"schema\""),
+            "构造的旧文件不该含 schema：{legacy}"
+        );
         let back = Config::from_json(&legacy).expect("旧文件必须能读");
         for k in SettingKey::ALL {
             assert_eq!(back.get(k), c.get(k), "{} 读回后不一致", k.id());
@@ -602,7 +807,10 @@ mod tests {
 
     #[test]
     fn sanitize_clamps_out_of_range_values() {
-        let text = format!("{{\"version\":1,\"values\":[{}]}}", vec!["999999"; SETTING_COUNT].join(","));
+        let text = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            vec!["999999"; SETTING_COUNT].join(",")
+        );
         let parsed = Config::from_json(&text);
         assert!(parsed.is_some(), "structure valid");
         let Some(c) = parsed else {
@@ -642,7 +850,11 @@ mod tests {
     fn end_colours_are_forced_opaque_but_fill_colours_keep_alpha() {
         let mut c = Config::default();
         assert!(c.set(SettingKey::S14, 0x8012_3456));
-        assert_eq!(c.get(SettingKey::S14), 0xFF12_3456, "端色 alpha 必须收回 0xFF");
+        assert_eq!(
+            c.get(SettingKey::S14),
+            0xFF12_3456,
+            "端色 alpha 必须收回 0xFF"
+        );
         assert!(c.set(SettingKey::S15, 0x8011_2233));
         assert_eq!(c.get(SettingKey::S15), 0xFF11_2233);
         // alpha=0 的输入先被 clamp 抬到 1，再被规范化为 0xFF
@@ -669,7 +881,11 @@ mod tests {
         let mut c = Config::default();
         assert_eq!(c.get(SettingKey::S13), 0);
         assert!(c.set(SettingKey::S14, 0x8012_3456));
-        assert_eq!(c.get(SettingKey::S13), 1, "端色改动必须把颜色策略切到自定义");
+        assert_eq!(
+            c.get(SettingKey::S13),
+            1,
+            "端色改动必须把颜色策略切到自定义"
+        );
         // 值没变就不该动 S-13（避免用户什么都没改却被切策略）
         let mut d = Config::default();
         assert!(!d.set(SettingKey::S14, 0xFFFF_FFFF));
@@ -705,11 +921,22 @@ mod tests {
         // 把 S-62 那一位删掉，模拟 C 组时的 50 项文件。
         let marker = "\"values\"";
         let key_at = full.find(marker).expect("values");
-        let open = key_at + marker.len() + full[key_at + marker.len()..].find('[').expect("open") + 1;
+        let open =
+            key_at + marker.len() + full[key_at + marker.len()..].find('[').expect("open") + 1;
         let close = open + full[open..].find(']').expect("close");
-        let mut values: Vec<i64> = full[open..close].split(',').map(|t| t.trim().parse().expect("int")).collect();
+        let mut values: Vec<i64> = full[open..close]
+            .split(',')
+            .map(|t| t.trim().parse().expect("int"))
+            .collect();
         values.truncate(SETTING_COUNT - 1);
-        let legacy = format!("{{\"version\":1,\"values\":[{}]}}", values.iter().map(i64::to_string).collect::<Vec<_>>().join(","));
+        let legacy = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            values
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        );
         let back = Config::from_json(&legacy).expect("50 项旧文件必须能读");
         assert_eq!(back.get(SettingKey::S16), 2400);
         assert_eq!(back.get(SettingKey::S60), 70);

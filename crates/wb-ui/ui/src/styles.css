@@ -1199,6 +1199,15 @@ body {
   gap: 14px;
 }
 
+/* 行内透明度滑块：和两个色块同一行，宽度压窄避免挤掉色块。 */
+.swatch-pair .number-ctl {
+  width: 132px;
+}
+
+.swatch-pair .number-val {
+  min-width: 38px;
+}
+
 .swatch {
   display: flex;
   flex-direction: column;
