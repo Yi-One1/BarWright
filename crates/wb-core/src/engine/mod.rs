@@ -37,16 +37,16 @@ pub mod uia;
 
 pub use mask::{MaskKind, MaskRect, MaskSet};
 pub use sampler::{
-    Clock, ConfigSource, DecisionSink, DiagSink, DiagSnapshot, Judge, Judgement, LumaHistogram,
-    LoopReport, PowerSource, SampleOutcome, SampleStats, SamplerLoop, Side, SkipReason, Sleeper,
-    StopToken, TickOutcome, contrast_ratio, sample_once,
+    contrast_ratio, sample_once, Clock, ConfigSource, DecisionSink, DiagSink, DiagSnapshot, Judge,
+    Judgement, LoopReport, LumaHistogram, PowerSource, SampleOutcome, SampleStats, SamplerLoop,
+    Side, SkipReason, Sleeper, StopToken, TickOutcome,
 };
 pub use screen::{ScreenBuffer, ScreenInfo, ScreenSource};
 pub use taskbar::{
-    TaskbarGeom, TaskbarProbe, TaskbarSource, compute_sample_rect, is_taskbar_auto_hidden,
-    is_vertical, locate,
+    compute_sample_rect, is_taskbar_auto_hidden, is_vertical, locate, TaskbarGeom, TaskbarProbe,
+    TaskbarSource,
 };
-pub use uia::{ClockRectSource, UiaProbe, fallback_clock_rects, refresh_clock_rects};
+pub use uia::{fallback_clock_rects, refresh_clock_rects, ClockRectSource, UiaProbe};
 
 pub use windows::Win32::Foundation::RECT as RectPx;
 
@@ -829,7 +829,8 @@ impl Engine {
             self.geom = Some(geom);
             self.geometry_refreshes += 1;
             self.geometry_latency_ms = if was_known {
-                now.saturating_sub(prev_probe).min(DPI_RECOMPUTE_DEADLINE_MS)
+                now.saturating_sub(prev_probe)
+                    .min(DPI_RECOMPUTE_DEADLINE_MS)
             } else {
                 0
             };
@@ -871,8 +872,8 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::engine::testing::{
-        FakeClock, FakeConfig, FakeDecision, FakeDiag, FakePower, FakeScreen, FakeTaskbar,
-        FakeUia, TestSleeper, TestStop,
+        FakeClock, FakeConfig, FakeDecision, FakeDiag, FakePower, FakeScreen, FakeTaskbar, FakeUia,
+        TestSleeper, TestStop,
     };
     use std::sync::Arc;
 
@@ -891,7 +892,10 @@ mod tests {
             capacities[0] >= 2 && capacities[1] >= 4,
             "固定容量需覆盖多显示器与多遮罩场景"
         );
-        assert_eq!(capacities[0], 8, "MAX_SCREENS 变更需同步复核 TaskbarProbe 布局");
+        assert_eq!(
+            capacities[0], 8,
+            "MAX_SCREENS 变更需同步复核 TaskbarProbe 布局"
+        );
         assert_eq!(capacities[1], 32, "MAX_MASKS 变更需同步复核 MaskSet 布局");
     }
 
@@ -913,7 +917,10 @@ mod tests {
         assert!(rect_contains(&outer, &rect_px(10, 4, 290, 44)));
         assert!(!rect_contains(&outer, &rect_px(-1, 4, 290, 44)));
         assert!(rect_is_empty(&rect_px(10, 10, 10, 40)));
-        assert_eq!(rect_inflate(&rect_px(10, 10, 20, 20), 2), rect_px(8, 8, 22, 22));
+        assert_eq!(
+            rect_inflate(&rect_px(10, 10, 20, 20), 2),
+            rect_px(8, 8, 22, 22)
+        );
     }
 
     #[test]
@@ -1122,7 +1129,11 @@ mod tests {
             assert_eq!(out, TickOutcome::Skipped(SkipReason::Paused));
             rig.advance(1_000);
         }
-        assert_eq!(rig.engine.last_sample_ms(), frozen, "暂停期间时间戳不得更新");
+        assert_eq!(
+            rig.engine.last_sample_ms(),
+            frozen,
+            "暂停期间时间戳不得更新"
+        );
         rig.engine.resume();
         let _ = rig.tick();
         assert!(
@@ -1176,7 +1187,11 @@ mod tests {
             rig.engine.state(),
             EngineState::Suspended(SuspendReason::AutoHidden)
         );
-        assert_eq!(rig.decision.count(), published, "必须保持上次判定，不得新增发布");
+        assert_eq!(
+            rig.decision.count(),
+            published,
+            "必须保持上次判定，不得新增发布"
+        );
 
         rig.advance(1_000);
         rig.taskbar.set_auto_hide(false);
@@ -1207,7 +1222,10 @@ mod tests {
             rig.advance(1_000);
         }
         assert!(rig.engine.uia_in_fallback(), "应处于 fallback 状态");
-        assert!(rig.engine.masks().count() >= 2, "fallback 至少含时钟 + 日期两个矩形");
+        assert!(
+            rig.engine.masks().count() >= 2,
+            "fallback 至少含时钟 + 日期两个矩形"
+        );
         assert!(rig.decision.count() > 0, "功能不得降级：判定仍在发布");
     }
 
@@ -1250,7 +1268,10 @@ mod tests {
         let hover = MaskRect::new(rect_px(1650, 1040, 1680, 1060), MaskKind::Hover);
         let dll_count = rig.engine.note_colored_rects(&[hover]);
         assert_eq!(rig.engine.external_mask_count(), dll_count);
-        assert!(rig.engine.masks().count() > uia_only, "DLL 矩形应并入生效遮罩");
+        assert!(
+            rig.engine.masks().count() > uia_only,
+            "DLL 矩形应并入生效遮罩"
+        );
         assert!(rig.engine.masks().hits(1660, 1050));
 
         // 推进到下一次 UIA 刷新周期，快照覆盖后 DLL 矩形仍在。

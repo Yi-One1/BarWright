@@ -16,11 +16,7 @@ use std::path::{Path, PathBuf};
 /// # Errors
 ///
 /// 目录建不出来或任一文件复制失败时返回底层错误——调用方据此保持旧目录不动。
-pub fn copy_files(
-    from: &Path,
-    to: &Path,
-    pred: impl Fn(&OsStr) -> bool,
-) -> io::Result<usize> {
+pub fn copy_files(from: &Path, to: &Path, pred: impl Fn(&OsStr) -> bool) -> io::Result<usize> {
     std::fs::create_dir_all(to)?;
     let mut copied = 0usize;
     for entry in std::fs::read_dir(from)? {
@@ -215,7 +211,10 @@ fn canonical(path: &Path) -> PathBuf {
     if let Ok(c) = path.canonicalize() {
         return c;
     }
-    match (path.parent().and_then(|p| p.canonicalize().ok()), path.file_name()) {
+    match (
+        path.parent().and_then(|p| p.canonicalize().ok()),
+        path.file_name(),
+    ) {
         (Some(parent), Some(name)) => parent.join(name),
         _ => path.to_path_buf(),
     }
@@ -245,11 +244,18 @@ mod tests {
 
         let pred = |name: &OsStr| name != OsStr::new("barwright-app.exe");
         assert_eq!(copy_files(&from, &to, pred).expect("复制必须成功"), 3);
-        for name in ["config.json", "barwright-runtime.log", "ShadeBarTap_v0.4.0_x.dll"] {
+        for name in [
+            "config.json",
+            "barwright-runtime.log",
+            "ShadeBarTap_v0.4.0_x.dll",
+        ] {
             assert!(to.join(name).is_file(), "{name} 必须被复制");
             assert!(from.join(name).is_file(), "复制不得删除源文件");
         }
-        assert!(!to.join("barwright-app.exe").exists(), "exe 不在谓词里，不许抄");
+        assert!(
+            !to.join("barwright-app.exe").exists(),
+            "exe 不在谓词里，不许抄"
+        );
         let _ = std::fs::remove_dir_all(&from);
         let _ = std::fs::remove_dir_all(&to);
     }

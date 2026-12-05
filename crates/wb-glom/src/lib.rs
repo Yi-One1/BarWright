@@ -172,9 +172,7 @@ mod tests {
         assert_eq!(availability_for(Some(26300)), Availability::Ready);
         assert_eq!(
             availability_for(Some(22621)),
-            Availability::Unsupported(
-                "需要 Windows 11 23H2（内部版本 22631）或更高版本"
-            )
+            Availability::Unsupported("需要 Windows 11 23H2（内部版本 22631）或更高版本")
         );
         let reason = availability_for(Some(19045)).describe();
         assert!(reason.contains("23H2"), "原因需给出所需版本：{reason}");

@@ -22,13 +22,13 @@
 use std::time::Instant;
 
 use crate::color::Rgba;
-use crate::engine::{
-    EngineConfig, MAX_CONSECUTIVE_BAD_FRAMES, MIN_VALID_PX, SINGLE_SAMPLE_BUDGET_US,
-    SuspendReason, TaskbarGeom, rect_intersection,
-};
 use crate::engine::mask::MaskSet;
-use crate::engine::screen::{ScreenBuffer, ScreenSource, checked_frame_size};
+use crate::engine::screen::{checked_frame_size, ScreenBuffer, ScreenSource};
 use crate::engine::taskbar::compute_sample_rect;
+use crate::engine::{
+    rect_intersection, EngineConfig, SuspendReason, TaskbarGeom, MAX_CONSECUTIVE_BAD_FRAMES,
+    MIN_VALID_PX, SINGLE_SAMPLE_BUDGET_US,
+};
 use crate::error::{SbError, SbResult};
 
 // ---------------------------------------------------------------------------
@@ -552,7 +552,9 @@ pub fn sample_once(
         return Ok(SampleOutcome::Skipped(SkipReason::FullyMasked));
     }
     if valid_px < MIN_VALID_PX {
-        return Ok(SampleOutcome::Skipped(SkipReason::RegionTooSmall { valid_px }));
+        return Ok(SampleOutcome::Skipped(SkipReason::RegionTooSmall {
+            valid_px,
+        }));
     }
     let (_, h) = match checked_frame_size(&clipped) {
         Some(s) => s,
@@ -834,12 +836,7 @@ impl SamplerLoop {
 
         let start = Instant::now();
         let result = sample_once(
-            ctx.screen,
-            ctx.buffer,
-            ctx.hist,
-            ctx.masks,
-            ctx.geom,
-            ctx.cfg,
+            ctx.screen, ctx.buffer, ctx.hist, ctx.masks, ctx.geom, ctx.cfg,
         );
         let cost_us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         self.report.note_cost(cost_us);
@@ -883,9 +880,13 @@ impl SamplerLoop {
             seq: self.last_judgement.map_or(0, |j| j.seq),
             rep_color: match outcome {
                 TickOutcome::Sampled(s) => s.rep_color,
-                _ => self.last_judgement.map_or(Rgba::opaque(0, 0, 0), |j| j.color),
+                _ => self
+                    .last_judgement
+                    .map_or(Rgba::opaque(0, 0, 0), |j| j.color),
             },
-            decision_color: self.last_judgement.map_or(Rgba::opaque(0, 0, 0), |j| j.color),
+            decision_color: self
+                .last_judgement
+                .map_or(Rgba::opaque(0, 0, 0), |j| j.color),
             y_milli: self.report.summary_fields(0).y_milli,
             contrast_milli: self
                 .last_judgement
@@ -903,12 +904,12 @@ impl SamplerLoop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::testing::{
-        FakeClock, FakeConfig, FakeDecision, FakeDiag, FakePower, FakeScreen, FakeTaskbar,
-        FakeUia, TestSleeper, TestStop, alloc_count, reset_alloc_count,
-    };
     use crate::engine::mask::MaskRect;
     use crate::engine::taskbar::locate;
+    use crate::engine::testing::{
+        alloc_count, reset_alloc_count, FakeClock, FakeConfig, FakeDecision, FakeDiag, FakePower,
+        FakeScreen, FakeTaskbar, FakeUia, TestSleeper, TestStop,
+    };
     use crate::engine::{Engine, EngineDeps};
     use std::sync::Arc;
 
@@ -957,7 +958,10 @@ mod tests {
     #[test]
     fn wcag_contrast_black_white_is_21() {
         let c = contrast_ratio(Rgba::opaque(0, 0, 0), Rgba::opaque(255, 255, 255));
-        assert!((c - 21.0).abs() < 1e-3, "WCAG 黑白对比度应为 21:1，实际 {c}");
+        assert!(
+            (c - 21.0).abs() < 1e-3,
+            "WCAG 黑白对比度应为 21:1，实际 {c}"
+        );
         assert!((contrast_ratio(Rgba::opaque(0, 0, 0), Rgba::opaque(0, 0, 0)) - 1.0).abs() < 1e-6);
     }
 
@@ -975,7 +979,11 @@ mod tests {
         }
         let stats = hist.finish().expect("统计量");
         assert_eq!(stats.p50, 0, "P50 必须仍落在黑桶");
-        assert!(stats.rep_color.r <= 2, "代表色偏移 ≤2/255：{:?}", stats.rep_color);
+        assert!(
+            stats.rep_color.r <= 2,
+            "代表色偏移 ≤2/255：{:?}",
+            stats.rep_color
+        );
         assert!(stats.y <= 0.05, "A-28：Y 仍 ≤0.05");
         assert!(stats.outlier_ratio <= 0.25, "异常比例应约 20%");
     }
@@ -1180,7 +1188,10 @@ mod tests {
             .build();
             let out = loop_state.tick(&mut ctx);
             if i < 4 {
-                assert_eq!(out, TickOutcome::Skipped(SkipReason::BitBltFailed { code: 87 }));
+                assert_eq!(
+                    out,
+                    TickOutcome::Skipped(SkipReason::BitBltFailed { code: 87 })
+                );
             } else {
                 assert_eq!(out, TickOutcome::Skipped(SkipReason::BadFrameBurst));
             }

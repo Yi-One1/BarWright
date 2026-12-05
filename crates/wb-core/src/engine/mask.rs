@@ -13,8 +13,8 @@
 //! 所有坐标都是**物理像素**（§11.4 铁律）。
 
 use crate::engine::{
-    MAX_MASKS, MASK_INFLATE_PX, RectPx, rect_area, rect_contains, rect_inflate, rect_intersection,
-    rect_is_empty, rect_px, rect_touches, rect_union,
+    rect_area, rect_contains, rect_inflate, rect_intersection, rect_is_empty, rect_px,
+    rect_touches, rect_union, RectPx, MASK_INFLATE_PX, MAX_MASKS,
 };
 
 /// 遮罩来源，仅用于日志与诊断（不影响命中逻辑）。
@@ -174,11 +174,7 @@ impl MaskSet {
     #[must_use]
     pub fn hits(&self, x: i32, y: i32) -> bool {
         for r in self.rects() {
-            if x >= r.rect.left
-                && x < r.rect.right
-                && y >= r.rect.top
-                && y < r.rect.bottom
-            {
+            if x >= r.rect.left && x < r.rect.right && y >= r.rect.top && y < r.rect.bottom {
                 return true;
             }
         }
@@ -216,9 +212,7 @@ impl MaskSet {
     /// 采样矩形是否完整落在某个遮罩内（诊断用）。
     #[must_use]
     pub fn sample_is_inside_mask(&self, sample: &RectPx) -> bool {
-        self.rects()
-            .iter()
-            .any(|r| rect_contains(&r.rect, sample))
+        self.rects().iter().any(|r| rect_contains(&r.rect, sample))
     }
 }
 

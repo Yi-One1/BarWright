@@ -100,5 +100,7 @@ fn browse(title: &str) -> Result<Option<PathBuf>, String> {
     if len == 0 {
         return Ok(None);
     }
-    Ok(Some(PathBuf::from(std::ffi::OsString::from_wide(&buf[..len]))))
+    Ok(Some(PathBuf::from(std::ffi::OsString::from_wide(
+        &buf[..len],
+    ))))
 }

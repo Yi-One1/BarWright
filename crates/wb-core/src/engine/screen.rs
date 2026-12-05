@@ -14,7 +14,7 @@
 //! （§11.9 统一出口）。
 
 use crate::engine::{
-    RectPx, rect_area, rect_height, rect_intersection, rect_is_empty, rect_px, rect_width,
+    rect_area, rect_height, rect_intersection, rect_is_empty, rect_px, rect_width, RectPx,
 };
 use crate::error::{SbError, SbResult};
 
@@ -101,9 +101,9 @@ impl ScreenBuffer {
             return Err(SbError::SampleRegionTooSmall { valid_px: 0 });
         }
         let stride = bgra_stride(width);
-        let total = stride.checked_mul(height as usize).ok_or(
-            SbError::SampleRegionTooSmall { valid_px: 0 },
-        )?;
+        let total = stride
+            .checked_mul(height as usize)
+            .ok_or(SbError::SampleRegionTooSmall { valid_px: 0 })?;
         if self.width == width && self.height == height && self.bytes.len() >= total {
             return Ok(());
         }
@@ -269,7 +269,11 @@ pub fn thumbnail_into(buffer: &ScreenBuffer, out: &mut [u32], tw: usize, th: usi
             if i + 3 >= row.len() {
                 return false;
             }
-            let (b, g, r) = (u32::from(row[i]), u32::from(row[i + 1]), u32::from(row[i + 2]));
+            let (b, g, r) = (
+                u32::from(row[i]),
+                u32::from(row[i + 1]),
+                u32::from(row[i + 2]),
+            );
             out[dy * tw + dx] = 0xFF00_0000 | (r << 16) | (g << 8) | b;
         }
     }
@@ -307,7 +311,7 @@ pub fn as_bitblt_failure(err: SbError) -> SbError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::testing::{FakeScreen, alloc_count, reset_alloc_count};
+    use crate::engine::testing::{alloc_count, reset_alloc_count, FakeScreen};
 
     #[test]
     fn buffer_ensure_only_allocates_on_size_change() {
@@ -428,7 +432,10 @@ mod tests {
             .count();
         let total = 300 * 48;
         let pct = white * 100 / total;
-        assert!((15..=25).contains(&pct), "白像素占比应接近 20%，实际 {pct}%");
+        assert!(
+            (15..=25).contains(&pct),
+            "白像素占比应接近 20%，实际 {pct}%"
+        );
     }
 
     #[test]

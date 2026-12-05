@@ -7,21 +7,19 @@
 //! 真实 Win32 / COM 实现由 T04 在主进程注入；本文件不触碰任何平台 API。
 
 use std::cell::Cell;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use crate::color::Rgba;
-use crate::engine::{
-    EngineConfig, MaskKind, MaskRect, MaskSet, RectPx, SuspendReason, rect_px,
-};
 use crate::engine::mask::MaskKind as MaskKindAlias;
 use crate::engine::sampler::{
     Clock, ConfigSource, DecisionSink, DiagSink, DiagSnapshot, Judgement, PowerSource, Sleeper,
     StopToken,
 };
-use crate::engine::screen::{ScreenBuffer, ScreenInfo, ScreenSource, checked_frame_size};
+use crate::engine::screen::{checked_frame_size, ScreenBuffer, ScreenInfo, ScreenSource};
 use crate::engine::taskbar::{TaskbarProbe, TaskbarSource};
 use crate::engine::uia::{ClockRectSource, UIA_UNAVAILABLE_HR};
+use crate::engine::{rect_px, EngineConfig, MaskKind, MaskRect, MaskSet, RectPx, SuspendReason};
 use crate::error::{SbError, SbResult};
 
 // ---------------------------------------------------------------------------
@@ -161,7 +159,9 @@ impl FakeConfig {
     /// 以配置快照建立。
     #[must_use]
     pub const fn new(cfg: EngineConfig) -> Self {
-        Self { cfg: Cell::new(cfg) }
+        Self {
+            cfg: Cell::new(cfg),
+        }
     }
 
     /// 改采样间隔（自动递增版本号，模拟 A-10 配置变更）。

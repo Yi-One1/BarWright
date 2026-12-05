@@ -18,22 +18,21 @@
 //! `IUIAutomation2::SetConnectionTimeout(350)` 是 COM 层自身的连接超时，
 //! 与上面的看门狗构成双保险。
 
-
 // 说明：本模块同时服务「正式 release 的 EngineSession」与「verify 取证档」。
 // 关闭 verify 时，仅供取证档使用的访问器/字段会变成 dead_code；它们不是废代码，
 // 在 --features verify 构建与 cargo test 中都被真实调用。故只在非 verify 构建放宽该 lint。
 #![cfg_attr(not(feature = "verify"), allow(dead_code))]
 
-use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use wb_core::engine::{MaskKind, MaskRect, MaskSet};
 use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-    CoUninitialize,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER,
+    COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, CUIAutomation8, IUIAutomation2, IUIAutomationCondition, IUIAutomationElement,
@@ -102,7 +101,9 @@ impl UiaClockRectSource {
     /// 取诊断日志（元素命中详情，含 RECT，供 T02.3 判据①证据）。
     #[must_use]
     pub fn diagnostics(&self) -> Vec<String> {
-        self.diagnostics.lock().map_or_else(|_| Vec::new(), |d| d.clone())
+        self.diagnostics
+            .lock()
+            .map_or_else(|_| Vec::new(), |d| d.clone())
     }
 
     /// MTA 线程是否已成功启动。
@@ -115,8 +116,7 @@ impl UiaClockRectSource {
     fn query(&mut self, hwnd: usize) -> SbResult<Vec<MaskRect>> {
         let started = std::time::Instant::now();
         let result = self.query_inner(hwnd);
-        self.last_elapsed_ms =
-            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.last_elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         result
     }
 
@@ -128,7 +128,13 @@ impl UiaClockRectSource {
             });
         };
         let (reply_tx, reply_rx) = mpsc::channel();
-        if tx.send(UiaRequest { hwnd, reply: reply_tx }).is_err() {
+        if tx
+            .send(UiaRequest {
+                hwnd,
+                reply: reply_tx,
+            })
+            .is_err()
+        {
             return Err(SbError::UiaUnavailable {
                 hr: HR_UIA_ELEMENT_NOT_AVAILABLE,
             });
@@ -167,8 +173,8 @@ impl Drop for UiaClockRectSource {
 
 /// 只读查找 `Shell_TrayWnd`（失败返回 0，worker 会用 root 元素兜底）。
 fn find_shell_tray() -> usize {
-    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
     use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
     let class = HSTRING::from("Shell_TrayWnd");
     // SAFETY: 纯查询；class 在调用期间存活。
     match unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()) } {
@@ -182,7 +188,10 @@ fn uia_worker(rx: Receiver<UiaRequest>, diagnostics: Arc<Mutex<Vec<String>>>) {
     // SAFETY: 本线程独占 COM 单元；MTA 与 §3.1 一致。
     let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     if init.is_err() {
-        push_diag(&diagnostics, format!("CoInitializeEx failed hr=0x{:08X}", init.0 as u32));
+        push_diag(
+            &diagnostics,
+            format!("CoInitializeEx failed hr=0x{:08X}", init.0 as u32),
+        );
         // 仍然 drain 请求，逐个返回失败，避免主线程永久等待。
         while let Ok(req) = rx.recv() {
             let _ = req.reply.send(Err(init.0));
@@ -194,7 +203,11 @@ fn uia_worker(rx: Receiver<UiaRequest>, diagnostics: Arc<Mutex<Vec<String>>>) {
     // 曾返回 REGDB_E_CLASSNOTREG，但 `CUIAutomation8`/`CLSCTX_INPROC_SERVER`
     // 常可成功。每组的 HRESULT 都写进诊断日志；全部失败即让 core 走
     // 固定几何 fallback（功能不降级），绝不用假矩形冒充 UIA 命中。
-    let attempts: [(windows::core::GUID, windows::Win32::System::Com::CLSCTX, &str); 4] = [
+    let attempts: [(
+        windows::core::GUID,
+        windows::Win32::System::Com::CLSCTX,
+        &str,
+    ); 4] = [
         (CUIAutomation, CLSCTX_ALL, "CUIAutomation/CLSCTX_ALL"),
         (
             CUIAutomation,
@@ -219,7 +232,10 @@ fn uia_worker(rx: Receiver<UiaRequest>, diagnostics: Arc<Mutex<Vec<String>>>) {
             }
             Err(e) => push_diag(
                 &diagnostics,
-                format!("CoCreateInstance failed [{label}] hr=0x{:08X}", e.code().0 as u32),
+                format!(
+                    "CoCreateInstance failed [{label}] hr=0x{:08X}",
+                    e.code().0 as u32
+                ),
             ),
         }
     }
@@ -269,9 +285,8 @@ fn query_rects(
     // SAFETY: 所有 COM 引用在本函数栈帧内使用完即弃（§11.10）。
     unsafe {
         // CreateTrueCondition 返回一个 condition，只在本次 FindAll 中使用。
-        let condition: IUIAutomationCondition = automation
-            .CreateTrueCondition()
-            .map_err(|e| e.code().0)?;
+        let condition: IUIAutomationCondition =
+            automation.CreateTrueCondition().map_err(|e| e.code().0)?;
 
         let root: IUIAutomationElement = if hwnd == 0 {
             automation.GetRootElement()
@@ -284,7 +299,10 @@ fn query_rects(
             .FindAll(TreeScope_Descendants, &condition)
             .map_err(|e| e.code().0)?;
         let len = children.Length().map_err(|e| e.code().0)?.min(MAX_ELEMENTS);
-        push_diag(diagnostics, format!("UIA descendants enumerated: {len} (cap {MAX_ELEMENTS})"));
+        push_diag(
+            diagnostics,
+            format!("UIA descendants enumerated: {len} (cap {MAX_ELEMENTS})"),
+        );
 
         let mut hits: Vec<MaskRect> = Vec::new();
         for i in 0..len {
@@ -349,7 +367,8 @@ fn classify(
         || lower_class.contains("date");
 
     // 时间文本形如 "14:32" / "14:32:07"；日期文本含 "/" 或 "-" 与数字。
-    let looks_like_time = name.contains(':') && name.chars().filter(char::is_ascii_digit).count() >= 3;
+    let looks_like_time =
+        name.contains(':') && name.chars().filter(char::is_ascii_digit).count() >= 3;
     let looks_like_date = name.contains('/') || (name.contains('-') && name.len() >= 8);
 
     // 托盘区文字控件兜底：小矩形、位于任务栏右侧、Text 类型。
@@ -393,15 +412,24 @@ mod tests {
     #[test]
     fn classify_matches_known_xaml_automation_ids() {
         let r = rect_px(1700, 1036, 1830, 1060);
-        assert_eq!(classify("", "TimeInnerTextBlock", "", true, &r), Some(MaskKind::Clock));
-        assert_eq!(classify("", "DateInnerTextBlock", "", true, &r), Some(MaskKind::Date));
+        assert_eq!(
+            classify("", "TimeInnerTextBlock", "", true, &r),
+            Some(MaskKind::Clock)
+        );
+        assert_eq!(
+            classify("", "DateInnerTextBlock", "", true, &r),
+            Some(MaskKind::Date)
+        );
     }
 
     #[test]
     fn classify_matches_time_and_date_text() {
         let r = rect_px(1700, 1036, 1830, 1060);
         assert_eq!(classify("14:32", "", "", true, &r), Some(MaskKind::Clock));
-        assert_eq!(classify("2026/11/11", "", "", true, &r), Some(MaskKind::Date));
+        assert_eq!(
+            classify("2026/11/11", "", "", true, &r),
+            Some(MaskKind::Date)
+        );
     }
 
     #[test]

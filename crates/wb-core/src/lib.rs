@@ -229,7 +229,11 @@ mod tests {
     #[test]
     fn version_is_three_part_semver() {
         let parts: Vec<&str> = VERSION.split('.').collect();
-        assert_eq!(parts.len(), 3, "VERSION 必须是 major.minor.patch：{VERSION}");
+        assert_eq!(
+            parts.len(),
+            3,
+            "VERSION 必须是 major.minor.patch：{VERSION}"
+        );
         for p in parts {
             assert!(p.parse::<u32>().is_ok(), "VERSION 段必须是数字：{p}");
         }

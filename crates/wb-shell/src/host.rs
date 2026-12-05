@@ -16,9 +16,9 @@ use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, HMENU, MSG,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW,
     PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetWindowLongPtrW,
-    TranslateMessage, GWLP_USERDATA, WM_APP, WM_COMMAND, WM_DESTROY, WNDCLASSW,
+    TranslateMessage, GWLP_USERDATA, HMENU, MSG, WM_APP, WM_COMMAND, WM_DESTROY, WNDCLASSW,
 };
 
 pub use windows::Win32::Foundation::HWND as HostHwnd;
@@ -181,12 +181,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     // SAFETY: 指针由 run 写入，处理期间不会被替换。
     let raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut Handler;
     if !raw.is_null() {
-        if let Some(message) = classify(
-            msg,
-            wp,
-            lp,
-            TASKBAR_CREATED.load(Ordering::Relaxed),
-        ) {
+        if let Some(message) = classify(msg, wp, lp, TASKBAR_CREATED.load(Ordering::Relaxed)) {
             // SAFETY: raw 非空且指向 run 持有的处理函数。
             let action = catch_unwind(AssertUnwindSafe(|| unsafe { (*raw)(message) }))
                 .unwrap_or(HostAction::Exit);
@@ -285,7 +280,11 @@ mod tests {
     #[test]
     fn unrelated_messages_are_ignored() {
         for msg in [WM_DESTROY, WM_APP, 0x0010] {
-            assert_eq!(classify(msg, WPARAM(0), LPARAM(0), 0), None, "msg={msg:#06X}");
+            assert_eq!(
+                classify(msg, WPARAM(0), LPARAM(0), 0),
+                None,
+                "msg={msg:#06X}"
+            );
         }
     }
 

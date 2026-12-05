@@ -75,12 +75,7 @@ pub const fn adler32(bytes: &[u8]) -> u32 {
 /// 把 32 位整数写成大端 4 字节。
 #[must_use]
 const fn be32(v: u32) -> [u8; 4] {
-    [
-        (v >> 24) as u8,
-        (v >> 16) as u8,
-        (v >> 8) as u8,
-        v as u8,
-    ]
+    [(v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8]
 }
 
 /// 追加一个 PNG chunk：`length(4) + type(4) + data + crc(4)`。
@@ -200,11 +195,7 @@ pub fn draw_rect(bgra: &mut [u8], width: u32, height: u32, mark: &Mark) {
     let t = mark.thickness as i32;
     for y in y0..y1 {
         for x in x0..x1 {
-            let on_border = t <= 1
-                || x - x0 < t
-                || x1 - 1 - x < t
-                || y - y0 < t
-                || y1 - 1 - y < t;
+            let on_border = t <= 1 || x - x0 < t || x1 - 1 - x < t || y - y0 < t || y1 - 1 - y < t;
             if mark.thickness == 0 || on_border {
                 let off = ((y as usize).saturating_mul(width as usize))
                     .saturating_add(x as usize)
@@ -238,8 +229,8 @@ mod tests {
         };
         let mut off = 8usize; // skip signature
         while off + 12 <= png.len() {
-            let len = u32::from_be_bytes([png[off], png[off + 1], png[off + 2], png[off + 3]])
-                as usize;
+            let len =
+                u32::from_be_bytes([png[off], png[off + 1], png[off + 2], png[off + 3]]) as usize;
             let chunk_start = off + 4;
             let data_start = chunk_start + 4;
             let data_end = data_start + len;
@@ -332,6 +323,9 @@ mod tests {
             thickness: 0,
         };
         draw_rect(&mut buf, 4, 4, &offscreen);
-        assert!(buf.as_chunks::<4>().0.iter().all(|p| p[0] == 1), "越界矩形不得改动缓冲");
+        assert!(
+            buf.as_chunks::<4>().0.iter().all(|p| p[0] == 1),
+            "越界矩形不得改动缓冲"
+        );
     }
 }

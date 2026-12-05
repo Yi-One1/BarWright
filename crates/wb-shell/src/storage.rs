@@ -196,11 +196,7 @@ pub fn prepare(policy: &Policy) -> PathBuf {
 
     note(
         policy,
-        &format!(
-            "数据目录：{}（来源：{}）",
-            dir.display(),
-            source.describe()
-        ),
+        &format!("数据目录：{}（来源：{}）", dir.display(), source.describe()),
     );
     dir
 }
@@ -412,12 +408,7 @@ mod tests {
     /// 没有指针时用 exe 所在目录。
     #[test]
     fn choose_uses_exe_dir_without_pointer() {
-        let (dir, source) = choose(
-            None,
-            Some(path(r"C:\App")),
-            path(r"C:\Fallback"),
-            |_| true,
-        );
+        let (dir, source) = choose(None, Some(path(r"C:\App")), path(r"C:\Fallback"), |_| true);
         assert_eq!(dir, path(r"C:\App"));
         assert_eq!(source, Source::ExeDir);
     }

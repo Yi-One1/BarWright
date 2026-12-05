@@ -19,18 +19,16 @@
 use std::path::{Path, PathBuf};
 
 use wb_core::engine::{
-    EngineConfig, RegionCfg, SINGLE_SAMPLE_BUDGET_US, SAMPLE_RECT_TOLERANCE_PX, ScreenBuffer,
-    ScreenSource, Side, TaskbarGeom, compute_sample_rect, rect_contains, rect_height, rect_width,
-    screen::clip_rect_to_screens,
+    compute_sample_rect, rect_contains, rect_height, rect_width, screen::clip_rect_to_screens,
+    EngineConfig, RegionCfg, ScreenBuffer, ScreenSource, Side, TaskbarGeom,
+    SAMPLE_RECT_TOLERANCE_PX, SINGLE_SAMPLE_BUDGET_US,
 };
 use wb_core::SbResult;
 
-use crate::engine::platform::{
-    RecordingDiagSink, logical_cpu_count, process_cpu_100ns,
-};
-use crate::engine::png::{Mark, draw_rect, encode_bgra_png};
-use crate::engine::screen::{GdiScreenSource, pixel_at};
-use crate::engine::visual::{ProbeMode, ProbeWindow, map_rect_to_panel};
+use crate::engine::platform::{logical_cpu_count, process_cpu_100ns, RecordingDiagSink};
+use crate::engine::png::{draw_rect, encode_bgra_png, Mark};
+use crate::engine::screen::{pixel_at, GdiScreenSource};
+use crate::engine::visual::{map_rect_to_panel, ProbeMode, ProbeWindow};
 use crate::engine::EngineSession;
 
 /// 取证时长档位。
@@ -218,7 +216,10 @@ fn mean_rgb(bytes: &[u8]) -> (u8, u8, u8) {
 }
 
 /// 抓一小块真实屏幕并返回平均色（不写文件）。
-fn sample_mean(screen: &mut GdiScreenSource, rect: &wb_core::engine::RectPx) -> SbResult<(u8, u8, u8)> {
+fn sample_mean(
+    screen: &mut GdiScreenSource,
+    rect: &wb_core::engine::RectPx,
+) -> SbResult<(u8, u8, u8)> {
     let w = rect_width(rect).max(1) as u32;
     let h = rect_height(rect).max(1) as u32;
     let mut buffer = ScreenBuffer::new();
@@ -228,7 +229,10 @@ fn sample_mean(screen: &mut GdiScreenSource, rect: &wb_core::engine::RectPx) -> 
 }
 
 /// 取采样区中心像素的 `#RRGGBB`（区域基线的像素级证据）。
-fn center_pixel_hex(screen: &mut GdiScreenSource, rect: &wb_core::engine::RectPx) -> Option<String> {
+fn center_pixel_hex(
+    screen: &mut GdiScreenSource,
+    rect: &wb_core::engine::RectPx,
+) -> Option<String> {
     let w = rect_width(rect).max(1) as u32;
     let h = rect_height(rect).max(1) as u32;
     let mut buffer = ScreenBuffer::new();
@@ -326,7 +330,8 @@ fn verify_a02(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
     let mut shot: Option<PathBuf> = None;
     match sample {
         None => {
-            reason = "采样矩形不可用（自动隐藏/竖向任务栏/托盘退化）；本次真机环境下 A-02 未取得".to_string();
+            reason = "采样矩形不可用（自动隐藏/竖向任务栏/托盘退化）；本次真机环境下 A-02 未取得"
+                .to_string();
             log.push("compute_sample_rect returned None".to_string());
         }
         Some(s) => {
@@ -347,19 +352,13 @@ fn verify_a02(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
             metrics.push(("usable", geom.is_usable().to_string()));
             log.push(format!(
                 "sample_rect=({},{})-({},{}) contained={} error_px={} tolerance_px={}",
-                s.left,
-                s.top,
-                s.right,
-                s.bottom,
-                contained,
-                overflow,
-                SAMPLE_RECT_TOLERANCE_PX
+                s.left, s.top, s.right, s.bottom, contained, overflow, SAMPLE_RECT_TOLERANCE_PX
             ));
 
             // 可视化截图：真实屏幕托盘区 + 三类标注框（黄=tray, 红=sample, 青=遮罩）。
             let mut screen = GdiScreenSource::new();
-            let capture = clip_rect_to_screens(&info.tray_rect, &info.monitors)
-                .unwrap_or(info.tray_rect);
+            let capture =
+                clip_rect_to_screens(&info.tray_rect, &info.monitors).unwrap_or(info.tray_rect);
             let mut marks = vec![Mark {
                 rect: info.tray_rect,
                 color: [255, 220, 60, 255],
@@ -393,10 +392,24 @@ fn verify_a02(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
             let sample_panel = map_rect_to_panel(&s, 40, 210, 600, 120);
             let lines = vec![
                 "ShadeBar T04 / A-02 geometry evidence".to_string(),
-                format!("tray=({},{})-({},{})", info.tray_rect.left, info.tray_rect.top, info.tray_rect.right, info.tray_rect.bottom),
+                format!(
+                    "tray=({},{})-({},{})",
+                    info.tray_rect.left,
+                    info.tray_rect.top,
+                    info.tray_rect.right,
+                    info.tray_rect.bottom
+                ),
                 format!("sample=({},{})-({},{})", s.left, s.top, s.right, s.bottom),
-                format!("error={}px tolerance={}px contained={}", overflow, SAMPLE_RECT_TOLERANCE_PX, contained),
-                format!("dpi={} monitors={} real_tray={}", info.dpi, info.monitors.len(), found_real_tray),
+                format!(
+                    "error={}px tolerance={}px contained={}",
+                    overflow, SAMPLE_RECT_TOLERANCE_PX, contained
+                ),
+                format!(
+                    "dpi={} monitors={} real_tray={}",
+                    info.dpi,
+                    info.monitors.len(),
+                    found_real_tray
+                ),
             ];
             if let Ok(panel) = ProbeWindow::show(
                 ProbeMode::Panel {
@@ -434,7 +447,8 @@ fn verify_a02(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
                 obtained = true;
                 reason = "ok".to_string();
             } else if !found_real_tray {
-                reason = "未找到真实 TrayNotifyWnd（仅几何近似），按纪律不得声称 A-02 通过".to_string();
+                reason =
+                    "未找到真实 TrayNotifyWnd（仅几何近似），按纪律不得声称 A-02 通过".to_string();
             } else if !contained {
                 reason = "采样矩形未 100% 落在 TrayNotifyWnd 内".to_string();
             } else {
@@ -512,11 +526,7 @@ fn capture_plain(
 /// 自建诊断面板在 DWM 重定向表面下无法被 `GetDC(hwnd)` 抓到（真机实测），
 /// 因此这两项的主截图改用**与 A-02 相同的真实屏幕 + 标注**路径：像素来自
 /// 真实 `BitBlt(GetDC(NULL))`，不依赖窗口合成。
-fn real_screen_shot(
-    session: &EngineSession,
-    out_dir: &Path,
-    name: &str,
-) -> Option<PathBuf> {
+fn real_screen_shot(session: &EngineSession, out_dir: &Path, name: &str) -> Option<PathBuf> {
     let geom = session.engine().geometry().copied()?;
     let region = session.engine().config().region;
     let sample = compute_sample_rect(&geom, &region)?;
@@ -557,7 +567,12 @@ struct EndpointOutcome {
 impl EndpointOutcome {
     /// 提前失败时构造（无截图）。
     fn failed(metrics: Vec<(&'static str, String)>, log: Vec<String>, reason: String) -> Self {
-        Self { metrics, log, screenshot: None, reason }
+        Self {
+            metrics,
+            log,
+            screenshot: None,
+            reason,
+        }
     }
 }
 
@@ -578,7 +593,10 @@ fn run_endpoint(
     let color = spec.color;
     let mut log: Vec<String> = Vec::new();
     let mut metrics: Vec<(&'static str, String)> = Vec::new();
-    log.push(format!("=== {}: real screen endpoint ({duration_ms} ms) ===", spec.id));
+    log.push(format!(
+        "=== {}: real screen endpoint ({duration_ms} ms) ===",
+        spec.id
+    ));
     log.push("orchestration: independent EngineSession for this endpoint (v1.4 9.1)".to_string());
     metrics.push(("independent_session", "true".to_string()));
 
@@ -594,24 +612,18 @@ fn run_endpoint(
     let probe = match session.taskbar_mut().read_probe() {
         Ok(p) => p,
         Err(e) => {
-            return EndpointOutcome::failed(
-                metrics,
-                log,
-                format!("独立会话只读几何探测失败: {e}"),
-            );
+            return EndpointOutcome::failed(metrics, log, format!("独立会话只读几何探测失败: {e}"));
         }
     };
     let geom = match TaskbarGeom::from_probe(&probe) {
         Ok(g) => g,
         Err(e) => {
-            return EndpointOutcome::failed(
-                metrics,
-                log,
-                format!("几何归一化失败: {e}"),
-            );
+            return EndpointOutcome::failed(metrics, log, format!("几何归一化失败: {e}"));
         }
     };
-    log.push("geometry: direct read_probe (no pre-loop tick, first sample sees overlay)".to_string());
+    log.push(
+        "geometry: direct read_probe (no pre-loop tick, first sample sees overlay)".to_string(),
+    );
     metrics.push(("pre_loop_ticks", "0".to_string()));
     let region: RegionCfg = session.engine().config().region;
     let sample = match compute_sample_rect(&geom, &region) {
@@ -673,13 +685,7 @@ fn run_endpoint(
         .max((i32::from(covered.2) - i32::from(want.2)).abs());
     log.push(format!(
         "covered mean RGB = ({},{},{}) target=({},{},{}) delta={}",
-        covered.0,
-        covered.1,
-        covered.2,
-        want.0,
-        want.1,
-        want.2,
-        delta
+        covered.0, covered.1, covered.2, want.0, want.1, want.2, delta
     ));
     metrics.push(("covered_rgb", format!("{:?}", covered)));
     metrics.push(("target_rgb", format!("{:?}", want)));
@@ -720,7 +726,9 @@ fn run_endpoint(
     let flips = session.decision().flips.saturating_sub(flips_before);
     let samples = session.diag().samples.saturating_sub(samples_before);
     let last = session.decision().last;
-    let side = last.map(|j| format!("{:?}", j.side)).unwrap_or_else(|| "none".to_string());
+    let side = last
+        .map(|j| format!("{:?}", j.side))
+        .unwrap_or_else(|| "none".to_string());
     let color_hex = last
         .map(|j| format!("#{:02X}{:02X}{:02X}", j.color.r, j.color.g, j.color.b))
         .unwrap_or_else(|| "none".to_string());
@@ -741,13 +749,24 @@ fn run_endpoint(
     metrics.push(("steady_publishes", steady_ticks.to_string()));
     metrics.push(("steady_sample_ticks", samples.saturating_sub(1).to_string()));
     metrics.push(("flips_steady", steady_flips.to_string()));
-    metrics.push(("verdict_flips_scope", "steady segment, head tick excluded (v1.4 9.1)".to_string()));
+    metrics.push((
+        "verdict_flips_scope",
+        "steady segment, head tick excluded (v1.4 9.1)".to_string(),
+    ));
     metrics.push(("side", side.clone()));
     metrics.push(("expected_side", format!("{:?}", spec.expected_side)));
     metrics.push(("decision_color", color_hex.clone()));
     metrics.push(("last_y_milli", y_milli.to_string()));
-    metrics.push(("y_min_milli", spec.y_min_milli.map_or_else(|| "none".to_string(), |v| v.to_string())));
-    metrics.push(("y_max_milli", spec.y_max_milli.map_or_else(|| "none".to_string(), |v| v.to_string())));
+    metrics.push((
+        "y_min_milli",
+        spec.y_min_milli
+            .map_or_else(|| "none".to_string(), |v| v.to_string()),
+    ));
+    metrics.push((
+        "y_max_milli",
+        spec.y_max_milli
+            .map_or_else(|| "none".to_string(), |v| v.to_string()),
+    ));
     log.push(format!(
         "loop: elapsed={}ms samples={} published={} flips={} flips_head_excluded={} flips_steady={} steady_publishes={} steady_sample_ticks={} side={} color={} y_milli={}",
         elapsed, samples, published, flips, head_flip, steady_flips, steady_ticks,
@@ -766,7 +785,8 @@ fn run_endpoint(
     // 四项都过才算「取得」；任何一项不满足都写明原因，不放宽判据数值。
     let mut reason = "ok".to_string();
     if delta > 24 {
-        reason = "自建纯色窗口未真正覆盖采样区（真实像素与目标色偏差 >24/255）；效果证据未取得".to_string();
+        reason = "自建纯色窗口未真正覆盖采样区（真实像素与目标色偏差 >24/255）；效果证据未取得"
+            .to_string();
     } else if samples == 0 {
         reason = "对照期间无成功采样（可能被遮罩全排除或采样区退化）".to_string();
     } else if steady_flips != 0 {
@@ -774,7 +794,12 @@ fn run_endpoint(
     } else {
         let Some(j) = last else {
             reason = "对照期间没有产生任何判定，无法核对端色与 Y".to_string();
-            return EndpointOutcome { metrics, log, screenshot: shot, reason };
+            return EndpointOutcome {
+                metrics,
+                log,
+                screenshot: shot,
+                reason,
+            };
         };
         if j.side != spec.expected_side {
             reason = format!("判定端 {:?} 与预期 {:?} 不符", j.side, spec.expected_side);
@@ -789,7 +814,12 @@ fn run_endpoint(
             }
         }
     }
-    EndpointOutcome { metrics, log, screenshot: shot, reason }
+    EndpointOutcome {
+        metrics,
+        log,
+        screenshot: shot,
+        reason,
+    }
 }
 
 /// A-13 / A-14：真机纯黑 / 纯白对照，各起**独立 `EngineSession`**。
@@ -883,8 +913,7 @@ fn verify_ex24(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult 
         let o = session.tick();
         if matches!(
             o,
-            wb_core::engine::TickOutcome::Published(_)
-                | wb_core::engine::TickOutcome::Sampled(_)
+            wb_core::engine::TickOutcome::Published(_) | wb_core::engine::TickOutcome::Sampled(_)
         ) {
             recovered = true;
         }
@@ -904,8 +933,14 @@ fn verify_ex24(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult 
     let bad_grew = bad_after > bad_before;
     let metrics = vec![
         ("last_decision_kept", kept.to_string()),
-        ("published_delta", (pub_after.saturating_sub(pub_before)).to_string()),
-        ("bad_frames_delta", (bad_after.saturating_sub(bad_before)).to_string()),
+        (
+            "published_delta",
+            (pub_after.saturating_sub(pub_before)).to_string(),
+        ),
+        (
+            "bad_frames_delta",
+            (bad_after.saturating_sub(bad_before)).to_string(),
+        ),
         ("bitblt_calls", session.screen_mut().blits().to_string()),
         ("recovered_after_fault", recovered.to_string()),
         ("dpi_recompute_after_fault", dpi_recompute_ok.to_string()),
@@ -940,8 +975,16 @@ fn verify_ex24(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult 
     let fake_sample = wb_core::engine::rect_px(60, 230, 620, 310);
     let lines = vec![
         "ShadeBar T04 / EX-24 BitBlt fault".to_string(),
-        format!("last_decision_kept={} bad_frames_delta={}", kept, bad_after - bad_before),
-        format!("recovered_after_fault={} bitblt_calls={}", recovered, session.screen_mut().blits()),
+        format!(
+            "last_decision_kept={} bad_frames_delta={}",
+            kept,
+            bad_after - bad_before
+        ),
+        format!(
+            "recovered_after_fault={} bitblt_calls={}",
+            recovered,
+            session.screen_mut().blits()
+        ),
         format!("result={}", if obtained { "PASS" } else { "NOT OBTAINED" }),
     ];
     if let Ok(panel) = ProbeWindow::show(
@@ -988,7 +1031,11 @@ fn verify_cpu(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
     let duration = opts.profile.cpu_ms();
     let mut log: Vec<String> = Vec::new();
     log.push("=== A-20 / NFR-03: real CPU & per-sample cost ===".to_string());
-    log.push(format!("profile={} duration_ms={}", opts.profile.label(), duration));
+    log.push(format!(
+        "profile={} duration_ms={}",
+        opts.profile.label(),
+        duration
+    ));
 
     let cpu_start = process_cpu_100ns();
     let wall_start = session.now_ms();
@@ -1047,8 +1094,14 @@ fn verify_cpu(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
         ("cpu_core_pct", format!("{core_pct:.4}")),
         ("cpu_machine_pct", format!("{machine_pct:.4}")),
         ("samples", samples.to_string()),
-        ("ticks", (report.ticks.saturating_sub(report_before.ticks)).to_string()),
-        ("bad_frames", (report.bad_frames.saturating_sub(report_before.bad_frames)).to_string()),
+        (
+            "ticks",
+            (report.ticks.saturating_sub(report_before.ticks)).to_string(),
+        ),
+        (
+            "bad_frames",
+            (report.bad_frames.saturating_sub(report_before.bad_frames)).to_string(),
+        ),
         ("cost_avg_us", avg_us.to_string()),
         ("cost_p95_us", p95_us.to_string()),
         ("cost_max_us", max_us.to_string()),
@@ -1069,7 +1122,10 @@ fn verify_cpu(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
         ("nfr03_legacy_5ms_met", legacy_budget_met.to_string()),
         ("sleeper_waits", session.sleeper_waits().to_string()),
         ("dib_rebuilds", session.screen_mut().rebuilds().to_string()),
-        ("full_10min", (opts.profile == VerifyProfile::Full).to_string()),
+        (
+            "full_10min",
+            (opts.profile == VerifyProfile::Full).to_string(),
+        ),
     ];
     for (k, v) in &metrics {
         log.push(format!("metric: {k}={v}"));
@@ -1148,7 +1204,10 @@ fn verify_cpu(session: &mut EngineSession, opts: &VerifyOptions) -> ItemResult {
         format!("wall={}ms samples={} cpus={}", wall_ms, samples, cpus),
         format!("cpu_core={:.4}% cpu_machine={:.4}%", core_pct, machine_pct),
         format!("cost avg={}us p95={}us max={}us", avg_us, p95_us, max_us),
-        format!("budget={}us over_budget={} full_10min={}", SINGLE_SAMPLE_BUDGET_US, over_budget, obtained),
+        format!(
+            "budget={}us over_budget={} full_10min={}",
+            SINGLE_SAMPLE_BUDGET_US, over_budget, obtained
+        ),
     ];
     if let Ok(panel) = ProbeWindow::show(
         ProbeMode::Panel {
@@ -1226,8 +1285,12 @@ fn write_summary(report: &VerifyReport, opts: &VerifyOptions) {
     md.push_str("  不复用同一会话连跑黑→白；`flips` 按稳态段统计，排除切换背景后的段首第一拍；\n");
     md.push_str("  全段原始 `flips` 与段首 `flips_head_excluded` 也如实保留，判据数值未放宽。\n");
     md.push_str("- **NFR-03 双口径**：CPU 主判据（单核 < 0.1%）与墙钟辅助判据\n");
-    md.push_str("  （`cost_us` p95 ≤ 10 ms / max ≤ 15 ms、样本 ≥ 500）分别记录，三项须同时满足；\n");
-    md.push_str("  保留 `cost_us` 累计墙钟 vs `GetProcessTimes` ΔCPU 的交叉核算，差值即 DWM 阻塞等待。\n");
+    md.push_str(
+        "  （`cost_us` p95 ≤ 10 ms / max ≤ 15 ms、样本 ≥ 500）分别记录，三项须同时满足；\n",
+    );
+    md.push_str(
+        "  保留 `cost_us` 累计墙钟 vs `GetProcessTimes` ΔCPU 的交叉核算，差值即 DWM 阻塞等待。\n",
+    );
     md.push_str("  原「单次 ≤ 5 ms」已废止，仅留作溯源，不作门禁。\n");
     md.push_str(&format!(
         "- 时长档位：`{}`。Fast 档的 CPU 项**明确标注未取得 10 分钟实测**；\n",
@@ -1248,10 +1311,8 @@ fn write_summary(report: &VerifyReport, opts: &VerifyOptions) {
 /// 输出目录不可写时返回 `SbError::PathNotWritable`；引擎定时器创建失败时
 /// 返回 `SbError::Win32`。单项取证失败不会中断整体，只在该项标记「未取得」。
 pub fn run(opts: &VerifyOptions) -> SbResult<VerifyReport> {
-    std::fs::create_dir_all(&opts.out_dir).map_err(|e| {
-        wb_core::SbError::PathNotWritable {
-            path: format!("{}: {e}", opts.out_dir.display()),
-        }
+    std::fs::create_dir_all(&opts.out_dir).map_err(|e| wb_core::SbError::PathNotWritable {
+        path: format!("{}: {e}", opts.out_dir.display()),
     })?;
     let main_log = opts.out_dir.join("t04-main.log");
     append_log(
@@ -1263,9 +1324,12 @@ pub fn run(opts: &VerifyOptions) -> SbResult<VerifyReport> {
                 opts.profile.endpoint_ms(),
                 opts.profile.cpu_ms()
             ),
-            "A-13/A-14 orchestration: one INDEPENDENT EngineSession per endpoint (v1.4 9.1)".to_string(),
-            "flips verdict scope: steady segment, first tick after background switch excluded".to_string(),
-            "NFR-03: dual criteria (GetProcessTimes CPU <0.1% + cost_us p95<=10ms/max<=15ms)".to_string(),
+            "A-13/A-14 orchestration: one INDEPENDENT EngineSession per endpoint (v1.4 9.1)"
+                .to_string(),
+            "flips verdict scope: steady segment, first tick after background switch excluded"
+                .to_string(),
+            "NFR-03: dual criteria (GetProcessTimes CPU <0.1% + cost_us p95<=10ms/max<=15ms)"
+                .to_string(),
         ],
     );
 
@@ -1289,7 +1353,10 @@ pub fn run(opts: &VerifyOptions) -> SbResult<VerifyReport> {
     match EngineSession::new(EngineConfig::default_v1()) {
         Ok(mut probe) => {
             let _ = probe.tick();
-            uia_log.push(format!("worker_available={}", probe.uia().worker_available()));
+            uia_log.push(format!(
+                "worker_available={}",
+                probe.uia().worker_available()
+            ));
             uia_log.push(format!("fallback={}", probe.engine().uia_in_fallback()));
             uia_log.push(format!("last_hit_count={}", probe.uia().last_hit_count));
             uia_log.push(format!("last_elapsed_ms={}", probe.uia().last_elapsed_ms));

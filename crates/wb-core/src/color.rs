@@ -147,7 +147,10 @@ mod tests {
 
     #[test]
     fn parse_hex_accepts_six_and_eight_digits() {
-        assert_eq!(Rgba::parse_hex("#FFFFFF"), Some(Rgba::opaque(255, 255, 255)));
+        assert_eq!(
+            Rgba::parse_hex("#FFFFFF"),
+            Some(Rgba::opaque(255, 255, 255))
+        );
         assert_eq!(Rgba::parse_hex("000000"), Some(Rgba::opaque(0, 0, 0)));
         // #AARRGGBB：38 = α 56/255，即默认悬停块的 #38FFFFFF
         assert_eq!(
@@ -199,8 +202,6 @@ mod tests {
         assert!(Rgba::from_rgb(0x00_00FF).relative_luminance() < 0.5);
         assert!(Rgba::from_rgb(0xFF_D0_8A).relative_luminance() > 0.5);
         // alpha 不参与亮度
-        assert!(
-            (Rgba::new(255, 255, 255, 0x38).relative_luminance() - 1.0).abs() < 1e-6
-        );
+        assert!((Rgba::new(255, 255, 255, 0x38).relative_luminance() - 1.0).abs() < 1e-6);
     }
 }

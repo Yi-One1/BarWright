@@ -362,7 +362,11 @@ mod tests {
     #[test]
     fn every_variant_has_i18n_key_and_log_stem() {
         for e in all_variants() {
-            assert!(e.i18n_key().starts_with("err."), "bad key: {}", e.i18n_key());
+            assert!(
+                e.i18n_key().starts_with("err."),
+                "bad key: {}",
+                e.i18n_key()
+            );
             assert!(!e.log_stem().is_empty());
             assert!(!e.to_string().is_empty());
         }

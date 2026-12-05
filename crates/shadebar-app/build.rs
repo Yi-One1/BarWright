@@ -43,7 +43,10 @@ fn main() {
     let resources_dir = workspace_root.join("resources");
     let rc_path = resources_dir.join(RC_FILE_NAME);
     if !rc_path.is_file() {
-        panic!("找不到资源脚本：{}（workspace 结构见 docs/02-architecture.md §4）", rc_path.display());
+        panic!(
+            "找不到资源脚本：{}（workspace 结构见 docs/02-architecture.md §4）",
+            rc_path.display()
+        );
     }
 
     // 1) 生成版本头文件（纯 ASCII + 中文串，UTF-8 + code_page 65001）
@@ -98,7 +101,10 @@ fn main() {
     // explorer 里若已加载同名 DLL，`LoadLibraryW` 不会再执行 `DllMain`，
     // 于是"改了代码行为却没变"。把内容哈希放进文件名，升级与本地迭代都不必
     // 重启 explorer（v1.1 实测踩坑）。
-    let payload = workspace_root.join("payload").join("build").join("ShadeBarTap.dll");
+    let payload = workspace_root
+        .join("payload")
+        .join("build")
+        .join("ShadeBarTap.dll");
     if payload.is_file() {
         let bytes = std::fs::read(&payload).unwrap_or_else(|e| {
             panic!("读取载荷 {} 失败：{e}", payload.display());
@@ -113,13 +119,19 @@ fn main() {
         println!("cargo:rustc-env=SB_PAYLOAD_LEN={}", bytes.len());
         println!("cargo:rerun-if-changed={}", payload.display());
     } else {
-        panic!("缺少载荷 DLL：{}（先运行 payload/build.sh）", payload.display());
+        panic!(
+            "缺少载荷 DLL：{}（先运行 payload/build.sh）",
+            payload.display()
+        );
     }
 
     // 6) 增量构建依赖
     println!("cargo:rerun-if-changed={}", rc_path.display());
     for name in ["barwright.ico", "app.manifest"] {
-        println!("cargo:rerun-if-changed={}", resources_dir.join(name).display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            resources_dir.join(name).display()
+        );
     }
     println!("cargo:rerun-if-env-changed=SB_RC_EXE");
     println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
@@ -142,7 +154,9 @@ fn render_version_header(version: &str) -> String {
     // code_page(65001) 下由 rc.exe 正确转成 UTF-16 写入资源。
     let mut s = String::new();
     s.push_str("// 由 crates/shadebar-app/build.rs 自动生成，请勿手工编辑。\n");
-    s.push_str("// 版本号来源：crates/shadebar-app/Cargo.toml 的 [package] version（本 crate 自身）\n");
+    s.push_str(
+        "// 版本号来源：crates/shadebar-app/Cargo.toml 的 [package] version（本 crate 自身）\n",
+    );
     s.push_str("#pragma code_page(65001)\n\n");
     s.push_str("#ifndef SB_VERSION_H\n#define SB_VERSION_H\n\n");
     s.push_str(&format!("#define SB_VERSION_CSV {csv}\n"));
@@ -178,9 +192,9 @@ fn numeric_parts(version: &str) -> [u32; 4] {
     let core = version.split(['-', '+']).next().unwrap_or(version);
     let mut out = [0u32; 4];
     for (i, seg) in core.split('.').take(4).enumerate() {
-        out[i] = seg.parse::<u32>().unwrap_or_else(|_| {
-            panic!("Cargo.toml 的 version 段 `{seg}` 不是数字：{version}")
-        });
+        out[i] = seg
+            .parse::<u32>()
+            .unwrap_or_else(|_| panic!("Cargo.toml 的 version 段 `{seg}` 不是数字：{version}"));
     }
     out
 }
@@ -203,7 +217,10 @@ fn find_rc_exe() -> Option<PathBuf> {
     // 3) Windows SDK：%ProgramFiles(x86)%\Windows Kits\10\bin\<ver>\x64\rc.exe
     for key in ["ProgramFiles(x86)", "ProgramFiles"] {
         if let Ok(pf) = std::env::var(key) {
-            let base = PathBuf::from(pf).join("Windows Kits").join("10").join("bin");
+            let base = PathBuf::from(pf)
+                .join("Windows Kits")
+                .join("10")
+                .join("bin");
             if let Some(dir) = newest_versioned_dir(&base) {
                 let candidate = dir.join("x64").join("rc.exe");
                 if candidate.is_file() {
@@ -216,7 +233,9 @@ fn find_rc_exe() -> Option<PathBuf> {
     // 4) MSVC：…\VC\Tools\MSVC\<ver>\bin\Hostx64\x64\rc.exe
     for key in ["ProgramFiles", "ProgramFiles(x86)"] {
         if let Ok(pf) = std::env::var(key) {
-            let vs_root = PathBuf::from(pf).join("Microsoft Visual Studio").join("2022");
+            let vs_root = PathBuf::from(pf)
+                .join("Microsoft Visual Studio")
+                .join("2022");
             let Ok(editions) = std::fs::read_dir(&vs_root) else {
                 continue;
             };
@@ -282,4 +301,3 @@ fn which(exe: &str) -> Option<PathBuf> {
 // 注：本文件不写 `#[cfg(test)]` 单测——cargo 不会为 build 脚本构建测试配置，
 // 那些测试永远不会被执行（写了等于假测试）。纯函数 `numeric_parts` /
 // `version_sort_key` 的正确性由"每次构建都必须成功产出 VERSIONINFO"来保证。
-

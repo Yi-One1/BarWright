@@ -412,12 +412,8 @@ pub fn app_group(values: &AppValues) -> Group {
         "启动、关闭与数据",
         vec![
             Row::Toggle(
-                Toggle::new(
-                    ItemId::new(AUTOSTART_KEY),
-                    "开机自启动",
-                    values.autostart,
-                )
-                .with_hint("登录 Windows 后自动启动并常驻托盘。"),
+                Toggle::new(ItemId::new(AUTOSTART_KEY), "开机自启动", values.autostart)
+                    .with_hint("登录 Windows 后自动启动并常驻托盘。"),
             ),
             Row::Toggle(
                 Toggle::new(
@@ -555,7 +551,13 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["开机自启动", "启动时最小化", "关闭窗口时", "托盘左键动作", "数据目录"]
+            [
+                "开机自启动",
+                "启动时最小化",
+                "关闭窗口时",
+                "托盘左键动作",
+                "数据目录"
+            ]
         );
         assert!(matches!(&group.rows[0], Row::Toggle(t) if t.on));
         assert!(matches!(&group.rows[1], Row::Toggle(t) if t.on));

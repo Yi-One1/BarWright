@@ -14,28 +14,25 @@
 //! **不**调用 `SetWindowPos` / `ShowWindow` / 任何写入类 API，不触碰
 //! explorer 进程空间，不注入 DLL，不改注册表。
 
-
 // 说明：本模块同时服务「正式 release 的 EngineSession」与「verify 取证档」。
 // 关闭 verify 时，仅供取证档使用的访问器/字段会变成 dead_code；它们不是废代码，
 // 在 --features verify 构建与 cargo test 中都被真实调用。故只在非 verify 构建放宽该 lint。
 #![cfg_attr(not(feature = "verify"), allow(dead_code))]
 
 use wb_core::engine::{
-    MAX_SCREENS, RectPx, TaskbarProbe, TaskbarSource, rect_height, rect_px, rect_width,
+    rect_height, rect_px, rect_width, RectPx, TaskbarProbe, TaskbarSource, MAX_SCREENS,
 };
 use wb_core::{SbError, SbResult};
+use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HMONITOR, MONITORENUMPROC, MONITORINFO,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Shell::{
-    ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
-};
+use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, FindWindowW, GetClassNameW, GetWindowRect, MONITORINFOF_PRIMARY,
 };
-use windows::core::{HSTRING, PCWSTR};
 
 use crate::engine::platform::{hr_err, win_err};
 
@@ -175,14 +172,8 @@ impl Win32TaskbarSource {
     fn find_tray(&mut self, bar: HWND, bar_rect: &RECT) -> SbResult<TrayFind> {
         let class = HSTRING::from(TRAY_NOTIFY_CLASS);
         // SAFETY: 只读查询；FindWindowExW 返回 Result<HWND>。
-        let direct = unsafe {
-            FindWindowExW(
-                bar,
-                HWND::default(),
-                PCWSTR(class.as_ptr()),
-                PCWSTR::null(),
-            )
-        };
+        let direct =
+            unsafe { FindWindowExW(bar, HWND::default(), PCWSTR(class.as_ptr()), PCWSTR::null()) };
         if let Ok(hwnd) = direct {
             if !hwnd.0.is_null() {
                 self.diagnostics
@@ -305,11 +296,7 @@ fn enumerate_child_classes(bar: HWND) -> Vec<(HWND, String)> {
 
     // SAFETY: 回调只写 thread_local，不调用其它 Win32 API；LPARAM 未使用。
     let _ = unsafe {
-        windows::Win32::UI::WindowsAndMessaging::EnumChildWindows(
-            bar,
-            Some(collect),
-            LPARAM(0),
-        )
+        windows::Win32::UI::WindowsAndMessaging::EnumChildWindows(bar, Some(collect), LPARAM(0))
     };
     CHILD_CLASSES.with(|c| c.borrow().clone())
 }
@@ -382,9 +369,9 @@ fn detect_auto_hide(
     }
 
     // 几何判据：任务栏矩形与所有显示器 bounds 均无有效交集 → 已滑出屏幕。
-    let visible = monitors.iter().any(|m| {
-        wb_core::engine::rect_intersection(bar_rect, &m.bounds).is_some()
-    });
+    let visible = monitors
+        .iter()
+        .any(|m| wb_core::engine::rect_intersection(bar_rect, &m.bounds).is_some());
     if !visible && !monitors.is_empty() {
         return (true, "geometric offscreen");
     }

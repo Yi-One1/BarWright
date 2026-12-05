@@ -182,8 +182,7 @@ impl Field {
         choice: impl Into<ItemId>,
         value: impl Into<String>,
     ) -> Self {
-        self.choice_when
-            .push(ChoiceCondition::new(choice, value));
+        self.choice_when.push(ChoiceCondition::new(choice, value));
         self
     }
 
@@ -243,18 +242,26 @@ impl Field {
         value: impl Into<String>,
         options: Vec<ChoiceOption>,
     ) -> Self {
-        Self::base(id, label, Control::Choice {
-            value: value.into(),
-            options,
-        })
+        Self::base(
+            id,
+            label,
+            Control::Choice {
+                value: value.into(),
+                options,
+            },
+        )
     }
 
     /// 路径。
     #[must_use]
     pub fn path(id: ItemId, label: impl Into<String>, value: impl Into<String>) -> Self {
-        Self::base(id, label, Control::Path {
-            value: value.into(),
-        })
+        Self::base(
+            id,
+            label,
+            Control::Path {
+                value: value.into(),
+            },
+        )
     }
 
     /// 补一行副标题。
@@ -285,7 +292,10 @@ mod tests {
     #[test]
     fn number_clamps_on_construction() {
         let f = Field::number(id("n"), "间隔", 9000, 200, 5000, 100, "ms");
-        let Control::Number { value, min, max, .. } = f.control else {
+        let Control::Number {
+            value, min, max, ..
+        } = f.control
+        else {
             panic!("必须是数值控件");
         };
         assert_eq!(value, 5000, "超上限要收到上限");
@@ -301,8 +311,7 @@ mod tests {
     /// 显示换算只影响界面，原始值不变。
     #[test]
     fn number_scale_is_display_only() {
-        let f = Field::number(id("n"), "间隔", 500, 200, 5000, 100, "s")
-            .with_scale(1000, 1);
+        let f = Field::number(id("n"), "间隔", 500, 200, 5000, 100, "s").with_scale(1000, 1);
         let Control::Number {
             value,
             min,
@@ -344,8 +353,8 @@ mod tests {
         assert_eq!(n["control"]["scale"], 1);
         assert_eq!(n["control"]["decimals"], 0);
 
-        let c = serde_json::to_value(Field::color(id("c"), "时间颜色", 0xFF12_3456))
-            .expect("可序列化");
+        let c =
+            serde_json::to_value(Field::color(id("c"), "时间颜色", 0xFF12_3456)).expect("可序列化");
         assert_eq!(c["control"]["kind"], "color");
         assert_eq!(c["control"]["argb"], 0xFF12_3456u32);
 
@@ -397,7 +406,9 @@ mod tests {
     #[test]
     fn kind_names_are_readable() {
         assert_eq!(
-            Field::number(id("n"), "x", 0, 0, 1, 1, "").control.kind_name(),
+            Field::number(id("n"), "x", 0, 0, 1, 1, "")
+                .control
+                .kind_name(),
             "数值"
         );
         assert_eq!(Field::color(id("c"), "x", 0).control.kind_name(), "颜色");
@@ -407,6 +418,9 @@ mod tests {
                 .kind_name(),
             "下拉"
         );
-        assert_eq!(Field::path(id("p"), "x", r"C:\").control.kind_name(), "路径");
+        assert_eq!(
+            Field::path(id("p"), "x", r"C:\").control.kind_name(),
+            "路径"
+        );
     }
 }

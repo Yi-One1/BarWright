@@ -10,20 +10,20 @@
 
 use wb_core::win::to_wide;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{BOOL, GetLastError, HINSTANCE, HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{GetLastError, BOOL, HINSTANCE, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteObject, GetDC, GetDIBits, HDC, HBITMAP, ReleaseDC, RGBQUAD,
+    CreateBitmap, CreateDIBSection, DeleteObject, GetDC, GetDIBits, ReleaseDC, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, RGBQUAD,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW, Shell_NotifyIconW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
-    GetIconInfo, HICON, ICONINFO, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_GRAYED,
-    MF_STRING, PostMessageW, SetForegroundWindow, TrackPopupMenu, TPM_RIGHTBUTTON, WM_NULL,
+    GetIconInfo, LoadImageW, PostMessageW, SetForegroundWindow, TrackPopupMenu, HICON, ICONINFO,
+    IMAGE_ICON, LR_DEFAULTCOLOR, MF_CHECKED, MF_GRAYED, MF_STRING, TPM_RIGHTBUTTON, WM_NULL,
 };
 
 /// 图标边长（像素）。
@@ -148,10 +148,7 @@ impl TrayIcon {
             self.last_tip = None;
             // SAFETY: 只读线程本地错误码。
             let err = unsafe { GetLastError() };
-            TrayOutcome::Failed {
-                first,
-                code: err.0,
-            }
+            TrayOutcome::Failed { first, code: err.0 }
         }
     }
 
@@ -217,9 +214,7 @@ impl TrayIcon {
                 flags |= MF_GRAYED;
             }
             // SAFETY: menu 有效；wide 在调用期间存活，末尾含 NUL。
-            let _ = unsafe {
-                AppendMenuW(menu, flags, item.id as usize, PCWSTR(wide.as_ptr()))
-            };
+            let _ = unsafe { AppendMenuW(menu, flags, item.id as usize, PCWSTR(wide.as_ptr())) };
         }
         let mut pt = POINT::default();
         // SAFETY: pt 为本地可写结构。
@@ -346,7 +341,11 @@ fn base_data(hwnd: HWND, uid: u32) -> NOTIFYICONDATAW {
 
 /// 把 UTF-8 文本拷进固定宽字符数组（保留末尾 NUL）。
 fn copy_wide(text: &str, dst: &mut [u16]) {
-    for (i, &c) in to_wide(text).iter().take(dst.len().saturating_sub(1)).enumerate() {
+    for (i, &c) in to_wide(text)
+        .iter()
+        .take(dst.len().saturating_sub(1))
+        .enumerate()
+    {
         dst[i] = c;
     }
     if !dst.is_empty() {
@@ -515,7 +514,10 @@ mod tests {
 
         // 双击=无操作：单击立即执行，双击本身不再做事。
         assert_eq!(click_plan(0, 2, TRAY_LBUTTONUP), ClickPlan::Immediate(0));
-        assert_eq!(click_plan(0, 2, TRAY_LBUTTONDBLCLK), ClickPlan::Immediate(2));
+        assert_eq!(
+            click_plan(0, 2, TRAY_LBUTTONDBLCLK),
+            ClickPlan::Immediate(2)
+        );
 
         // 双击≠无操作：单击必须挂起，双击取消挂起并执行双击动作。
         assert_eq!(click_plan(0, 1, TRAY_LBUTTONUP), ClickPlan::DeferSingle);
@@ -565,10 +567,16 @@ mod tests {
         // 首次挂载、或上次失败后状态已退回未挂载：必须真发。
         assert!(needs_shell_call(true, true, true), "首次必须发 NIM_ADD");
         assert!(needs_shell_call(true, false, true));
-        assert!(needs_shell_call(false, false, true), "未挂载必须重试，不能被缓存短路");
+        assert!(
+            needs_shell_call(false, false, true),
+            "未挂载必须重试，不能被缓存短路"
+        );
 
         // explorer 重启后 reattach 会清掉缓存键：即使"已挂载 + 外观没变"也要真发。
-        assert!(needs_shell_call(false, true, false), "reattach 清缓存后不得被短路");
+        assert!(
+            needs_shell_call(false, true, false),
+            "reattach 清缓存后不得被短路"
+        );
 
         // 外观变化（如降级文案切换）也要真发。
         assert!(needs_shell_call(false, true, false));

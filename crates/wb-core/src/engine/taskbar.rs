@@ -19,11 +19,11 @@
 //! 所有坐标均为**物理像素**（§11.4）；`dpi` 只用于换算与变化检测，绝不把 dip
 //! 传进采样链路。
 
-use crate::engine::{
-    MAX_SCREENS, SAMPLE_RECT_TOLERANCE_PX, RectPx, RegionCfg, rect_area, rect_clamp, rect_contains,
-    rect_height, rect_intersection, rect_is_empty, rect_px, rect_width,
-};
 use crate::engine::screen::ScreenInfo;
+use crate::engine::{
+    rect_area, rect_clamp, rect_contains, rect_height, rect_intersection, rect_is_empty, rect_px,
+    rect_width, RectPx, RegionCfg, MAX_SCREENS, SAMPLE_RECT_TOLERANCE_PX,
+};
 use crate::error::{SbError, SbResult};
 
 /// 平台侧一次任务栏探测的原始读数（全部物理像素）。
@@ -240,7 +240,10 @@ fn choose_screen<'a>(tray: &RectPx, monitors: &'a [ScreenInfo]) -> Option<&'a Sc
     if best.is_some() {
         return best;
     }
-    monitors.iter().find(|m| m.primary).or_else(|| monitors.first())
+    monitors
+        .iter()
+        .find(|m| m.primary)
+        .or_else(|| monitors.first())
 }
 
 /// 定位任务栏几何（架构 §6.2 `locate()` 的注入式形态）。
@@ -339,7 +342,7 @@ pub fn error_within_tolerance(errors: &[i32; 4]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::testing::{FakeTaskbar, alloc_count, reset_alloc_count};
+    use crate::engine::testing::{alloc_count, reset_alloc_count, FakeTaskbar};
 
     #[test]
     fn a02_sample_rect_is_fully_inside_tray_within_4px() {

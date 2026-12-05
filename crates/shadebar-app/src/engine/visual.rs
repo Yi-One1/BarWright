@@ -17,22 +17,21 @@
 
 use std::cell::RefCell;
 
-use wb_core::engine::{RectPx, rect_height, rect_width};
+use wb_core::engine::{rect_height, rect_width, RectPx};
 use wb_core::{SbError, SbResult};
+use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect,
-    PAINTSTRUCT, Rectangle, SetBkMode, SetTextColor, TextOutW, TRANSPARENT, UpdateWindow,
+    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect, Rectangle,
+    SetBkMode, SetTextColor, TextOutW, UpdateWindow, PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-    GetWindowRect, HWND_TOPMOST,
-    MSG, PeekMessageW, PM_REMOVE, PostQuitMessage, RegisterClassW, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, SW_SHOW, TranslateMessage,
-    UnregisterClassW, WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetWindowRect,
+    PeekMessageW, PostQuitMessage, RegisterClassW, SetWindowPos, ShowWindow, TranslateMessage,
+    UnregisterClassW, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SW_SHOW, WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
-use windows::core::{HSTRING, PCWSTR};
 
 /// 自建窗口类名（含进程标识，避免与主窗口类冲突）。
 const PROBE_CLASS: &str = "ShadeBar_T04_Probe";
@@ -218,12 +217,7 @@ fn pump_messages(rounds: usize) {
 }
 
 /// 窗口过程：只处理绘制与销毁，其余交给 `DefWindowProcW`。
-unsafe extern "system" fn probe_wndproc(
-    hwnd: HWND,
-    msg: u32,
-    wp: WPARAM,
-    lp: LPARAM,
-) -> LRESULT {
+unsafe extern "system" fn probe_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
@@ -260,7 +254,11 @@ fn paint_client(hdc: windows::Win32::Graphics::Gdi::HDC, clip: &RECT) {
                 FillRect(hdc, clip as *const RECT, brush);
                 let _ = DeleteObject(brush);
             }
-            ProbeMode::Panel { lines, tray, sample } => {
+            ProbeMode::Panel {
+                lines,
+                tray,
+                sample,
+            } => {
                 let bg = CreateSolidBrush(colorref([32, 34, 38, 255]));
                 FillRect(hdc, clip as *const RECT, bg);
                 let _ = DeleteObject(bg);
@@ -298,9 +296,7 @@ fn paint_client(hdc: windows::Win32::Graphics::Gdi::HDC, clip: &RECT) {
 /// BGRA -> COLORREF(0x00BBGGRR)。
 #[must_use]
 const fn colorref(bgra: [u8; 4]) -> COLORREF {
-    COLORREF(
-        (bgra[0] as u32) | ((bgra[1] as u32) << 8) | ((bgra[2] as u32) << 16),
-    )
+    COLORREF((bgra[0] as u32) | ((bgra[1] as u32) << 8) | ((bgra[2] as u32) << 16))
 }
 
 /// 矩形外扩（用于描边）。
@@ -318,10 +314,18 @@ const fn inflate(r: &RectPx, px: i32) -> RectPx {
 ///
 /// 保持宽高比，最长边不超过 `max_w/max_h`；空矩形退化为 1px 点。
 #[must_use]
-pub fn map_rect_to_panel(real: &RectPx, origin_x: i32, origin_y: i32, max_w: i32, max_h: i32) -> RectPx {
+pub fn map_rect_to_panel(
+    real: &RectPx,
+    origin_x: i32,
+    origin_y: i32,
+    max_w: i32,
+    max_h: i32,
+) -> RectPx {
     let rw = rect_width(real).max(1);
     let rh = rect_height(real).max(1);
-    let scale = (max_w as f32 / rw as f32).min(max_h as f32 / rh as f32).min(1.0);
+    let scale = (max_w as f32 / rw as f32)
+        .min(max_h as f32 / rh as f32)
+        .min(1.0);
     let w = ((rw as f32 * scale) as i32).max(1);
     let h = ((rh as f32 * scale) as i32).max(1);
     RECT {

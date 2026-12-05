@@ -201,7 +201,10 @@ fn parse_schema(text: &str) -> Option<u32> {
     let Some(pos) = text.find(KEY) else {
         return Some(1);
     };
-    let rest = text[pos + KEY.len()..].trim_start().strip_prefix(':')?.trim_start();
+    let rest = text[pos + KEY.len()..]
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start();
     let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     if digits.is_empty() {
         return None;
@@ -284,7 +287,9 @@ mod tests {
         let text = "{\"version\":5,\"values\":[1,2,3]}\n";
         assert_eq!(
             parse(text, 3, 3),
-            Some(Parsed { values: vec![1, 2, 3] })
+            Some(Parsed {
+                values: vec![1, 2, 3]
+            })
         );
     }
 
@@ -329,7 +334,9 @@ mod tests {
         std::fs::write(&path, encode(2, &[4, 5, 6])).expect("写临时配置");
         assert_eq!(
             load(&path, 1, 9),
-            LoadOutcome::Ok(Parsed { values: vec![4, 5, 6] })
+            LoadOutcome::Ok(Parsed {
+                values: vec![4, 5, 6]
+            })
         );
 
         std::fs::write(&path, "{ not json").expect("写坏配置");

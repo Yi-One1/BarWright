@@ -77,12 +77,7 @@ mod tests {
 
     fn pixels_at(px: IconPixels, x: i32, y: i32) -> [u8; 4] {
         let index = ((y * ICON_EDGE + x) * 4) as usize;
-        [
-            px[index],
-            px[index + 1],
-            px[index + 2],
-            px[index + 3],
-        ]
+        [px[index], px[index + 1], px[index + 2], px[index + 3]]
     }
 
     #[test]

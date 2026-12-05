@@ -262,7 +262,11 @@ pub fn check(policy: &Policy, current: &str, installed: bool) -> Status {
     match crate::net::get(RELEASES_ATOM, &agent, 6000) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            finish(status, pick_release_from_atom(policy, &text, current), installed)
+            finish(
+                status,
+                pick_release_from_atom(policy, &text, current),
+                installed,
+            )
         }
         Err(_) => {
             let mut failed = status;
@@ -290,15 +294,11 @@ fn finish(mut status: Status, result: Option<Candidate>, installed: bool) -> Sta
             status.sha_url = candidate.sha_url.clone();
             status.notes = candidate.notes.clone();
             status.note = Some(match (installed, status.can_install()) {
-                (false, _) => format!(
-                    "发现新版本 v{}，便携版请手动下载安装包",
-                    candidate.version
-                ),
+                (false, _) => format!("发现新版本 v{}，便携版请手动下载安装包", candidate.version),
                 (true, true) => format!("发现新版本 v{}", candidate.version),
-                (true, false) => format!(
-                    "发现新版本 v{}，请打开发布页下载安装包",
-                    candidate.version
-                ),
+                (true, false) => {
+                    format!("发现新版本 v{}，请打开发布页下载安装包", candidate.version)
+                }
             });
         }
     }
@@ -374,7 +374,11 @@ fn tag_link(entry: &str) -> Option<&str> {
 /// # Errors
 ///
 /// 响应不是合法的发布数组。
-pub fn pick_release(policy: &Policy, json: &str, current: &str) -> Result<Option<Candidate>, String> {
+pub fn pick_release(
+    policy: &Policy,
+    json: &str,
+    current: &str,
+) -> Result<Option<Candidate>, String> {
     let value: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let releases = value
         .as_array()
@@ -414,10 +418,7 @@ pub fn pick_release(policy: &Policy, json: &str, current: &str) -> Result<Option
             .and_then(Value::as_str)
             .unwrap_or(RELEASE_PAGE)
             .to_string();
-        let setup_name = format!(
-            "{}_v{version}{}",
-            policy.asset_prefix, policy.asset_suffix
-        );
+        let setup_name = format!("{}_v{version}{}", policy.asset_prefix, policy.asset_suffix);
         let sha_name = format!("{setup_name}.sha256");
         let assets = release
             .get("assets")
@@ -515,6 +516,10 @@ fn strip_list_marker(text: &str) -> &str {
 }
 
 /// 去掉行内 Markdown：图片/链接只留文字，强调与代码标记删掉。
+///
+/// `**` / `__` / `~~` 是双字符标记，与单字符的 `` ` `` / `*` 语义不同，
+/// 不能合并成一次 `replace(['*','_','~'], "")`（会把单个下划线也删掉）。
+#[allow(clippy::collapsible_str_replace)]
 fn strip_inline(text: &str) -> String {
     let text = text.replace("![", "[");
     let text = strip_links(&text);
@@ -983,8 +988,8 @@ mod tests {
     /// API 403 时回退到订阅源：只认自己的 tag，取最高版本，且不提供安装包地址。
     #[test]
     fn atom_fallback_picks_highest_own_release() {
-        let candidate = pick_release_from_atom(&TEST_POLICY, ATOM, "0.4.0")
-            .expect("订阅源里应有 0.5.0");
+        let candidate =
+            pick_release_from_atom(&TEST_POLICY, ATOM, "0.4.0").expect("订阅源里应有 0.5.0");
         assert_eq!(candidate.version, "0.5.0");
         assert!(candidate.setup_url.is_none(), "订阅源拿不到安装包地址");
         assert!(candidate.sha_url.is_none());

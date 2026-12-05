@@ -25,7 +25,6 @@
 //! 不重启 explorer、不改注册表、不动用户已打开的窗口。取证用的可视化窗口
 //! 是本进程**新建**的 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` 窗口，结束即销毁。
 
-
 // 说明：本模块同时服务「正式 release 的 EngineSession」与「verify 取证档」。
 // 关闭 verify 时，仅供取证档使用的访问器/字段会变成 dead_code；它们不是废代码，
 // 在 --features verify 构建与 cargo test 中都被真实调用。故只在非 verify 构建放宽该 lint。
@@ -59,9 +58,9 @@ pub mod uia;
 #[cfg(feature = "verify")]
 pub mod visual;
 
-use wb_core::engine::{Clock, Engine, EngineConfig, EngineDeps, Sleeper, TickOutcome};
 #[cfg(feature = "verify")]
 use wb_core::engine::EngineReport;
+use wb_core::engine::{Clock, Engine, EngineConfig, EngineDeps, Sleeper, TickOutcome};
 #[cfg(not(feature = "verify"))]
 use wb_core::SbError;
 use wb_core::SbResult;

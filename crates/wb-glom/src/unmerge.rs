@@ -209,7 +209,10 @@ pub fn delete_level() -> Result<(), String> {
 ///
 /// 广播超时或失败时返回错误描述。
 pub fn broadcast_settings_change() -> Result<(), String> {
-    let target: Vec<u16> = "TraySettings".encode_utf16().chain(std::iter::once(0)).collect();
+    let target: Vec<u16> = "TraySettings"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: target 在调用期间存活；参数与设置页修改时系统发出的广播一致。
     let ret = unsafe {
         SendMessageTimeoutW(
@@ -291,7 +294,11 @@ pub fn apply_merge(merge: bool) -> Result<String, String> {
     apply_merge_with(&RegistryLevels, &state_path(), merge)
 }
 
-fn apply_merge_with<B: LevelBackend>(backend: &B, path: &Path, merge: bool) -> Result<String, String> {
+fn apply_merge_with<B: LevelBackend>(
+    backend: &B,
+    path: &Path,
+    merge: bool,
+) -> Result<String, String> {
     let target = if merge {
         LEVEL_ALWAYS_COMBINE
     } else {
@@ -304,7 +311,10 @@ fn apply_merge_with<B: LevelBackend>(backend: &B, path: &Path, merge: bool) -> R
         write_recorded(path, Recorded::from_level(current))?;
     }
     if current == Some(target) {
-        return Ok(format!("合并：系统已是「{}」，未改动", describe(Some(target))));
+        return Ok(format!(
+            "合并：系统已是「{}」，未改动",
+            describe(Some(target))
+        ));
     }
     backend.write(Some(target))?;
     backend.broadcast();
@@ -340,12 +350,17 @@ fn open_advanced(access: REG_SAM_FLAGS) -> Result<HKEY, String> {
     if rc == ERROR_SUCCESS {
         Ok(key)
     } else {
-        Err(format!("打开注册表 Explorer\\Advanced 失败（错误码 {}）", rc.0))
+        Err(format!(
+            "打开注册表 Explorer\\Advanced 失败（错误码 {}）",
+            rc.0
+        ))
     }
 }
 
 fn read_recorded(path: &Path) -> Option<Recorded> {
-    std::fs::read_to_string(path).ok().and_then(|t| Recorded::parse(&t))
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| Recorded::parse(&t))
 }
 
 fn write_recorded(path: &Path, recorded: Recorded) -> Result<(), String> {
@@ -408,7 +423,12 @@ mod tests {
 
     #[test]
     fn recorded_roundtrips_through_text() {
-        for recorded in [Recorded::Absent, Recorded::Level(0), Recorded::Level(1), Recorded::Level(2)] {
+        for recorded in [
+            Recorded::Absent,
+            Recorded::Level(0),
+            Recorded::Level(1),
+            Recorded::Level(2),
+        ] {
             assert_eq!(Recorded::parse(&recorded.encode()), Some(recorded));
         }
         assert_eq!(Recorded::parse("garbage"), None, "未知文本不得猜");
@@ -430,8 +450,11 @@ mod tests {
         let second = apply_with(&backend, &path, true).expect("重复启用必须成功");
         assert!(second.contains("已是"), "{second}");
         assert!(backend.writes.borrow().is_empty(), "已是目标值时不重复写");
-        assert_eq!(read_recorded(&path), Some(Recorded::Level(1)),
-            "原值记录不得被第二次启用覆盖");
+        assert_eq!(
+            read_recorded(&path),
+            Some(Recorded::Level(1)),
+            "原值记录不得被第二次启用覆盖"
+        );
         let _ = std::fs::remove_file(&path);
     }
 

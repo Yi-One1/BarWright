@@ -117,10 +117,7 @@ pub trait HResultExt<T> {
 
 impl<T> HResultExt<T> for WinResult<T> {
     fn sb(self, op: &'static str) -> SbResult<T> {
-        self.map_err(|e| SbError::HResult {
-            op,
-            hr: e.code().0,
-        })
+        self.map_err(|e| SbError::HResult { op, hr: e.code().0 })
     }
 }
 
@@ -187,9 +184,9 @@ mod tests {
 
     #[test]
     fn hresult_ext_preserves_code() {
-        let bad: WinResult<()> = Err(windows::core::Error::from_hresult(
-            windows::core::HRESULT(0x8004_0102u32 as i32),
-        ));
+        let bad: WinResult<()> = Err(windows::core::Error::from_hresult(windows::core::HRESULT(
+            0x8004_0102u32 as i32,
+        )));
         match bad.sb("RoInitialize") {
             Err(SbError::HResult { op, hr }) => {
                 assert_eq!(op, "RoInitialize");

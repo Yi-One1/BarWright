@@ -20,13 +20,13 @@
 //! 元素指针当次有效当次使用、不跨时点持有（§11.10 UAF 教训）。core 侧完全不碰
 //! COM，因而单测可用 `testing::FakeUia` 注入假矩形。
 
-use crate::engine::{
-    FALLBACK_CLOCK_H_DIP, FALLBACK_CLOCK_W_DIP, RectPx, UIA_REFRESH_INTERVAL_MS, UIA_TIMEOUT_MS,
-    dip_to_px, rect_clamp, rect_is_empty, rect_px,
-};
 use crate::engine::mask::{MaskKind, MaskRect, MaskSet};
-use crate::engine::taskbar::TaskbarGeom;
 use crate::engine::sampler::Clock;
+use crate::engine::taskbar::TaskbarGeom;
+use crate::engine::{
+    dip_to_px, rect_clamp, rect_is_empty, rect_px, RectPx, FALLBACK_CLOCK_H_DIP,
+    FALLBACK_CLOCK_W_DIP, UIA_REFRESH_INTERVAL_MS, UIA_TIMEOUT_MS,
+};
 use crate::error::{SbError, SbResult};
 
 /// UIA 不可用时的 HRESULT（`REGDB_E_CLASSNOTREG`），仅用于日志与错误携带。
@@ -80,7 +80,12 @@ pub fn fallback_clock_rects(g: &TaskbarGeom) -> [MaskRect; 2] {
 
     // 上 40% 为时钟、下 40% 为日期、中间 20% 留空，避免 2 px 膨胀后被合并成一个。
     let clock_raw = rect_px(left, top, right, top.saturating_add(h * 2 / 5));
-    let date_raw = rect_px(left, top.saturating_add(h * 3 / 5), right, top.saturating_add(h));
+    let date_raw = rect_px(
+        left,
+        top.saturating_add(h * 3 / 5),
+        right,
+        top.saturating_add(h),
+    );
     let clock = rect_clamp(&clock_raw, &g.tray).unwrap_or(rect_px(0, 0, 0, 0));
     let date = rect_clamp(&date_raw, &g.tray).unwrap_or(rect_px(0, 0, 0, 0));
     [
@@ -246,8 +251,8 @@ pub fn rects_within(rects: &[MaskRect], bar: &RectPx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::testing::{FakeClock, FakeTaskbar, FakeUia};
     use crate::engine::taskbar::locate;
+    use crate::engine::testing::{FakeClock, FakeTaskbar, FakeUia};
     use std::sync::Arc;
 
     fn shared() -> Arc<std::sync::atomic::AtomicU64> {
@@ -384,11 +389,7 @@ mod tests {
         UiaProbe::new().refresh_into(&mut uia, &clock, &geom, &mut out);
         let raw = fallback_clock_rects(&geom);
         for (got, want) in out.rects().iter().zip(raw.iter()) {
-            assert_eq!(
-                got.rect.left,
-                want.rect.left - 2,
-                "膨胀 2 px（判据①）"
-            );
+            assert_eq!(got.rect.left, want.rect.left - 2, "膨胀 2 px（判据①）");
         }
     }
 

@@ -194,7 +194,11 @@ fn usable_field<'a>(model: &'a Model, id: &ItemId) -> Result<&'a Field, String> 
 
 /// 命令类型与控件类型对不上时的错误。比如前端把滑块发成了 `SetChoice`。
 fn expect_kind(field: &Field, actual: &Control, wanted: &str) -> String {
-    format!("{} 是{}控件，收到的是{wanted}命令", field.label, actual.kind_name())
+    format!(
+        "{} 是{}控件，收到的是{wanted}命令",
+        field.label,
+        actual.kind_name()
+    )
 }
 
 /// 把一个开关的新值写进模型里的对应位置。装配点更新自身状态时用它，
@@ -221,7 +225,9 @@ pub fn set_toggle_value(model: &mut Model, id: &ItemId, on: bool) -> bool {
 mod tests {
     use super::*;
     use crate::field::{ChoiceOption, Field};
-    use crate::model::{assemble, Capabilities, Group, ItemId, ProductInfo, SectionContent, SectionId, Toggle};
+    use crate::model::{
+        assemble, Capabilities, Group, ItemId, ProductInfo, SectionContent, SectionId, Toggle,
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -263,7 +269,11 @@ mod tests {
                         100,
                         "ms",
                     )),
-                    Row::Field(Field::color(fake_id("clock-color"), "时间颜色", 0xFFF2_F2F2)),
+                    Row::Field(Field::color(
+                        fake_id("clock-color"),
+                        "时间颜色",
+                        0xFFF2_F2F2,
+                    )),
                     Row::Field(Field::choice(
                         fake_id("mode"),
                         "判定粒度",
@@ -345,7 +355,10 @@ mod tests {
         assert_eq!(host.applied(), 1);
         assert_eq!(model.toggle(&fake_id("unmerge")).map(|t| t.on), Some(true));
         // 没被改的开关保持原值。
-        assert_eq!(model.toggle(&fake_id("hide-labels")).map(|t| t.on), Some(false));
+        assert_eq!(
+            model.toggle(&fake_id("hide-labels")).map(|t| t.on),
+            Some(false)
+        );
     }
 
     /// 语义是"设为"，不是"取反"：同一条命令发两次，结果必须一样。
@@ -359,7 +372,7 @@ mod tests {
             on: true,
         };
         let first = dispatch(&host, cmd.clone()).expect("第一次");
-        let second = dispatch(&host, cmd).expect("第二次") ;
+        let second = dispatch(&host, cmd).expect("第二次");
         assert_eq!(first, second, "重复发同一条命令结果必须相同");
         assert_eq!(host.applied(), 2, "两次都要真的执行（不做前端侧短路）");
     }
@@ -376,7 +389,10 @@ mod tests {
             },
         )
         .expect_err("不可用的开关必须被拒绝");
-        assert!(err.contains("需要 Windows 11 23H2"), "错误里要带原因：{err}");
+        assert!(
+            err.contains("需要 Windows 11 23H2"),
+            "错误里要带原因：{err}"
+        );
         assert_eq!(host.applied(), 0, "被拒绝的命令不得传给装配点");
     }
 

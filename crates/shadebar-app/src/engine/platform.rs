@@ -8,7 +8,6 @@
 //! * 不持有任何 `HWND`；不停留任何跨时点的 COM 元素引用（§11.10）。
 //! * `Sleeper` 用 `CreateWaitableTimerW` 而不是 `Sleep(1)` 忙等（§3.3）。
 
-
 // 说明：本模块同时服务「正式 release 的 EngineSession」与「verify 取证档」。
 // 关闭 verify 时，仅供取证档使用的访问器/字段会变成 dead_code；它们不是废代码，
 // 在 --features verify 构建与 cargo test 中都被真实调用。故只在非 verify 构建放宽该 lint。
@@ -27,8 +26,8 @@ use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::{
-    CreateWaitableTimerW, GetCurrentProcess, GetProcessTimes, PTIMERAPCROUTINE,
-    SetWaitableTimer, WaitForSingleObject,
+    CreateWaitableTimerW, GetCurrentProcess, GetProcessTimes, SetWaitableTimer,
+    WaitForSingleObject, PTIMERAPCROUTINE,
 };
 
 /// `windows` 0.58 的 `Result<()>` 失败统一转成保留原始错误码的 `SbError::Win32`。
@@ -46,10 +45,7 @@ pub fn win_err(op: &'static str) -> SbError {
 /// 把 `windows_core::Error` 转成 `SbError::HResult`（保留 HRESULT 原值）。
 #[must_use]
 pub fn hr_err(op: &'static str, e: &windows::core::Error) -> SbError {
-    SbError::HResult {
-        op,
-        hr: e.code().0,
-    }
+    SbError::HResult { op, hr: e.code().0 }
 }
 
 /// 基于 `std::time::Instant` 的单调毫秒时钟（不受系统时间调整影响）。
@@ -150,20 +146,14 @@ impl Sleeper for WaitableTimerSleeper {
         // SAFETY: timer 有效；due 是栈上 i64 的地址，调用期间存活；
         // 无完成例程（PTIMERAPCROUTINE = None）、不唤醒系统。
         let no_routine: PTIMERAPCROUTINE = None;
-        let ok = unsafe {
-            SetWaitableTimer(
-                self.timer,
-                &due as *const i64,
-                0,
-                no_routine,
-                None,
-                false,
-            )
-        };
+        let ok =
+            unsafe { SetWaitableTimer(self.timer, &due as *const i64, 0, no_routine, None, false) };
         if ok.is_err() {
             // 定时器设置失败：退化成一次性 Sleep，仍不忙等。
             // SAFETY: Sleep 无前置条件，参数已上限钳制。
-            unsafe { windows::Win32::System::Threading::Sleep(remaining.min(u32::MAX as u64) as u32) };
+            unsafe {
+                windows::Win32::System::Threading::Sleep(remaining.min(u32::MAX as u64) as u32)
+            };
             return;
         }
         // SAFETY: timer 有效；INFINITE 由上面设置的相对到期时间保证会到达。
@@ -188,7 +178,6 @@ impl DeadlineStopToken {
             forced: Arc::new(AtomicBool::new(false)),
         }
     }
-
 }
 
 impl StopToken for DeadlineStopToken {
@@ -378,7 +367,10 @@ impl RecordingDiagSink {
         v.sort_unstable();
         let sum: u64 = v.iter().sum();
         let avg = sum / v.len() as u64;
-        let idx = (v.len() * 95).div_ceil(100).saturating_sub(1).min(v.len() - 1);
+        let idx = (v.len() * 95)
+            .div_ceil(100)
+            .saturating_sub(1)
+            .min(v.len() - 1);
         (avg, v[idx], v[v.len() - 1])
     }
 }

@@ -18,14 +18,14 @@
 
 use std::ffi::c_void;
 
-use wb_core::engine::{RectPx, ScreenBuffer, ScreenSource, rect_height, rect_width};
+use wb_core::engine::{rect_height, rect_width, RectPx, ScreenBuffer, ScreenSource};
 use wb_core::{SbError, SbResult};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Gdi::{
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GetDC, HDC, HBITMAP, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
-};
 use windows::Win32::Graphics::Gdi::BitBlt;
+use windows::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+};
 
 /// 把上一次 Win32 错误码包成 [`SbError::Win32`]（与引擎侧同名小工具一致）。
 fn win_err(op: &'static str) -> SbError {
@@ -237,7 +237,17 @@ impl GdiScreenSource {
         }
         // SAFETY: mem_dc / window_dc 有效，尺寸与 DIB 一致。
         let ret = unsafe {
-            BitBlt(self.mem_dc, 0, 0, w as i32, h as i32, window_dc, 0, 0, SRCCOPY)
+            BitBlt(
+                self.mem_dc,
+                0,
+                0,
+                w as i32,
+                h as i32,
+                window_dc,
+                0,
+                0,
+                SRCCOPY,
+            )
         };
         // SAFETY: 与上面的 GetDC 成对。
         unsafe { ReleaseDC(hwnd, window_dc) };

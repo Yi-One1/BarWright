@@ -30,8 +30,8 @@
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::host::{dispatch, CloseAction, UiHost, WindowSpec};
 use crate::model::{Model, UiCommand, UpdateInfo};
