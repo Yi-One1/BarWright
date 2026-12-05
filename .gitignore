@@ -16,6 +16,11 @@
 # build.ps1 每次打包都会重新生成的门禁对照产物
 /dist/verify/
 /dist/compare/
+# 本地运行产物：含本机路径的配置与日志，不提交
+/dist/data/
+
+# 本地规则文件，不随仓库分发
+/AGENTS.md
 .screenshots/
 .build-*.log
 
