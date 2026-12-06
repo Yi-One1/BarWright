@@ -38,6 +38,13 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
 
+// ---------------------------------------------------------------- 取证构建开关
+//
+// 1 = 只读取证：不写任何图标背景 / 图标边框，只把元素树、属性链、四态画刷
+//     颜色写进 payload.log，用于确认真实属性名与系统原生各态 alpha。
+// 0 = 正常行为。取证结束后必须改回 0，否则功能不生效。
+#define SHADEBAR_DIAG_BUILD 1
+
 // ---------------------------------------------------------------- 日志
 
 static wchar_t g_logPath[MAX_PATH] = L"";
@@ -1455,6 +1462,142 @@ static void ApplyIconBorder(InstanceHandle h, unsigned want,
     }
 }
 
+// ---------------------------------------------------------------- 取证轮只读诊断
+//
+// 只在 SHADEBAR_DIAG_BUILD=1 时编译进来，且**只读属性、不写颜色**。
+// 目的：确认真实元素类型、可读的状态属性名、四态各自的画刷句柄与原生 alpha，
+// 不再按猜测改代码（前几轮的失败都源于"以为属性叫某个名字"）。
+#if SHADEBAR_DIAG_BUILD
+
+/// 从 h 往上找第一个指定类型的祖先，找不到返回 0。
+static InstanceHandle AncestorOfType(InstanceHandle h, const wchar_t* type) {
+    for (int depth = 0; depth < 32 && h; ++depth) {
+        auto t = g_typeMap.find(h);
+        if (t != g_typeMap.end() && t->second == type) return h;
+        auto p = g_parentMap.find(h);
+        if (p == g_parentMap.end()) return 0;
+        h = p->second;
+    }
+    return 0;
+}
+
+/// 把某元素某画刷属性上的所有画刷句柄与颜色排成一行文本。
+static std::wstring BrushDigest(InstanceHandle elem, const wchar_t* propName) {
+    std::vector<InstanceHandle> brushes;
+    BrushHandlesOfProp(elem, propName, &brushes);
+    if (brushes.empty()) return L"-";
+    std::wstring s;
+    for (InstanceHandle b : brushes) {
+        unsigned c = 0;
+        wchar_t buf[64];
+        if (ReadColorOfBrush(b, &c)) {
+            swprintf_s(buf, L"0x%llX:#%08X ", (unsigned long long)b, c);
+        } else {
+            swprintf_s(buf, L"0x%llX:? ", (unsigned long long)b);
+        }
+        s += buf;
+    }
+    return s;
+}
+
+/// 打一行元素的完整状态：类型/名字/四态/边框厚度/背景与边框画刷。
+static void DumpElementLine(InstanceHandle h, const wchar_t* tag) {
+    auto t = g_typeMap.find(h);
+    auto n = g_nameMap.find(h);
+    bool hv = false, ac = false, at = false;
+    const bool have = TaskButtonState(h, &hv, &ac, &at);
+    std::wstring th;
+    ReadPropText(h, L"BorderThickness", &th);
+    const std::wstring bg = BrushDigest(h, L"Background");
+    const std::wstring bb = BrushDigest(h, L"BorderBrush");
+    LogW(L"[DiagEl] %s h=0x%llX type=\"%s\" name=\"%s\" desc=%d haveState=%d hv=%d ac=%d at=%d BT=%s BG=[%s] BB=[%s]",
+         tag, (unsigned long long)h,
+         t != g_typeMap.end() ? t->second.c_str() : L"?",
+         n != g_nameMap.end() ? n->second.c_str() : L"?",
+         (int)IsTaskListButtonDescendant(h), (int)have, (int)hv, (int)ac, (int)at,
+         th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str());
+    // 祖先链：类型 + 名字，确认 BackgroundElement 到底挂在哪个控件下。
+    InstanceHandle cur = h;
+    for (int depth = 0; depth < 14 && cur; ++depth) {
+        auto ct = g_typeMap.find(cur);
+        auto cn = g_nameMap.find(cur);
+        LogW(L"[DiagEl]   ^%d h=0x%llX type=\"%s\" name=\"%s\"", depth,
+             (unsigned long long)cur,
+             ct != g_typeMap.end() ? ct->second.c_str() : L"?",
+             cn != g_nameMap.end() ? cn->second.c_str() : L"?");
+        auto p = g_parentMap.find(cur);
+        if (p == g_parentMap.end()) break;
+        cur = p->second;
+    }
+}
+
+/// 把一个元素的属性链里"可能表示状态 / 背景 / 边框"的属性全部打出来。
+static void DumpInterestingProps(InstanceHandle h, const wchar_t* tag) {
+    IVisualTreeService* svc = VtsBase();
+    if (!svc || !h) return;
+    unsigned int sc = 0, pc = 0;
+    PropertyChainSource* src = nullptr;
+    PropertyChainValue* pr = nullptr;
+    if (FAILED(svc->GetPropertyValuesChain(h, &sc, &src, &pc, &pr))) return;
+    auto t = g_typeMap.find(h);
+    auto n = g_nameMap.find(h);
+    LogW(L"[DiagChain] %s h=0x%llX type=\"%s\" name=\"%s\" props=%u", tag,
+         (unsigned long long)h,
+         t != g_typeMap.end() ? t->second.c_str() : L"?",
+         n != g_nameMap.end() ? n->second.c_str() : L"?", pc);
+    int shown = 0;
+    for (unsigned int i = 0; i < pc && shown < 180; ++i) {
+        const wchar_t* p = pr[i].PropertyName;
+        if (!p) continue;
+        if (!(wcsstr(p, L"Is") || wcsstr(p, L"State") || wcsstr(p, L"Select") ||
+              wcsstr(p, L"Active") || wcsstr(p, L"Attent") || wcsstr(p, L"Hover") ||
+              wcsstr(p, L"Pointer") || wcsstr(p, L"Press") || wcsstr(p, L"Focus") ||
+              wcsstr(p, L"Background") || wcsstr(p, L"Border") || wcsstr(p, L"Visibility"))) {
+            continue;
+        }
+        LogW(L"[DiagChain]   %s = %s (type=%s decl=%s)", p,
+             pr[i].Value ? pr[i].Value : L"<null>",
+             pr[i].Type ? pr[i].Type : L"?",
+             pr[i].DeclaringType ? pr[i].DeclaringType : L"?");
+        ++shown;
+    }
+    for (unsigned int i = 0; i < pc; ++i) {
+        SysFreeString(pr[i].Type); SysFreeString(pr[i].DeclaringType);
+        SysFreeString(pr[i].ValueType); SysFreeString(pr[i].ItemType);
+        SysFreeString(pr[i].Value); SysFreeString(pr[i].PropertyName);
+    }
+    for (unsigned int i = 0; i < sc; ++i) { SysFreeString(src[i].TargetType); SysFreeString(src[i].Name); }
+    if (pr) CoTaskMemFree(pr);
+    if (src) CoTaskMemFree(src);
+}
+
+// 每个元素只完整转储一次，避免 250 ms 轮询把日志刷爆。
+static std::set<InstanceHandle> g_diagDumpedButtons;
+static std::set<InstanceHandle> g_diagDumpedBg;
+static std::set<InstanceHandle> g_diagDumpedTray;
+static int g_diagFourStateBudget = 240;
+static volatile LONG g_diagExtLogged = 0;
+
+/// 元素首次出现时做一次完整取证。
+static void DiagDumpOnce(InstanceHandle bg) {
+    const bool desc = IsTaskListButtonDescendant(bg);
+    if (desc) {
+        if (g_diagDumpedBg.size() >= 8 || !g_diagDumpedBg.insert(bg).second) return;
+        DumpElementLine(bg, L"btn-bg");
+        InstanceHandle btn = AncestorOfType(bg, L"Taskbar.TaskListButton");
+        if (btn && g_diagDumpedButtons.size() < 2 && g_diagDumpedButtons.insert(btn).second) {
+            DumpElementLine(btn, L"button");
+            DumpInterestingProps(btn, L"button");
+            DumpInterestingProps(bg, L"btn-bg");
+        }
+    } else {
+        if (g_diagDumpedTray.size() >= 4 || !g_diagDumpedTray.insert(bg).second) return;
+        DumpElementLine(bg, L"tray-bg");
+    }
+}
+
+#endif  // SHADEBAR_DIAG_BUILD
+
 /// UI 线程：只读悬停背景是否生效，发现变化就置脏/置急。
 ///
 /// 悬停切换没有可靠的视觉状态回调（与指示条选中态一样），只能轮询。
@@ -1475,6 +1618,19 @@ static void PollHoverState() {
         if (sit == g_bgStateCache.end() || sit->second != st) {
             g_bgStateCache[e.handle] = st;
             changed = true;
+#if SHADEBAR_DIAG_BUILD
+            // 四态切换取证：每次状态变化打一行系统原生画刷（本构建不写颜色）。
+            if (g_diagFourStateBudget > 0) {
+                --g_diagFourStateBudget;
+                std::wstring th;
+                ReadPropText(e.handle, L"BorderThickness", &th);
+                const std::wstring bg = BrushDigest(e.handle, L"Background");
+                const std::wstring bb = BrushDigest(e.handle, L"BorderBrush");
+                LogW(L"[FourState] h=0x%llX st=%u have=%d hv=%d ac=%d at=%d BT=%s BG=[%s] BB=[%s]",
+                     (unsigned long long)e.handle, st, (int)have, (int)hv, (int)ac, (int)at,
+                     th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str());
+            }
+#endif
         }
         std::vector<InstanceHandle> brushes;
         BrushHandlesOfProp(e.handle, L"Background", &brushes);
@@ -1592,6 +1748,15 @@ static void ApplyColors() {
     const bool extOk = ExtReady();
     ShadeBarIpcExt ext{};
     if (extOk) ext = *g_ipcExt;
+#if SHADEBAR_DIAG_BUILD
+    // 一次性打印宿主下发的全部目标色，确认"键对错位置"不是宿主侧的锅。
+    if (!InterlockedExchange(&g_diagExtLogged, 1)) {
+        LogW(L"[DiagExt] extReady=%d mask=%X flags=%u hover=%08X default=%08X selected=%08X attention=%08X bh=%08X bs=%08X proto=%X",
+             (int)extOk, mask, ext.flags, cmd.reserved[4], ext.defaultBg,
+             ext.selectedBg, ext.attentionBg, ext.borderHover, ext.borderSelected,
+             g_ipc->reserved[5]);
+    }
+#endif
     // 本轮是否把指示条从"着色"还原回了系统画刷。还原后共享画刷失去引用，
     // 句柄缓存必须丢弃（见循环后的注释与条目 4 的现场）。
     bool indRestored = false;
@@ -1761,6 +1926,11 @@ static void ApplyColors() {
             }
             if (IsTaskListButtonDescendant(e.handle)) bgElems.insert(e.handle);
 
+#if SHADEBAR_DIAG_BUILD
+            // 取证构建：完整转储元素/属性链/四态画刷，不写任何颜色。
+            DiagDumpOnce(e.handle);
+            (void)haveState; (void)hv; (void)ac; (void)at;
+#else
             if (mask & kMaskHover) {
                 // 先挂属性监听：VisualState 一换背景就同帧重染，不等轮询。
                 EnsureBackgroundWatcher(e.handle);
@@ -1784,6 +1954,7 @@ static void ApplyColors() {
                 const unsigned want = ac ? ext.borderSelected : (hv ? ext.borderHover : 0);
                 ApplyIconBorder(e.handle, want, &borderSeen, &nBorder, &nBorderUndo);
             }
+#endif
         }
     }
     // 图标背景：mask 开着时，把本轮不再生效的画刷写回原色（状态已离开）；
@@ -2448,6 +2619,14 @@ static DWORD WINAPI Worker(LPVOID) {
             LogW(L"[Dump] 全量 Add 转储已启用（只读，上限 8000 条）");
         }
     }
+#if SHADEBAR_DIAG_BUILD
+    // 取证构建：无条件转储一次全量元素树（类型/名字/父句柄），供核对元素映射。
+    if (g_localDir[0]) {
+        OpenDumpFile();
+        InterlockedExchange(&g_dumpAll, 1);
+        LogW(L"[Dump] 取证构建：强制全量 Add 转储（只读）");
+    }
+#endif
 
     // 打开共享内存
     HANDLE map = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, SHADEBAR_IPC_NAME);
