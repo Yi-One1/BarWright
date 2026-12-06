@@ -36,7 +36,7 @@ pub const ITEM_COLOR_BASE: usize = 2;
 /// 主题色（强调色）的下标。
 ///
 /// 着色块按**旧宽度**（8 个分项色）落盘，否则旧配置里排在后面的主题色等项会
-/// 整体错位；新增的「图标悬停背景」两色追加在整个数组末尾（见 [`ITEM_HOVER_DARK`]）。
+/// 整体错位；新增的「图标背景·悬停」两色追加在整个数组末尾（见 [`ITEM_HOVER_DARK`]）。
 pub const ITEM_ACCENT: usize = ITEM_COLOR_BASE + ColorSettings::LEGACY_TOTAL_COUNT;
 
 /// 开机自启动的下标。
@@ -56,28 +56,28 @@ pub const ITEM_TRAY_CLICK: usize = ITEM_THEME + 1;
 /// 「启动时最小化」的下标。追加在尾部，缺项取默认（开）。
 pub const ITEM_START_MINIMIZED: usize = ITEM_TRAY_CLICK + 1;
 
-/// 「图标悬停背景 · 暗底」的下标（追加在整个配置数组末尾）。
+/// 「图标背景·悬停 · 暗底」的下标（追加在整个配置数组末尾）。
 pub const ITEM_HOVER_DARK: usize = ITEM_START_MINIMIZED + 1;
 
-/// 「图标悬停背景 · 亮底」的下标（同上）。
+/// 「图标背景·悬停 · 亮底」的下标（同上）。
 pub const ITEM_HOVER_LIGHT: usize = ITEM_HOVER_DARK + 1;
 
-/// 「图标悬停背景透明度」的下标（追加在整个配置数组末尾，默认 50%）。
+/// 「图标背景·悬停透明度」的下标（追加在整个配置数组末尾，默认 50%）。
 pub const ITEM_HOVER_ALPHA: usize = ITEM_HOVER_LIGHT + 1;
 
-/// 「图标默认背景 · 暗底 / 亮底」的下标（追加）。
+/// 「图标背景·默认 · 暗底 / 亮底」的下标（追加）。
 pub const ITEM_DEFAULT_DARK: usize = ITEM_HOVER_ALPHA + 1;
-/// 「图标默认背景 · 亮底」的下标。
+/// 「图标背景·默认 · 亮底」的下标。
 pub const ITEM_DEFAULT_LIGHT: usize = ITEM_DEFAULT_DARK + 1;
 
-/// 「图标选中背景 · 暗底 / 亮底」的下标（追加）。
+/// 「图标背景·选中 · 暗底 / 亮底」的下标（追加）。
 pub const ITEM_SELECTED_BG_DARK: usize = ITEM_DEFAULT_LIGHT + 1;
-/// 「图标选中背景 · 亮底」的下标。
+/// 「图标背景·选中 · 亮底」的下标。
 pub const ITEM_SELECTED_BG_LIGHT: usize = ITEM_SELECTED_BG_DARK + 1;
 
-/// 「图标通知背景 · 暗底 / 亮底」的下标（追加）。
+/// 「图标背景·通知 · 暗底 / 亮底」的下标（追加）。
 pub const ITEM_ATTENTION_DARK: usize = ITEM_SELECTED_BG_LIGHT + 1;
-/// 「图标通知背景 · 亮底」的下标。
+/// 「图标背景·通知 · 亮底」的下标。
 pub const ITEM_ATTENTION_LIGHT: usize = ITEM_ATTENTION_DARK + 1;
 
 /// 「图标边框 · 悬停 · 暗底 / 亮底」的下标（追加）。
@@ -90,11 +90,11 @@ pub const ITEM_BORDER_SELECTED_DARK: usize = ITEM_BORDER_HOVER_LIGHT + 1;
 /// 「图标边框 · 选中 · 亮底」的下标。
 pub const ITEM_BORDER_SELECTED_LIGHT: usize = ITEM_BORDER_SELECTED_DARK + 1;
 
-/// 「图标默认背景透明度」的下标（追加，默认 0%）。
+/// 「图标背景·默认透明度」的下标（追加，默认 0%）。
 pub const ITEM_DEFAULT_ALPHA: usize = ITEM_BORDER_SELECTED_LIGHT + 1;
-/// 「图标选中背景透明度」的下标（追加，默认 0%）。
+/// 「图标背景·选中透明度」的下标（追加，默认 0%）。
 pub const ITEM_SELECTED_ALPHA: usize = ITEM_DEFAULT_ALPHA + 1;
-/// 「图标通知背景透明度」的下标（追加，默认 0%）。
+/// 「图标背景·通知透明度」的下标（追加，默认 0%）。
 pub const ITEM_ATTENTION_ALPHA: usize = ITEM_SELECTED_ALPHA + 1;
 
 /// 「图标边框开关」的下标（追加，默认关）。
@@ -176,14 +176,14 @@ impl Settings {
         let mut color = ColorSettings::from_values(&color_values);
         // 追加在末尾的颜色：旧配置没有这些项，读不到就保持默认。
         for (index, key) in [
-            (ITEM_HOVER_DARK, "color.hover-on-dark"),
-            (ITEM_HOVER_LIGHT, "color.hover-on-light"),
-            (ITEM_DEFAULT_DARK, "color.default-bg-on-dark"),
-            (ITEM_DEFAULT_LIGHT, "color.default-bg-on-light"),
-            (ITEM_SELECTED_BG_DARK, "color.selected-bg-on-dark"),
-            (ITEM_SELECTED_BG_LIGHT, "color.selected-bg-on-light"),
-            (ITEM_ATTENTION_DARK, "color.attention-on-dark"),
-            (ITEM_ATTENTION_LIGHT, "color.attention-on-light"),
+            (ITEM_HOVER_DARK, "color.bg-hover-on-dark"),
+            (ITEM_HOVER_LIGHT, "color.bg-hover-on-light"),
+            (ITEM_DEFAULT_DARK, "color.bg-default-on-dark"),
+            (ITEM_DEFAULT_LIGHT, "color.bg-default-on-light"),
+            (ITEM_SELECTED_BG_DARK, "color.bg-selected-on-dark"),
+            (ITEM_SELECTED_BG_LIGHT, "color.bg-selected-on-light"),
+            (ITEM_ATTENTION_DARK, "color.bg-attention-on-dark"),
+            (ITEM_ATTENTION_LIGHT, "color.bg-attention-on-light"),
             (ITEM_BORDER_HOVER_DARK, "color.border-hover-on-dark"),
             (ITEM_BORDER_HOVER_LIGHT, "color.border-hover-on-light"),
             (ITEM_BORDER_SELECTED_DARK, "color.border-selected-on-dark"),
@@ -197,10 +197,10 @@ impl Settings {
         }
         // 四个透明度同样追加在末尾；旧配置缺项时保持默认（悬停 50%、其余 0%）。
         for (index, key) in [
-            (ITEM_HOVER_ALPHA, "color.hover-alpha"),
-            (ITEM_DEFAULT_ALPHA, "color.default-alpha"),
-            (ITEM_SELECTED_ALPHA, "color.selected-alpha"),
-            (ITEM_ATTENTION_ALPHA, "color.attention-alpha"),
+            (ITEM_HOVER_ALPHA, "color.bg-hover-alpha"),
+            (ITEM_DEFAULT_ALPHA, "color.bg-default-alpha"),
+            (ITEM_SELECTED_ALPHA, "color.bg-selected-alpha"),
+            (ITEM_ATTENTION_ALPHA, "color.bg-attention-alpha"),
         ] {
             if let Some(value) = values.get(index) {
                 let _ = color.set_number(key, *value);
@@ -261,24 +261,24 @@ impl Settings {
         values.push(self.tray_click);
         values.push(on_off(self.start_minimized));
         // 悬停背景（旧版本已有）。
-        values.push(color_at("color.hover-on-dark"));
-        values.push(color_at("color.hover-on-light"));
-        values.push(number_at("color.hover-alpha"));
+        values.push(color_at("color.bg-hover-on-dark"));
+        values.push(color_at("color.bg-hover-on-light"));
+        values.push(number_at("color.bg-hover-alpha"));
         // 四态背景的其余三态。
-        values.push(color_at("color.default-bg-on-dark"));
-        values.push(color_at("color.default-bg-on-light"));
-        values.push(color_at("color.selected-bg-on-dark"));
-        values.push(color_at("color.selected-bg-on-light"));
-        values.push(color_at("color.attention-on-dark"));
-        values.push(color_at("color.attention-on-light"));
+        values.push(color_at("color.bg-default-on-dark"));
+        values.push(color_at("color.bg-default-on-light"));
+        values.push(color_at("color.bg-selected-on-dark"));
+        values.push(color_at("color.bg-selected-on-light"));
+        values.push(color_at("color.bg-attention-on-dark"));
+        values.push(color_at("color.bg-attention-on-light"));
         // 图标边框。
         values.push(color_at("color.border-hover-on-dark"));
         values.push(color_at("color.border-hover-on-light"));
         values.push(color_at("color.border-selected-on-dark"));
         values.push(color_at("color.border-selected-on-light"));
-        values.push(number_at("color.default-alpha"));
-        values.push(number_at("color.selected-alpha"));
-        values.push(number_at("color.attention-alpha"));
+        values.push(number_at("color.bg-default-alpha"));
+        values.push(number_at("color.bg-selected-alpha"));
+        values.push(number_at("color.bg-attention-alpha"));
         values.push(i64::from(self.color.border_on()));
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
@@ -356,17 +356,17 @@ mod tests {
         let defaults = Settings::default();
         assert_eq!(
             values[ITEM_HOVER_DARK],
-            i64::from(defaults.color.color("color.hover-on-dark").unwrap_or(0)),
+            i64::from(defaults.color.color("color.bg-hover-on-dark").unwrap_or(0)),
             "悬停背景 · 暗底追加在数组末尾"
         );
         assert_eq!(
             values[ITEM_HOVER_LIGHT],
-            i64::from(defaults.color.color("color.hover-on-light").unwrap_or(0)),
+            i64::from(defaults.color.color("color.bg-hover-on-light").unwrap_or(0)),
             "悬停背景 · 亮底追加在数组末尾"
         );
         assert_eq!(
             values[ITEM_HOVER_ALPHA],
-            defaults.color.number("color.hover-alpha").unwrap_or(-1),
+            defaults.color.number("color.bg-hover-alpha").unwrap_or(-1),
             "悬停背景透明度追加在数组末尾"
         );
         assert_eq!(
@@ -374,7 +374,7 @@ mod tests {
             i64::from(
                 defaults
                     .color
-                    .color("color.default-bg-on-dark")
+                    .color("color.bg-default-on-dark")
                     .unwrap_or(0)
             ),
             "默认背景 · 暗底追加在数组末尾"
@@ -384,14 +384,14 @@ mod tests {
             i64::from(
                 defaults
                     .color
-                    .color("color.selected-bg-on-light")
+                    .color("color.bg-selected-on-light")
                     .unwrap_or(0)
             ),
             "选中背景 · 亮底追加在数组末尾"
         );
         assert_eq!(
             values[ITEM_ATTENTION_DARK],
-            i64::from(defaults.color.color("color.attention-on-dark").unwrap_or(0)),
+            i64::from(defaults.color.color("color.bg-attention-on-dark").unwrap_or(0)),
             "通知背景 · 暗底追加在数组末尾"
         );
         assert_eq!(
@@ -466,13 +466,13 @@ mod tests {
         assert_eq!(parsed.tray_click, defaults.tray_click, "托盘动作不得错位");
         assert!(parsed.start_minimized, "启动时最小化不得错位");
         assert_eq!(
-            parsed.color.color("color.hover-on-dark"),
-            defaults.color.color("color.hover-on-dark"),
+            parsed.color.color("color.bg-hover-on-dark"),
+            defaults.color.color("color.bg-hover-on-dark"),
             "旧配置缺悬停色时取默认"
         );
         assert_eq!(
-            parsed.color.number("color.hover-alpha"),
-            defaults.color.number("color.hover-alpha"),
+            parsed.color.number("color.bg-hover-alpha"),
+            defaults.color.number("color.bg-hover-alpha"),
             "旧配置缺悬停透明度时取默认 50%"
         );
     }
@@ -485,12 +485,12 @@ mod tests {
         values.truncate(ITEM_HOVER_ALPHA + 1); // 旧版长度 37
         values[ITEM_HOVER_ALPHA] = 70;
         let parsed = Settings::from_values(&values);
-        assert_eq!(parsed.color.number("color.hover-alpha"), Some(70));
+        assert_eq!(parsed.color.number("color.bg-hover-alpha"), Some(70));
         assert!(!parsed.color.border_on(), "旧配置没有边框开关，取默认关");
-        assert_eq!(parsed.color.number("color.default-alpha"), Some(0));
+        assert_eq!(parsed.color.number("color.bg-default-alpha"), Some(0));
         assert_eq!(
-            parsed.color.color("color.default-bg-on-dark"),
-            Settings::default().color.color("color.default-bg-on-dark"),
+            parsed.color.color("color.bg-default-on-dark"),
+            Settings::default().color.color("color.bg-default-on-dark"),
             "旧配置缺默认背景色时取默认"
         );
     }

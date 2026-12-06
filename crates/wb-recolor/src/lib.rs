@@ -162,11 +162,11 @@ pub struct ShadeBarIpcExt {
     pub magic: u32,
     /// 协议版本。
     pub version: u32,
-    /// 图标默认背景色（`0xAARRGGBB`）。
+    /// 图标背景·默认色（`0xAARRGGBB`）。
     pub default_bg: u32,
-    /// 图标选中背景色。
+    /// 图标背景·选中色。
     pub selected_bg: u32,
-    /// 图标通知背景色。
+    /// 图标背景·通知色。
     pub attention_bg: u32,
     /// 图标边框 · 悬停。
     pub border_hover: u32,
@@ -182,7 +182,7 @@ const _STATUS_READY: i32 = 1;
 /// 共享内存布局。**字段顺序/类型必须与 `payload/ShadeBarIpc.h` 逐字节一致**。
 ///
 /// `reserved` 槽位契约：`[0]` 元素掩码、`[1]` 载荷代际、`[2]` HitTest 探针触发位、
-/// `[4]` 图标悬停背景色、`[6]` 载荷活跃计数，`[3]/[5]` 保留。
+/// `[4]` 图标背景·悬停色、`[6]` 载荷活跃计数，`[3]/[5]` 保留。
 /// 新增用途只能占空闲槽位，不得改 80 字节布局。
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -228,7 +228,7 @@ pub const PROBE_TRIGGER_INDEX: usize = 2;
 /// 探针哨兵文件名：用户创建 `%LOCALAPPDATA%\ShadeBar\probe.trigger` 即触发一次。
 pub const PROBE_TRIGGER_FILE: &str = "probe.trigger";
 
-/// 图标悬停背景色在 IPC `reserved` 中的下标（与 `ShadeBarIpc.h` 一致）。
+/// 图标背景·悬停色在 IPC `reserved` 中的下标（与 `ShadeBarIpc.h` 一致）。
 pub const HOVER_COLOR_INDEX: usize = 4;
 
 /// 元素掩码位。写进 IPC 的 `reserved[0]`，载荷据此决定改哪些元素；
@@ -250,10 +250,10 @@ pub mod elem_mask {
     pub const ALL: u32 = TIME | DATE | TRAY | INDICATOR | HOVER | BORDER;
 }
 
-/// 图标悬停背景的默认不透明度（取色器只给 RGB）。
+/// 图标背景·悬停的默认不透明度（取色器只给 RGB）。
 ///
 /// 0x80 ≈ 50%，与 Windows 11 悬停画刷（实测 `0x80FFFFFF`）一致；用户可在
-/// 「图标悬停背景透明度」滑块里调整。
+/// 「图标背景·悬停透明度」滑块里调整。
 pub const HOVER_ALPHA: u8 = 0x80;
 
 /// 五个元素的目标颜色（`0xAARRGGBB`）。
@@ -269,13 +269,13 @@ pub struct ColorPlan {
     pub indicator_normal: u32,
     /// 图标状态条 · 选中态。
     pub indicator_selected: u32,
-    /// 图标悬停背景。
+    /// 图标背景·悬停。
     pub hover: u32,
-    /// 图标默认背景（未交互、未激活、无通知）。
+    /// 图标背景·默认（未交互、未激活、无通知）。
     pub default_bg: u32,
-    /// 图标选中背景（该图标对应窗口已激活）。
+    /// 图标背景·选中（该图标对应窗口已激活）。
     pub selected_bg: u32,
-    /// 图标通知背景（应用请求注意）。
+    /// 图标背景·通知（应用请求注意）。
     pub attention_bg: u32,
     /// 图标边框 · 悬停。
     pub border_hover: u32,
@@ -345,13 +345,13 @@ pub struct PolicyCfg {
     pub on_light: Rgba,
     /// 状态条正常态透明度。
     pub normal_alpha: u8,
-    /// 图标悬停背景透明度。
+    /// 图标背景·悬停透明度。
     pub hover_alpha: u8,
-    /// 图标默认背景透明度。
+    /// 图标背景·默认透明度。
     pub default_alpha: u8,
-    /// 图标选中背景透明度。
+    /// 图标背景·选中透明度。
     pub selected_alpha: u8,
-    /// 图标通知背景透明度。
+    /// 图标背景·通知透明度。
     pub attention_alpha: u8,
     /// EWMA 平滑系数（越小越平滑，见 S-18）。
     pub ewma_alpha: f32,
@@ -398,21 +398,21 @@ pub struct ItemColors {
     pub clock_on_dark: Rgba,
     /// 时间与日期。
     pub clock_on_light: Rgba,
-    /// 图标悬停背景。
+    /// 图标背景·悬停。
     pub hover_on_dark: Rgba,
-    /// 图标悬停背景。
+    /// 图标背景·悬停。
     pub hover_on_light: Rgba,
-    /// 图标默认背景。
+    /// 图标背景·默认。
     pub default_bg_on_dark: Rgba,
-    /// 图标默认背景。
+    /// 图标背景·默认。
     pub default_bg_on_light: Rgba,
-    /// 图标选中背景。
+    /// 图标背景·选中。
     pub selected_bg_on_dark: Rgba,
-    /// 图标选中背景。
+    /// 图标背景·选中。
     pub selected_bg_on_light: Rgba,
-    /// 图标通知背景。
+    /// 图标背景·通知。
     pub attention_on_dark: Rgba,
-    /// 图标通知背景。
+    /// 图标背景·通知。
     pub attention_on_light: Rgba,
     /// 图标边框 · 悬停。
     pub border_hover_on_dark: Rgba,

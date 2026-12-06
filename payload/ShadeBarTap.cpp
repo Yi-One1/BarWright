@@ -763,7 +763,7 @@ static const unsigned kMaskIndicator = 1u << 3;
 static const unsigned kMaskHover = 1u << 4;
 static const unsigned kMaskBorder = 1u << 5;
 
-// ---------------------------------------------------------------- 图标悬停背景
+// ---------------------------------------------------------------- 图标背景·悬停
 //
 // 任务栏应用按钮（Taskbar.TaskListButton）的模板里有一个 Border「BackgroundElement」，
 // 悬停/按下时由 VisualState 给它换上一个非全透明的背景画刷；正常态通常是全透明。

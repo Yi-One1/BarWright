@@ -46,7 +46,7 @@ struct ShadeBarIpc {
     unsigned int indicatorNormalColor;   /* 44 */
     unsigned int indicatorSelectedColor; /* 48 */
     /* reserved[0] = 元素掩码：bit0 时间 / bit1 日期 / bit2 托盘字形 / bit3 指示条 /
-     *                bit4 图标悬停背景。
+     *                bit4 图标背景·悬停。
      * 未置位的元素会被写回系统原色（不是清空），从而让设置开关即时生效。
      * reserved[1] = 载荷代际（后注入者 +1，旧副本退位）。
      * reserved[2] = HitTest 只读探针触发位：宿主写非 0 触发一次，载荷读取后立即清零。
@@ -55,7 +55,7 @@ struct ShadeBarIpc {
      *              由栏匠的「隐藏标签」开关写入；随影不写，恒为 0。
      *              与 enabled 无关：着色关着也能单独隐藏标签，所以载荷不能
      *              把它放在 `if (enabled)` 分支里处理。
-     * reserved[4] = 图标悬停背景色（0xAARRGGBB），透明度由宿主统一叠加。
+     * reserved[4] = 图标背景·悬停色（0xAARRGGBB），透明度由宿主统一叠加。
      * reserved[5] = 协议标记：等于 SHADEBAR_IPC_PROTOCOL_V2 时，扩展映射有效，
      *               载荷按四态背景与图标边框处理；否则退回旧悬停逻辑。
      * reserved[6] = 载荷活跃计数（主循环每轮 +1，宿主注入前探测）。 */
@@ -69,9 +69,9 @@ struct ShadeBarIpc {
 struct ShadeBarIpcExt {
     unsigned int magic;              /* 0   SHADEBAR_IPC_EXT_MAGIC */
     unsigned int version;            /* 4   SHADEBAR_IPC_EXT_VERSION */
-    unsigned int defaultBg;          /* 8   图标默认背景 */
-    unsigned int selectedBg;         /* 12  图标选中背景 */
-    unsigned int attentionBg;        /* 16  图标通知背景 */
+    unsigned int defaultBg;          /* 8   图标背景·默认 */
+    unsigned int selectedBg;         /* 12  图标背景·选中 */
+    unsigned int attentionBg;        /* 16  图标背景·通知 */
     unsigned int borderHover;        /* 20  图标边框 · 悬停 */
     unsigned int borderSelected;     /* 24  图标边框 · 选中 */
     unsigned int flags;              /* 28  bit0 = 图标边框开关 */

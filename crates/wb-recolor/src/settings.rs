@@ -157,19 +157,19 @@ pub const NUMBER_RANGES: [(i64, i64); NUMBER_SLOTS] = [
 
 /// 滑块的取值位置。
 ///
-/// 绝大多数滑块存在 `numbers` 的固定槽位里；「图标悬停背景透明度」是追加项，
+/// 绝大多数滑块存在 `numbers` 的固定槽位里；「图标背景·悬停透明度」是追加项，
 /// 为了不让旧配置的下标整体漂移，单独放在 `hover_alpha` 字段（落盘在数组末尾）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NumberTarget {
     /// `numbers` 数组里的槽位。
     Slot(usize),
-    /// 图标悬停背景透明度（独立字段）。
+    /// 图标背景·悬停透明度（独立字段）。
     HoverAlpha,
-    /// 图标默认背景透明度（独立字段）。
+    /// 图标背景·默认透明度（独立字段）。
     DefaultAlpha,
-    /// 图标选中背景透明度（独立字段）。
+    /// 图标背景·选中透明度（独立字段）。
     SelectedAlpha,
-    /// 图标通知背景透明度（独立字段）。
+    /// 图标背景·通知透明度（独立字段）。
     AttentionAlpha,
 }
 
@@ -213,7 +213,7 @@ impl NumberSpec {
     }
 }
 
-/// 图标悬停背景透明度的默认值（%）。
+/// 图标背景·悬停透明度的默认值（%）。
 ///
 /// 实测 Windows 11 悬停画刷为 `0x80FFFFFF`，即 alpha 0x80 = 50%，故默认与系统一致。
 pub const HOVER_ALPHA_DEFAULT: i64 = 50;
@@ -243,26 +243,26 @@ pub const SLIDER_FIELDS: [NumberSpec; 7] = [
         unit: "s",
     },
     NumberSpec {
-        key: "color.default-alpha",
-        title: "图标默认背景透明度",
+        key: "color.bg-default-alpha",
+        title: "图标背景·默认透明度",
         target: NumberTarget::DefaultAlpha,
         unit: "%",
     },
     NumberSpec {
-        key: "color.hover-alpha",
-        title: "图标悬停背景透明度",
+        key: "color.bg-hover-alpha",
+        title: "图标背景·悬停透明度",
         target: NumberTarget::HoverAlpha,
         unit: "%",
     },
     NumberSpec {
-        key: "color.selected-alpha",
-        title: "图标选中背景透明度",
+        key: "color.bg-selected-alpha",
+        title: "图标背景·选中透明度",
         target: NumberTarget::SelectedAlpha,
         unit: "%",
     },
     NumberSpec {
-        key: "color.attention-alpha",
-        title: "图标通知背景透明度",
+        key: "color.bg-attention-alpha",
+        title: "图标背景·通知透明度",
         target: NumberTarget::AttentionAlpha,
         unit: "%",
     },
@@ -289,7 +289,7 @@ pub const COLOR_COUNT: usize = COLOR_FIELDS.len();
 /// 标题只写元素名——"暗底 / 亮底"由并排两格的角标给出，不必挤进标题。
 ///
 /// **新增项一律追加在末尾**：这里的前 8 项已经被旧配置文件写下标锁死。
-/// 8/9 是「图标悬停背景」，10~19 是后补的四态背景与图标边框（见 [`COLOR_PAIRS`]）。
+/// 8/9 是「图标背景·悬停」，10~19 是后补的四态背景与图标边框（见 [`COLOR_PAIRS`]）。
 pub const COLOR_FIELDS: [(&str, &str); 20] = [
     ("color.normal-on-dark", "正常态指示条"),
     ("color.normal-on-light", "正常态指示条"),
@@ -299,14 +299,14 @@ pub const COLOR_FIELDS: [(&str, &str); 20] = [
     ("color.tray-on-light", "托盘图标"),
     ("color.clock-on-dark", "时间日期"),
     ("color.clock-on-light", "时间日期"),
-    ("color.hover-on-dark", "图标悬停背景"),
-    ("color.hover-on-light", "图标悬停背景"),
-    ("color.default-bg-on-dark", "图标默认背景"),
-    ("color.default-bg-on-light", "图标默认背景"),
-    ("color.selected-bg-on-dark", "图标选中背景"),
-    ("color.selected-bg-on-light", "图标选中背景"),
-    ("color.attention-on-dark", "图标通知背景"),
-    ("color.attention-on-light", "图标通知背景"),
+    ("color.bg-hover-on-dark", "图标背景·悬停"),
+    ("color.bg-hover-on-light", "图标背景·悬停"),
+    ("color.bg-default-on-dark", "图标背景·默认"),
+    ("color.bg-default-on-light", "图标背景·默认"),
+    ("color.bg-selected-on-dark", "图标背景·选中"),
+    ("color.bg-selected-on-light", "图标背景·选中"),
+    ("color.bg-attention-on-dark", "图标背景·通知"),
+    ("color.bg-attention-on-light", "图标背景·通知"),
     ("color.border-hover-on-dark", "图标边框 · 悬停"),
     ("color.border-hover-on-light", "图标边框 · 悬停"),
     ("color.border-selected-on-dark", "图标边框 · 选中"),
@@ -319,26 +319,32 @@ pub const COLOR_FIELDS: [(&str, &str); 20] = [
 /// 只有四种背景带透明度键，它们渲染为同一行里的滑块，紧贴暗底色块左侧。
 pub const COLOR_PAIRS: [(&str, &str, usize, usize, Option<&str>); 10] = [
     (
-        "default",
-        "图标默认背景",
+        "bg-default",
+        "图标背景·默认",
         10,
         11,
-        Some("color.default-alpha"),
+        Some("color.bg-default-alpha"),
     ),
-    ("hover", "图标悬停背景", 8, 9, Some("color.hover-alpha")),
     (
-        "selected-bg",
-        "图标选中背景",
+        "bg-hover",
+        "图标背景·悬停",
+        8,
+        9,
+        Some("color.bg-hover-alpha"),
+    ),
+    (
+        "bg-selected",
+        "图标背景·选中",
         12,
         13,
-        Some("color.selected-alpha"),
+        Some("color.bg-selected-alpha"),
     ),
     (
-        "attention",
-        "图标通知背景",
+        "bg-attention",
+        "图标背景·通知",
         14,
         15,
-        Some("color.attention-alpha"),
+        Some("color.bg-attention-alpha"),
     ),
     ("border-hover", "图标边框 · 悬停", 16, 17, None),
     ("border-selected", "图标边框 · 选中", 18, 19, None),
@@ -416,13 +422,13 @@ pub struct ColorSettings {
     mode: i64,
     /// 二十个分项色（`0xAARRGGBB`），顺序见 [`COLOR_FIELDS`]。
     colors: [u32; COLOR_COUNT],
-    /// 图标悬停背景透明度（0–100%）。追加项，落盘在颜色之后。
+    /// 图标背景·悬停透明度（0–100%）。追加项，落盘在颜色之后。
     hover_alpha: i64,
-    /// 图标默认背景透明度（0–100%）。
+    /// 图标背景·默认透明度（0–100%）。
     default_alpha: i64,
-    /// 图标选中背景透明度（0–100%）。
+    /// 图标背景·选中透明度（0–100%）。
     selected_alpha: i64,
-    /// 图标通知背景透明度（0–100%）。
+    /// 图标背景·通知透明度（0–100%）。
     attention_alpha: i64,
     /// 图标边框总开关（默认关，复用系统 1px 边框槽位）。
     border_on: bool,
@@ -482,10 +488,10 @@ impl ColorSettings {
             LIGHT, DARK, // 选中条
             LIGHT, DARK, // 托盘
             LIGHT, DARK, // 时钟日期
-            LIGHT, DARK, // 图标悬停背景
-            LIGHT, DARK, // 图标默认背景
-            LIGHT, DARK, // 图标选中背景
-            LIGHT, DARK, // 图标通知背景
+            LIGHT, DARK, // 图标背景·悬停
+            LIGHT, DARK, // 图标背景·默认
+            LIGHT, DARK, // 图标背景·选中
+            LIGHT, DARK, // 图标背景·通知
             LIGHT, DARK, // 图标边框 · 悬停
             LIGHT, DARK, // 图标边框 · 选中
         ]
@@ -994,7 +1000,7 @@ mod tests {
         s.set_number("color.alpha", 50);
         s.set_number("color.region-width", 60);
         s.set_color("color.clock-on-dark", 0xFF11_2233);
-        s.set_color("color.hover-on-light", 0xFF44_5566);
+        s.set_color("color.bg-hover-on-light", 0xFF44_5566);
         s.set_choice("color.mode", "global");
         s.set_choice("color.region-anchor", "center");
 

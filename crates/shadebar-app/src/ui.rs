@@ -814,10 +814,10 @@ fn number_setting(key: &str) -> Option<SettingKey> {
     match key {
         "color.interval" => Some(SettingKey::S16),
         "color.alpha" => Some(SettingKey::S60),
-        "color.hover-alpha" => Some(SettingKey::S66),
-        "color.default-alpha" => Some(SettingKey::S77),
-        "color.selected-alpha" => Some(SettingKey::S78),
-        "color.attention-alpha" => Some(SettingKey::S79),
+        "color.bg-hover-alpha" => Some(SettingKey::S66),
+        "color.bg-default-alpha" => Some(SettingKey::S77),
+        "color.bg-selected-alpha" => Some(SettingKey::S78),
+        "color.bg-attention-alpha" => Some(SettingKey::S79),
         "color.region-width" => Some(SettingKey::S21),
         _ => None,
     }
@@ -1091,10 +1091,10 @@ mod tests {
         assert_eq!(
             labels,
             vec![
-                "图标默认背景",
-                "图标悬停背景",
-                "图标选中背景",
-                "图标通知背景",
+                "图标背景·默认",
+                "图标背景·悬停",
+                "图标背景·选中",
+                "图标背景·通知",
                 "图标边框 · 悬停",
                 "图标边框 · 选中",
                 "正常态指示条",
@@ -1106,10 +1106,10 @@ mod tests {
         assert_eq!(
             alphas,
             vec![
-                ("default", Some("color.default-alpha")),
-                ("hover", Some("color.hover-alpha")),
-                ("selected-bg", Some("color.selected-alpha")),
-                ("attention", Some("color.attention-alpha")),
+                ("bg-default", Some("color.bg-default-alpha")),
+                ("bg-hover", Some("color.bg-hover-alpha")),
+                ("bg-selected", Some("color.bg-selected-alpha")),
+                ("bg-attention", Some("color.bg-attention-alpha")),
                 ("border-hover", None),
                 ("border-selected", None),
                 ("normal", Some("color.alpha")),

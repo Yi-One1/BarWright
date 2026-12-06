@@ -1346,10 +1346,10 @@ mod tests {
         assert_eq!(
             labels,
             vec![
-                "图标默认背景",
-                "图标悬停背景",
-                "图标选中背景",
-                "图标通知背景",
+                "图标背景·默认",
+                "图标背景·悬停",
+                "图标背景·选中",
+                "图标背景·通知",
                 "图标边框 · 悬停",
                 "图标边框 · 选中",
                 "正常态指示条",
@@ -1362,10 +1362,10 @@ mod tests {
         assert_eq!(
             alphas,
             vec![
-                ("default", Some("color.default-alpha")),
-                ("hover", Some("color.hover-alpha")),
-                ("selected-bg", Some("color.selected-alpha")),
-                ("attention", Some("color.attention-alpha")),
+                ("bg-default", Some("color.bg-default-alpha")),
+                ("bg-hover", Some("color.bg-hover-alpha")),
+                ("bg-selected", Some("color.bg-selected-alpha")),
+                ("bg-attention", Some("color.bg-attention-alpha")),
                 ("border-hover", None),
                 ("border-selected", None),
                 ("normal", Some("color.alpha")),
