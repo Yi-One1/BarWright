@@ -29,6 +29,13 @@
   之后各调一次；单文件超 **2 MiB** 归档为 `*.log.1`，旧的顺延 `.2`/`.3`，只留 3 份。
   **只在启动时检查**——运行中换文件会让一键预览的 `Get-Content -Wait` 失去跟随目标。
   载荷自己的 `payload.log` 早已在 C++ 侧 256 KB 截断，本次不动。
+- **崩溃恢复（轻量自愈，不加看门狗进程）**：新增 `wb-shell/session.rs`。
+  运行期间在数据目录留 `running.session`（`Drop` 删除），启动时若发现标记仍在，
+  说明上次没收尾 → 日志记一条「上次未正常退出（pid/时间/版本）」并清掉
+  `config.json.tmp` / `config-export.json.tmp`。`logging::install_panic_hook` 把 panic 的
+  线程名、文件行号与原因写进日志——release 是 `panic=abort`，钩子是崩溃前唯一机会。
+  任务栏颜色/隐藏标签的还原仍由载荷 5 秒心跳看门狗兜底，宿主侧不重复实现。
+  配置落盘本来就是「tmp + 改名」原子写并留 `.bak`，本次未改。
 
 ### 2.1 v1.10.1（上一轮）
 

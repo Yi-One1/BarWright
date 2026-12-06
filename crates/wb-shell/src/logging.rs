@@ -69,6 +69,39 @@ fn rotate_log(dir: &Path, file_name: &str, max_bytes: u64, keep: u32) -> std::io
     Ok(true)
 }
 
+/// 装上 panic 钩子：崩溃原因先落一行日志，再交给运行时去 abort（release）或 unwind。
+///
+/// release 构建是 `panic = "abort"`，钩子是崩溃前**唯一**能留下证据的地方：
+/// 没有它，用户只看到"软件不见了"，日志里一个字都没有。
+///
+/// 钩子里只做一次追加写，失败由 [`note`] 内部吞掉——日志写不出来也不能把
+/// 崩溃原因变成二次崩溃。
+pub fn install_panic_hook(file_name: &'static str) {
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map_or_else(|| String::from("位置未知"), |l| format!("{}:{}", l.file(), l.line()));
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("未命名线程");
+        note(
+            file_name,
+            "panic",
+            &format!("线程「{name}」崩溃于 {location}：{}", payload_text(info.payload())),
+        );
+    }));
+}
+
+/// 把 panic 的 payload 变成人话：`panic!("x")` 与 `panic!("{}", x)` 都要能读。
+fn payload_text(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_string()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        String::from("非文本 panic（payload 不是 &str / String）")
+    }
+}
+
 /// 追加一行日志到 `<产品数据目录>\<file_name>`。
 ///
 /// `tag` 是正文前缀（如 `config`），最终形态为 `<时间前缀> <tag>: <line>`。
@@ -249,5 +282,16 @@ mod tests {
     fn limits_are_the_documented_values() {
         assert_eq!(MAX_LOG_BYTES, 2 * 1024 * 1024);
         assert_eq!(KEEP_ARCHIVES, 3);
+    }
+
+    /// panic 的两种常见 payload 都要能读成人话。
+    #[test]
+    fn panic_payload_is_readable() {
+        let literal: Box<dyn std::any::Any + Send> = Box::new("磁盘满了");
+        assert_eq!(payload_text(literal.as_ref()), "磁盘满了");
+        let formatted: Box<dyn std::any::Any + Send> = Box::new(String::from("第 3 步失败"));
+        assert_eq!(payload_text(formatted.as_ref()), "第 3 步失败");
+        let other: Box<dyn std::any::Any + Send> = Box::new(7u8);
+        assert!(payload_text(other.as_ref()).starts_with("非文本 panic"));
     }
 }

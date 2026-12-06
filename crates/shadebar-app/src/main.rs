@@ -48,7 +48,7 @@ use wb_core::identity::{self, ProductIdentity, SHADEBAR};
 use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
 use wb_shell::tray::{is_left_click, is_left_double_click, TRAY_RBUTTONUP};
-use wb_shell::{config_store, logging};
+use wb_shell::{config_store, logging, session};
 use wb_ui::{Window, WindowSpec};
 
 use crate::config::SettingKey;
@@ -121,6 +121,11 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
     storage::prepare();
     // 日志超上限就归档（只在启动做：运行中换文件会让一键预览的实时跟随断掉）。
     logging::rotate_on_start(storage::POLICY.log_file);
+    // 崩溃留证据：release 是 panic=abort，钩子是崩溃前唯一能写日志的地方。
+    logging::install_panic_hook(storage::POLICY.log_file);
+    // 上次没正常退出就在这里留一条日志，并清掉写了一半的临时文件；
+    // 任务栏颜色与标签由载荷的 5 秒心跳看门狗兜底还原（`payload/ShadeBarTap.cpp`）。
+    let _session = session::begin(storage::POLICY.log_file, VERSION);
 
     let mut app = App::start(id);
     let Some(host) = Host::create(MAIN_WINDOW_CLASS) else {

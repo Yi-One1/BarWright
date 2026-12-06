@@ -7,8 +7,8 @@
 //! 数据目录策略与迁移（[`storage`]）、系统文件夹选择框（[`dialog`]）、
 //! 单实例与激活投递（[`single_instance`]）、托盘机制（[`tray`]）、
 //! 隐藏宿主窗口与消息循环（[`host`]）、日志追加写（[`logging`]）、
-//! 内嵌载荷释放（[`payload`]）、最小 HTTPS 客户端（[`net`]）、SHA-256（[`sha256`]）
-//! 与自动更新（[`update`]）。
+//! 内嵌载荷释放（[`payload`]）、最小 HTTPS 客户端（[`net`]）、SHA-256（[`sha256`]）、
+//! 运行标记与崩溃收尾（[`session`]）与自动更新（[`update`]）。
 
 #![cfg_attr(
     not(test),
@@ -24,6 +24,7 @@ pub mod host;
 pub mod logging;
 pub mod net;
 pub mod payload;
+pub mod session;
 pub mod sha256;
 pub mod single_instance;
 pub mod storage;
