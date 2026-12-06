@@ -2276,7 +2276,6 @@ static void ApplyColors() {
     // 一次应用只读一遍，避免在背景元素循环里反复做属性链查询。
     std::set<InstanceHandle> selectedButtons;
     std::set<InstanceHandle> indSeen;
-    std::set<InstanceHandle> appByIndicator;   // 有状态条的按钮才算应用按钮
     g_selButtons.clear();
     for (const auto& e : v) {
         if (e.name != L"RunningIndicator") continue;
@@ -2285,7 +2284,6 @@ static void ApplyColors() {
         InstanceHandle b = TaskButtonOf(e.handle);
         if (!b) continue;
         indSeen.insert(e.handle);
-        appByIndicator.insert(b);
         // 所有指示条都挂尺寸监听：宽度越过 10 的那一帧立即重绘选中底色。
         EnsureIndicatorWatch(e.handle, b);
         if (haveW && w >= 10.0) {
@@ -2494,7 +2492,8 @@ static void ApplyColors() {
         } else if (e.name == L"BackgroundElement") {
             InstanceHandle btn = TaskButtonOf(e.handle);
             // 只处理 TaskbarFrameRepeater 下的应用按钮：托盘、^、开始/搜索都不碰。
-            const bool app = btn && appByIndicator.count(btn) && IsAppButton(btn);
+            // 固定但未启动的图标没有 RunningIndicator，也属于应用按钮，必须一并着色。
+            const bool app = btn && IsAppButton(btn);
             if (app) {
                 bgElems.insert(e.handle);
                 btnSeen.insert(btn);

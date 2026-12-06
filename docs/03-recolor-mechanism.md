@@ -100,6 +100,10 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 > `Background` 变化，在 VisualState 写入的同一帧内重染（不写机器码、不做 inline hook）；
 > 注册失败时退回 250 ms 轮询兜底。元素移除/重连/退出时必须
 > `UnregisterPropertyChangedCallback`，否则会把失效元素一直持有。
+>
+> **应用按钮的判定**只看是否位于 `TaskbarFrameRepeater` 之下（`TaskListButton` 子树），
+> **不要求存在 `RunningIndicator`**：固定但未启动的图标没有状态条，同样属于应用按钮，
+> 必须参与四态背景与边框；托盘、`^`、开始/搜索不在重复器内，不受影响。
 
 ---
 
