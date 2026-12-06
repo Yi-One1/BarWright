@@ -11,8 +11,10 @@
   同一个 Release。
 - 版本：**1.11.0**（上一版 v1.10.1，2026-12-06；本版为 MINOR）。两产品一起出包，
   共 4 个发布资产（2 个便携 exe + 2 个安装器；不带 `.sha256`）。
-- 发布：tag `v1.11.0` →
-  [Release v1.11.0](https://github.com/Yi-One1/BarWright/releases/tag/v1.11.0)。
+- 发布：tag `v1.11.0`（commit `8d8570d`）→
+  [Release v1.11.0](https://github.com/Yi-One1/BarWright/releases/tag/v1.11.0)，
+  4 个资产已上传（随影 3736576 B / 栏匠 3748864 B 便携，两安装器；无 `.sha256`），
+  GitHub 资产的 `digest` 与本地安装包哈希已逐一核对一致。
   **发布资产名必须是英文**（`BarWright_v1.11.0.exe` / `BarWright_v1.11.0_setup.exe` …）：
   自动更新器按 `<英文名>_v<版本>_setup.exe` **精确匹配**资产名，中文名会直接导致更新失败。
 - 测试基线：`cargo test --release --workspace` = **408 单元/集成 + 4 文档 = 412 passed /
