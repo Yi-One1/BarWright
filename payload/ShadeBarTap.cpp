@@ -783,6 +783,13 @@ static std::map<InstanceHandle, unsigned> g_bgTarget;
 static std::map<InstanceHandle, InstanceHandle> g_ownBg;
 static std::map<InstanceHandle, InstanceHandle> g_ownBorder;
 static std::map<InstanceHandle, unsigned> g_borderOrig;
+// 「选中背景」在 Windows 里没有系统画刷，只能由我们自绘。
+// IconPanel（Grid）是 BackgroundElement 的父级，没有 VisualState，写背景最稳。
+static std::map<InstanceHandle, InstanceHandle> g_ownPanelBg;   // IconPanel → 自建画刷
+// 系统画刷句柄分类：第一次见到时按原始颜色记下，之后即使被改成配置色，
+// 也能仅凭句柄认出它是"悬停画刷"还是"通知画刷"，不会认错状态。
+static std::set<InstanceHandle> g_hoverBrushSet;
+static std::set<InstanceHandle> g_attentionBrushSet;
 
 // ---------------------------------------------------------------- 悬停属性监听
 //
@@ -851,7 +858,27 @@ HRESULT STDMETHODCALLTYPE HoverBackgroundWatcher::Invoke(
     ABI::Windows::UI::Xaml::IDependencyProperty*) {
     if (!sender || !g_ipc) return S_OK;
     if (!(g_ipc->reserved[0] & kMaskHover)) return S_OK;
-    // 只置脏：状态判定与染色统一走 ApplyColors，避免两处逻辑分叉。
+    // 通知闪烁会周期性换上新画刷；在同一次回调里立刻染成配置色，
+    // 否则要等下一拍轮询，用户会看到闪一下系统强调色。
+    static bool inFastTint = false;
+    if (!inFastTint && ExtReady()) {
+        inFastTint = true;
+        std::vector<InstanceHandle> brushes;
+        BrushHandlesOfProp(h_, L"Background", &brushes);
+        for (InstanceHandle bh : brushes) {
+            unsigned c = 0;
+            if (!ReadColorOfBrush(bh, &c)) continue;
+            if ((c >> 24) == 0) continue;
+            const unsigned r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+            const bool gray = (r == g && g == b);
+            const unsigned want = gray ? g_ipc->reserved[4] : g_ipcExt->attentionBg;
+            if (!g_hoverBrushOrig.count(bh)) g_hoverBrushOrig[bh] = c;
+            (gray ? g_hoverBrushSet : g_attentionBrushSet).insert(bh);
+            if (c != want) SetBrushColorDirect(bh, want);
+        }
+        inFastTint = false;
+    }
+    // 再置脏：状态判定、目标色计算与还原统一走 ApplyColors，避免逻辑分叉。
     InterlockedExchange(&g_dirty, 1);
     InterlockedExchange(&g_urgent, 1);
     return S_OK;
@@ -926,6 +953,8 @@ static void ResetTreeHandles() {
     g_indSelState.clear();
     g_hoverActiveCache.clear();
     g_bgStateCache.clear();
+    g_hoverBrushSet.clear();
+    g_attentionBrushSet.clear();
     InterlockedExchange(&g_chevronDumped, 0);
 }
 
@@ -1398,13 +1427,18 @@ static void ClassifyIconBg(InstanceHandle h, bool* hover, bool* attention) {
     BrushHandlesOfProp(h, L"Background", &brushes);
     for (InstanceHandle bh : brushes) {
         if (bh == own) continue;
+        // 已登记过的画刷只认句柄：颜色可能已被我们改成配置色，不能再按颜色判。
+        if (g_attentionBrushSet.count(bh)) { if (attention) *attention = true; continue; }
+        if (g_hoverBrushSet.count(bh)) { if (hover) *hover = true; continue; }
         unsigned c = 0;
         if (!ReadColorOfBrush(bh, &c)) continue;
         if ((c >> 24) == 0) continue;
         const unsigned r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
         if (r != g || g != b) {
+            g_attentionBrushSet.insert(bh);
             if (attention) *attention = true;
         } else {
+            g_hoverBrushSet.insert(bh);
             if (hover) *hover = true;
         }
     }
@@ -1451,40 +1485,76 @@ static void TintVisibleBgBrushes(InstanceHandle h, unsigned want,
     }
 }
 
-/// 给一个任务栏应用按钮的背景染色（四态）。
-///
-/// 三态（默认 / 悬停 / 选中）一律用**元素专属画刷**覆盖系统视觉状态：
-/// 这样既能精确表达 0% 全透明，也不会改到系统共享画刷而连累托盘图标。
-/// 通知态例外：系统用一支强调色画刷做闪烁，必须让它露出来，只把它的颜色换成配置色。
-static void ApplyIconBackground(InstanceHandle h, unsigned want, bool attention,
-                                std::set<InstanceHandle>* seen, int* wrote, int* restored) {
-    if (!seen || !wrote || !restored) return;
-    if (!IsTaskListButtonDescendant(h)) return;
-
-    if (attention) {
-        // 精确撤掉自建画刷，让系统的通知画刷露出来（不能误清系统值）。
-        auto it = g_ownBg.find(h);
-        if (it != g_ownBg.end()) {
-            if (ClearPropByBrushHandle(h, L"Background", it->second)) ++*restored;
-            g_ownBg.erase(it);
-        }
-        // 只染非灰（强调色）画刷；白色悬停画刷是共享的，绝不能动。
-        std::vector<InstanceHandle> brushes;
-        BrushHandlesOfProp(h, L"Background", &brushes);
-        for (InstanceHandle bh : brushes) {
-            unsigned c = 0;
-            if (!ReadColorOfBrush(bh, &c)) continue;
-            if ((c >> 24) == 0) continue;
-            const unsigned r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-            if (r == g && g == b) continue;
-            if (!g_hoverBrushOrig.count(bh)) g_hoverBrushOrig[bh] = c;
-            seen->insert(bh);
-            if (c != want && SetBrushColorDirect(bh, want)) ++*wrote;
-        }
-        return;
+/// 背景元素上方的按钮背景层（Grid「IconPanel」）。
+static InstanceHandle IconPanelOf(InstanceHandle bg) {
+    auto p = g_parentMap.find(bg);
+    if (p == g_parentMap.end()) return 0;
+    InstanceHandle cur = p->second;
+    for (int depth = 0; depth < 6 && cur; ++depth) {
+        auto n = g_nameMap.find(cur);
+        if (n != g_nameMap.end() && n->second == L"IconPanel") return cur;
+        auto pp = g_parentMap.find(cur);
+        if (pp == g_parentMap.end()) return 0;
+        cur = pp->second;
     }
+    return 0;
+}
 
-    // 其余三态：元素专属画刷。want 的 alpha 允许为 0（0% = 完全透明）。
+/// 让 IconPanel 背景层显示指定颜色；visible=false 时设为全透明，露出系统画刷。
+/// Grid 没有 VisualState 动画，写进去就稳定生效。
+static void SetPanelBg(InstanceHandle panel, unsigned want, bool visible) {
+    if (!panel) return;
+    if (!visible) want = 0x00000000u;
+    auto it = g_ownPanelBg.find(panel);
+    InstanceHandle own = (it != g_ownPanelBg.end()) ? it->second : 0;
+    if (own && !SetBrushColorDirect(own, want)) {
+        g_ownPanelBg.erase(it);
+        own = 0;
+    }
+    if (!own) {
+        own = NewSolidBrush(want);
+        if (!own) return;
+        g_ownPanelBg[panel] = own;
+    }
+    if (BrushHandleOfProp(panel, L"Background") != own) {
+        ClearPropByBrushHandle(panel, L"Background", own);
+        if (!SetBrushProp(panel, L"Background", own)) {
+            static int panelLog = 20;
+            if (panelLog > 0) {
+                --panelLog;
+                LogW(L"[PanelBg] 写入失败 panel=0x%llX own=0x%llX",
+                     (unsigned long long)panel, (unsigned long long)own);
+            }
+        }
+    }
+}
+
+/// 直接改系统当前渲染的背景画刷颜色（悬停 / 按下 / 通知）。
+/// 这些是系统主题共享画刷，状态结束必须按记录的原色写回。
+static void ApplyIconBackgroundSystem(InstanceHandle h, unsigned want,
+                                      std::set<InstanceHandle>* seen, int* wrote) {
+    std::vector<InstanceHandle> brushes;
+    BrushHandlesOfProp(h, L"Background", &brushes);
+    for (InstanceHandle bh : brushes) {
+        unsigned c = 0;
+        if (!ReadColorOfBrush(bh, &c)) continue;
+        if ((c >> 24) == 0) {
+            // 可能是我们刚按 0% 配置把它改成了全透明；只要记录过原色，
+            // 仍要算作"当前可见层"，否则尾部会立刻把原色写回去造成闪烁。
+            if (!g_hoverBrushOrig.count(bh)) continue;
+        } else if (!g_hoverBrushOrig.count(bh)) {
+            g_hoverBrushOrig[bh] = c;
+        }
+        if (seen) seen->insert(bh);
+        if (c != want && SetBrushColorDirect(bh, want)) {
+            if (wrote) ++*wrote;
+        }
+    }
+}
+
+/// 兜底：找不到 IconPanel 时，仍用 BackgroundElement 的元素专属画刷。
+static void ApplyIconBackgroundOwn(InstanceHandle h, unsigned want,
+                                   std::set<InstanceHandle>* seen, int* wrote) {
     auto it = g_ownBg.find(h);
     InstanceHandle own = (it != g_ownBg.end()) ? it->second : 0;
     if (own && !SetBrushColorDirect(own, want)) {
@@ -1496,63 +1566,74 @@ static void ApplyIconBackground(InstanceHandle h, unsigned want, bool attention,
         if (!own) return;
         g_ownBg[h] = own;
     }
-    // 必须让自建画刷排在属性链最前（优先级最高），否则会被 VisualState 的系统
-    // 画刷压住：默认态显示系统透明、悬停态仍是系统白。
-    InstanceHandle first = BrushHandleOfProp(h, L"Background");
-    if (first != own) {
+    if (BrushHandleOfProp(h, L"Background") != own) {
         ClearPropByBrushHandle(h, L"Background", own);
-        if (!SetBrushProp(h, L"Background", own)) return;
-        first = BrushHandleOfProp(h, L"Background");
-        static int orderLog = 40;
-        if (first != own && orderLog > 0) {
-            --orderLog;
-            LogW(L"[BgOrder] h=0x%llX own=0x%llX first=0x%llX 自建画刷置顶失败",
-                 (unsigned long long)h, (unsigned long long)own, (unsigned long long)first);
-        }
+        SetBrushProp(h, L"Background", own);
     }
-    seen->insert(own);
-    ++*wrote;
+    if (seen) seen->insert(own);
+    if (wrote) ++*wrote;
 }
 
-/// 给一个任务栏应用按钮的图标边框染色。
+/// 给一个任务栏应用按钮的背景染色。
 ///
-/// 复用系统模板已有的 1px BorderBrush 槽位，只改颜色、不改厚度。
-/// 同样是元素专属画刷：不碰系统共享画刷。
-static void ApplyIconBorder(InstanceHandle h, unsigned want,
-                            std::set<InstanceHandle>* seen, int* wrote, int* restored) {
-    if (!seen || !wrote || !restored) return;
+/// - 系统有可见画刷（悬停 / 按下 / 通知）：直接改那支画刷的颜色——它才是真正
+///   被渲染的；自己再写一层会被 VisualState 压住（这就是"只在离开时变色"的根因）。
+/// - 仅选中（无系统画刷）：画在 IconPanel 背景层。
+/// - 默认：仍用 BackgroundElement 的元素画刷（保留圆角，已验证可用）。
+static void ApplyIconBackground(InstanceHandle h, unsigned want, bool activeSystem,
+                                bool usePanel, std::set<InstanceHandle>* seen,
+                                int* wrote, std::set<InstanceHandle>* panelsSeen) {
     if (!IsTaskListButtonDescendant(h)) return;
+    InstanceHandle panel = IconPanelOf(h);
+    if (panel && panelsSeen) panelsSeen->insert(panel);
 
-    if (want == 0 || (want >> 24) == 0) {
-        // 系统边框本身是全透明，撤掉自建画刷即可保证"完全透明"。
-        auto it = g_ownBorder.find(h);
-        if (it != g_ownBorder.end()) {
-            if (ClearColorProp(h, L"BorderBrush")) ++*restored;
-            g_ownBorder.erase(it);
+    if (activeSystem) {
+        ApplyIconBackgroundSystem(h, want, seen, wrote);
+        // 系统画刷负责显示；把自绘层隐藏，避免两层叠加改变颜色。
+        if (panel) SetPanelBg(panel, want, /*visible=*/false);
+        // 旧的元素自建画刷撤掉，避免占槽。
+        auto it = g_ownBg.find(h);
+        if (it != g_ownBg.end()) {
+            ClearPropByBrushHandle(h, L"Background", it->second);
+            g_ownBg.erase(it);
         }
         return;
     }
 
-    auto it = g_ownBorder.find(h);
-    InstanceHandle own = (it != g_ownBorder.end()) ? it->second : 0;
-    if (own && !SetBrushColorDirect(own, want)) {
-        g_ownBorder.erase(it);
-        own = 0;
+    if (usePanel && panel) {
+        // 仅选中：系统没有可见画刷，由 IconPanel 自绘。
+        SetPanelBg(panel, want, /*visible=*/true);
+        auto it = g_ownBg.find(h);
+        if (it != g_ownBg.end()) {
+            ClearPropByBrushHandle(h, L"Background", it->second);
+            g_ownBg.erase(it);
+        }
+        return;
     }
-    if (!own) {
-        own = NewSolidBrush(want);
-        if (!own) return;
-        g_ownBorder[h] = own;
+
+    // 默认：元素画刷负责显示，同时把 IconPanel 隐藏。
+    if (panel) SetPanelBg(panel, want, /*visible=*/false);
+    ApplyIconBackgroundOwn(h, want, seen, wrote);
+}
+
+/// 给一个任务栏应用按钮的图标边框染色。
+///
+/// 直接改系统模板里的 BorderBrush（每个元素各自一支，不与托盘共享）。
+static void ApplyIconBorder(InstanceHandle h, unsigned want, bool active,
+                            std::set<InstanceHandle>* seen, int* wrote) {
+    if (!IsTaskListButtonDescendant(h)) return;
+    if (!active) return;          // 非激活态由尾部统一还原
+    // 只改属性链最上面那支（真正被渲染的）；每支边框画刷都是元素独立的，
+    // 不会像悬停背景那样串到托盘。
+    InstanceHandle bh = BrushHandleOfProp(h, L"BorderBrush");
+    if (!bh) return;
+    unsigned c = 0;
+    if (!ReadColorOfBrush(bh, &c)) return;
+    if (!g_borderOrig.count(bh)) g_borderOrig[bh] = c;
+    if (seen) seen->insert(bh);
+    if (c != want && SetBrushColorDirect(bh, want)) {
+        if (wrote) ++*wrote;
     }
-    std::vector<InstanceHandle> brushes;
-    BrushHandlesOfProp(h, L"BorderBrush", &brushes);
-    bool attached = false;
-    for (InstanceHandle bh : brushes) {
-        if (bh == own) { attached = true; break; }
-    }
-    if (!attached && !SetBrushProp(h, L"BorderBrush", own)) return;
-    seen->insert(own);
-    ++*wrote;
 }
 
 // ---------------------------------------------------------------- 取证轮只读诊断
@@ -1866,6 +1947,8 @@ static void ApplyColors() {
     std::set<InstanceHandle> borderSeen;
     // 本轮出现过的 BackgroundElement（用于回收已消失元素的自建画刷）。
     std::set<InstanceHandle> bgElems;
+    // 本轮出现过的 IconPanel（自绘背景层，用于回收已消失按钮的画刷）。
+    std::set<InstanceHandle> panelsSeen;
     g_bgTarget.clear();
     const bool extOk = ExtReady();
     ShadeBarIpcExt ext{};
@@ -2046,6 +2129,8 @@ static void ApplyColors() {
             (void)sel; (void)hv; (void)at;
 #else
             if (mask & kMaskHover) {
+                // 系统一换画刷就尽快重算（回调只置脏，不改颜色）。
+                EnsureBackgroundWatcher(e.handle);
                 // 优先级：通知 > 选中 > 悬停 > 默认。四色都由宿主按图标区明暗算好。
                 unsigned want = cmd.reserved[4];
                 if (extOk) {
@@ -2055,8 +2140,10 @@ static void ApplyColors() {
                               : ext.defaultBg;
                 }
                 g_bgTarget[e.handle] = want;
-                ApplyIconBackground(e.handle, want, at && extOk,
-                                    &hoverSeen, &nHover, &nHoverUndo);
+                const bool activeSystem = extOk && (hv || at);
+                ApplyIconBackground(e.handle, want, activeSystem,
+                                    sel && !activeSystem,
+                                    &hoverSeen, &nHover, &panelsSeen);
 
                 // 验收辅助：四态变化时各打一行，便于对照"到底识别成了哪一态"。
                 static std::map<InstanceHandle, unsigned> lastState;
@@ -2067,19 +2154,20 @@ static void ApplyColors() {
                     lastState[e.handle] = st;
                     if (stateLogBudget > 0) {
                         --stateLogBudget;
-                        LogW(L"[BgState] h=0x%llX btn=0x%llX at=%d sel=%d hv=%d want=%08X",
+                        LogW(L"[BgState] h=0x%llX btn=0x%llX at=%d sel=%d hv=%d sys=%d want=%08X",
                              (unsigned long long)e.handle, (unsigned long long)btn,
-                             (int)at, (int)sel, (int)hv, want);
+                             (int)at, (int)sel, (int)hv, (int)activeSystem, want);
                     }
                 }
             }
 
             if (extOk && (mask & kMaskBorder) && (ext.flags & 1u)) {
                 // 通知态没有边框；选中优先于悬停。
-                const unsigned want = at ? 0u
-                                     : sel ? ext.borderSelected
+                const bool borderActive = (hv || sel) && !at;
+                const unsigned want = sel ? ext.borderSelected
                                      : hv ? ext.borderHover : 0u;
-                ApplyIconBorder(e.handle, want, &borderSeen, &nBorder, &nBorderUndo);
+                ApplyIconBorder(e.handle, want, borderActive,
+                                &borderSeen, &nBorder);
             }
 #endif
         }
@@ -2097,13 +2185,28 @@ static void ApplyColors() {
         for (auto it = g_ownBg.begin(); it != g_ownBg.end();) {
             if (!bgElems.count(it->first)) it = g_ownBg.erase(it); else ++it;
         }
+        // 按钮已消失：撤掉 IconPanel 自绘背景层。
+        for (auto it = g_ownPanelBg.begin(); it != g_ownPanelBg.end();) {
+            if (!panelsSeen.count(it->first)) {
+                ClearPropByBrushHandle(it->first, L"Background", it->second);
+                it = g_ownPanelBg.erase(it);
+            } else {
+                ++it;
+            }
+        }
     } else if (g_activeMask & kMaskHover) {
         nHoverUndo += RestoreHoverBrushes();
         for (const auto& kv : g_ownBg) {
             if (ClearColorProp(kv.first, L"Background")) ++nHoverUndo;
         }
         g_ownBg.clear();
+        for (const auto& kv : g_ownPanelBg) {
+            if (ClearPropByBrushHandle(kv.first, L"Background", kv.second)) ++nHoverUndo;
+        }
+        g_ownPanelBg.clear();
         g_bgTarget.clear();
+        g_hoverBrushSet.clear();
+        g_attentionBrushSet.clear();
     }
     if (!(mask & kMaskHover)) {
         // 功能关闭时把目标色清空：监听回调还挂着也不会再乱染。
@@ -2241,6 +2344,10 @@ static void RestoreAll() {
         if (ClearColorProp(kv.first, L"Background")) ++nOwn;
     }
     g_ownBg.clear();
+    for (const auto& kv : g_ownPanelBg) {
+        if (ClearPropByBrushHandle(kv.first, L"Background", kv.second)) ++nOwn;
+    }
+    g_ownPanelBg.clear();
     for (const auto& kv : g_ownBorder) {
         if (ClearColorProp(kv.first, L"BorderBrush")) ++nOwn;
     }
