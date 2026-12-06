@@ -119,6 +119,8 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
     // 数据目录必须早于配置与日志：`App::start` 会读配置，晚一步就会读到旧位置。
     // 与栏匠共用同一份策略（注册表指针 → exe 目录 → 回退，并迁移旧目录）。
     storage::prepare();
+    // 日志超上限就归档（只在启动做：运行中换文件会让一键预览的实时跟随断掉）。
+    logging::rotate_on_start(storage::POLICY.log_file);
 
     let mut app = App::start(id);
     let Some(host) = Host::create(MAIN_WINDOW_CLASS) else {

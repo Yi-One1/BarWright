@@ -10,7 +10,64 @@
 //!   目录取 [`crate::config_store::data_dir`]，因此两个产品的日志天然分文件。
 //! * 追加写失败一律静默：日志失败绝不能打断产品行为。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// 单个日志文件的体积上限：**2 MiB**。超过后下次启动先归档。
+///
+/// 上限不是"写到就拦"：运行中换文件会让一键预览的 `Get-Content -Wait`
+/// 失去跟随目标，所以只在启动时检查（见 [`rotate_on_start`]）。
+pub const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+
+/// 归档保留份数：`.1` → `.2` → `.3`，更老的丢弃。
+pub const KEEP_ARCHIVES: u32 = 3;
+
+/// 启动时把超过上限的日志归档：`x.log` → `x.log.1`，原有 `.1` 顺延成 `.2`。
+///
+/// 归档后当前文件不存在，下一条日志会重新建一个空文件，历史仍在 `.1`…`.3` 里。
+/// 任何失败都静默：日志的事不能挡住启动。
+pub fn rotate_on_start(file_name: &str) {
+    let dir = crate::config_store::data_dir();
+    if let Ok(true) = rotate_log(&dir, file_name, MAX_LOG_BYTES, KEEP_ARCHIVES) {
+        note(file_name, "log", "旧日志已归档（超过 2 MiB），本次从空文件开始");
+    }
+}
+
+/// 归档的纯文件操作：`size > max_bytes` 才动，返回是否真的动过。
+///
+/// * 目录或文件不存在 → `Ok(false)`，不算错误（首次启动就是这样）。
+/// * `keep == 0` 表示不留历史，直接清空当前文件。
+/// * 归档失败向上抛错，由调用方决定是否静默。
+fn rotate_log(dir: &Path, file_name: &str, max_bytes: u64, keep: u32) -> std::io::Result<bool> {
+    let base = dir.join(file_name);
+    let size = match std::fs::metadata(&base) {
+        Ok(meta) => meta.len(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    // 正好等于上限不算超：省得每次都在边界上反复归档。
+    if size <= max_bytes {
+        return Ok(false);
+    }
+    if keep == 0 {
+        std::fs::remove_file(&base)?;
+        return Ok(true);
+    }
+
+    // 先丢最老的一份，再从后往前挪：每一步的目标位置都已腾空，
+    // Windows 上 rename 撞上已存在的文件会直接失败，顺序不能反。
+    let oldest = dir.join(format!("{file_name}.{keep}"));
+    if oldest.exists() {
+        std::fs::remove_file(&oldest)?;
+    }
+    for index in (1..keep).rev() {
+        let from = dir.join(format!("{file_name}.{index}"));
+        if from.exists() {
+            std::fs::rename(&from, dir.join(format!("{file_name}.{}", index + 1)))?;
+        }
+    }
+    std::fs::rename(&base, dir.join(format!("{file_name}.1")))?;
+    Ok(true)
+}
 
 /// 追加一行日志到 `<产品数据目录>\<file_name>`。
 ///
@@ -63,6 +120,42 @@ fn local_stamp() -> String {
 mod tests {
     use super::*;
 
+    /// 每个用例独占一个临时目录，避免并行测试互相踩文件。
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "wb-log-{}-{}-{tag}",
+                std::process::id(),
+                // 单调递增的计数，同一毫秒也不会重名。
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos())
+            ));
+            std::fs::create_dir_all(&dir).expect("建临时目录");
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+
+        fn write(&self, name: &str, bytes: usize) {
+            std::fs::write(self.0.join(name), vec![b'x'; bytes]).expect("写测试文件");
+        }
+
+        fn read(&self, name: &str) -> String {
+            std::fs::read_to_string(self.0.join(name)).expect("读测试文件")
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn local_stamp_has_pid_and_local_hms_ms_prefix() {
         let stamp = local_stamp();
@@ -84,5 +177,77 @@ mod tests {
             assert_eq!(n.len(), 2, "时分秒必须两位补零");
             assert!(n.chars().all(|c| c.is_ascii_digit()));
         }
+    }
+
+    /// 没到上限就一个字都不动：日常启动不该平白多出归档文件。
+    #[test]
+    fn log_below_limit_is_left_alone() {
+        let dir = TempDir::new("below");
+        dir.write("app.log", 100);
+        assert!(!rotate_log(dir.path(), "app.log", 1000, 3).expect("归档"));
+        assert_eq!(dir.read("app.log").len(), 100);
+        assert!(!dir.path().join("app.log.1").exists());
+    }
+
+    /// 正好等于上限也不归档：边界上反复归档会让"每两次启动丢一次"。
+    #[test]
+    fn log_at_limit_is_not_rotated() {
+        let dir = TempDir::new("at-limit");
+        dir.write("app.log", 1000);
+        assert!(!rotate_log(dir.path(), "app.log", 1000, 3).expect("归档"));
+        assert!(!dir.path().join("app.log.1").exists());
+    }
+
+    /// 首次启动：目录里没这个文件也要安静返回，不当错误。
+    #[test]
+    fn missing_log_is_skipped() {
+        let dir = TempDir::new("missing");
+        assert!(!rotate_log(dir.path(), "app.log", 10, 3).expect("归档"));
+    }
+
+    /// 超上限：当前文件变成 `.1`，原文件内容不丢，当前文件等下次写入重建。
+    #[test]
+    fn oversized_log_becomes_first_archive() {
+        let dir = TempDir::new("rotate");
+        dir.write("app.log", 1200);
+        assert!(rotate_log(dir.path(), "app.log", 1000, 3).expect("归档"));
+        assert_eq!(dir.read("app.log.1").len(), 1200);
+        assert!(!dir.path().join("app.log").exists(), "当前文件应已腾空");
+    }
+
+    /// 连续归档：`.1`→`.2`→`.3`，第 4 次把最老的一份丢掉，永远只留 3 份。
+    #[test]
+    fn archives_are_shifted_and_capped_at_three() {
+        let dir = TempDir::new("cap");
+        for round in 1..=4 {
+            // 每轮内容不同，便于确认"最老的被丢了、顺序没乱"。
+            std::fs::write(dir.path().join("app.log"), vec![b'0' + round as u8; 1200])
+                .expect("写当前日志");
+            assert!(rotate_log(dir.path(), "app.log", 1000, 3).expect("归档"));
+        }
+        // 第 4 轮之后：.1 = 第 4 轮，.2 = 第 3 轮，.3 = 第 2 轮；第 1 轮的 '1' 已被丢弃。
+        for (name, byte) in [("app.log.1", b'4'), ("app.log.2", b'3'), ("app.log.3", b'2')] {
+            let text = dir.read(name);
+            assert_eq!(text.len(), 1200, "{name} 内容被截断");
+            assert_eq!(text.as_bytes()[0], byte, "{name} 顺序错了");
+        }
+        assert!(!dir.path().join("app.log.4").exists(), "只保留 3 份");
+    }
+
+    /// `keep = 0` 表示不留历史：直接清掉当前文件。
+    #[test]
+    fn zero_keep_just_truncates() {
+        let dir = TempDir::new("keep0");
+        dir.write("app.log", 1200);
+        assert!(rotate_log(dir.path(), "app.log", 1000, 0).expect("归档"));
+        assert!(!dir.path().join("app.log").exists());
+        assert!(!dir.path().join("app.log.1").exists());
+    }
+
+    /// 上限常量是产品承诺，被随手改小会让用户看不到历史。
+    #[test]
+    fn limits_are_the_documented_values() {
+        assert_eq!(MAX_LOG_BYTES, 2 * 1024 * 1024);
+        assert_eq!(KEEP_ARCHIVES, 3);
     }
 }

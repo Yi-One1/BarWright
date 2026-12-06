@@ -250,6 +250,8 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   改到别处：配置 / 日志 / 载荷全部搬过去，旧目录删掉，新位置记在
   `HKCU\Software\BarWright\DataDir`。首次启动会把旧版留在 exe 根目录的数据与旧的
   `%LOCALAPPDATA%\BarWright\config.json` 自动搬过来并清掉旧位置。
+* **日志不会无限长大**：单个日志文件超过 2 MiB 时，**下次启动**归档为 `*.log.1`，
+  旧的依次顺延为 `.2`、`.3`，只保留 3 份；运行中不换文件，一键预览的实时日志跟随不会断。
 * **安装版与便携版**：发布两个资产——`栏匠BarWright_v<版本>_setup.exe`（NSIS 安装包，装到
   `%LOCALAPPDATA%\Programs\BarWright`，**当前用户、不弹 UAC**，带开始菜单快捷方式与
   「应用和功能」里的卸载项）与 `栏匠BarWright_v<版本>.exe`（免安装，解压即用）。

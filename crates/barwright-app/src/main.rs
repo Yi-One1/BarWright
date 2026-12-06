@@ -165,6 +165,8 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
 
     // 数据目录必须在读配置、写日志之前定好：后面所有落盘都跟着它。
     storage::prepare();
+    // 日志超上限就归档（只在启动做：运行中换文件会让一键预览的实时跟随断掉）。
+    logging::rotate_on_start(storage::POLICY.log_file);
     let mut app = App::start(id);
 
     let Some(host) = Host::create(WINDOW_CLASS) else {
