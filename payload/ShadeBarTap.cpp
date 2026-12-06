@@ -526,7 +526,22 @@ public:
         else if (removed) DropBackgroundWatcher(removed);
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle, VisualElementState, LPCWSTR) override {
+    HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle element, VisualElementState state, LPCWSTR context) override {
+#if SHADEBAR_DIAG_BUILD
+        // 取证：这个回调到底会不会报"悬停 / 选中 / 通知"，以及报在哪个元素上。
+        {
+            InitOnceExecuteOnce(&g_treeOnce, TreeInit_, nullptr, nullptr);
+            EnterCriticalSection(&g_treeCs);
+            auto t = g_typeMap.find(element);
+            auto n = g_nameMap.find(element);
+            LogW(L"[ElemState] h=0x%llX type=\"%s\" name=\"%s\" state=%d ctx=\"%s\"",
+                 (unsigned long long)element,
+                 t != g_typeMap.end() ? t->second.c_str() : L"?",
+                 n != g_nameMap.end() ? n->second.c_str() : L"?",
+                 (int)state, context ? context : L"");
+            LeaveCriticalSection(&g_treeCs);
+        }
+#endif
         // 正常态 ↔ 选中态 的切换**不产生 Add 事件**，只会走到这里。
         // 不置脏的话载荷永远不会重扫，表现就是"切到选中后指示条退回系统色"。
         InterlockedExchange(&g_dirty, 1);
@@ -1582,7 +1597,11 @@ static std::set<InstanceHandle> g_diagDumpedButtons;
 static std::set<InstanceHandle> g_diagDumpedBg;
 static std::set<InstanceHandle> g_diagDumpedTray;
 static int g_diagFourStateBudget = 240;
+static int g_diagProbeBudget = 3000;
 static volatile LONG g_diagExtLogged = 0;
+// 每个背景元素的"原生签名"（背景画刷 + 边框画刷 + 边框厚度 + 是否选中）。
+// 只要签名变化就打一行 [ProbeBg]，用它观察悬停 / 选中 / 通知各自改了什么。
+static std::map<InstanceHandle, std::wstring> g_diagDigestCache;
 
 /// 元素首次出现时做一次完整取证。
 static void DiagDumpOnce(InstanceHandle bg) {
@@ -1611,6 +1630,19 @@ static void PollHoverState() {
     auto v = Snapshot();
     std::map<InstanceHandle, bool> cur;
     bool changed = false;
+#if SHADEBAR_DIAG_BUILD
+    // 每个按钮是否处于"选中"：任务栏状态条（RunningIndicator）宽度 >= 10。
+    // 一次轮询只读一遍，避免在背景元素循环里做 O(n^2) 的属性链查询。
+    std::set<InstanceHandle> selButtons;
+    for (const auto& r : v) {
+        if (r.name != L"RunningIndicator") continue;
+        double w = 0.0;
+        if (ReadNumber(r.handle, L"ActualWidth", &w) && w >= 10.0) {
+            InstanceHandle b = AncestorOfType(r.handle, L"Taskbar.TaskListButton");
+            if (b) selButtons.insert(b);
+        }
+    }
+#endif
     for (const auto& e : v) {
         if (e.name != L"BackgroundElement") continue;
         if (!IsTaskListButtonDescendant(e.handle)) continue;
@@ -1624,20 +1656,32 @@ static void PollHoverState() {
         if (sit == g_bgStateCache.end() || sit->second != st) {
             g_bgStateCache[e.handle] = st;
             changed = true;
-#if SHADEBAR_DIAG_BUILD
-            // 四态切换取证：每次状态变化打一行系统原生画刷（本构建不写颜色）。
-            if (g_diagFourStateBudget > 0) {
-                --g_diagFourStateBudget;
-                std::wstring th;
-                ReadPropText(e.handle, L"BorderThickness", &th);
-                const std::wstring bg = BrushDigest(e.handle, L"Background");
-                const std::wstring bb = BrushDigest(e.handle, L"BorderBrush");
-                LogW(L"[FourState] h=0x%llX st=%u have=%d hv=%d ac=%d at=%d BT=%s BG=[%s] BB=[%s]",
-                     (unsigned long long)e.handle, st, (int)have, (int)hv, (int)ac, (int)at,
-                     th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str());
-            }
-#endif
         }
+#if SHADEBAR_DIAG_BUILD
+        // 原生签名取证：不依赖读不到的四态属性，直接看系统换了哪支画刷。
+        {
+            std::wstring th;
+            ReadPropText(e.handle, L"BorderThickness", &th);
+            const std::wstring bg = BrushDigest(e.handle, L"Background");
+            const std::wstring bb = BrushDigest(e.handle, L"BorderBrush");
+            InstanceHandle btn = AncestorOfType(e.handle, L"Taskbar.TaskListButton");
+            const bool sel = btn && selButtons.count(btn);
+            std::wstring sig = bg;
+            sig += L"|BB="; sig += bb;
+            sig += L"|BT="; sig += th;
+            sig += sel ? L"|SEL=1" : L"|SEL=0";
+            auto dit = g_diagDigestCache.find(e.handle);
+            if (dit == g_diagDigestCache.end() || dit->second != sig) {
+                g_diagDigestCache[e.handle] = sig;
+                if (g_diagProbeBudget > 0) {
+                    --g_diagProbeBudget;
+                    LogW(L"[ProbeBg] h=0x%llX btn=0x%llX sel=%d BT=%s BG=[%s] BB=[%s]",
+                         (unsigned long long)e.handle, (unsigned long long)btn, (int)sel,
+                         th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str());
+                }
+            }
+        }
+#endif
         std::vector<InstanceHandle> brushes;
         BrushHandlesOfProp(e.handle, L"Background", &brushes);
         bool active = false;
@@ -1664,6 +1708,11 @@ static void PollHoverState() {
     for (auto it = g_bgStateCache.begin(); it != g_bgStateCache.end();) {
         if (!cur.count(it->first)) it = g_bgStateCache.erase(it); else ++it;
     }
+#if SHADEBAR_DIAG_BUILD
+    for (auto it = g_diagDigestCache.begin(); it != g_diagDigestCache.end();) {
+        if (!cur.count(it->first)) it = g_diagDigestCache.erase(it); else ++it;
+    }
+#endif
     if (changed) {
         InterlockedExchange(&g_dirty, 1);
         InterlockedExchange(&g_urgent, 1);
