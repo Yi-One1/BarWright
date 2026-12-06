@@ -16,7 +16,9 @@
 use std::path::Path;
 
 use wb_core::SbResult;
-use wb_recolor::settings::{ColorSettings, ColorSwitch};
+use wb_recolor::settings::{
+    ColorSettings, ColorSwitch, ATTENTION_ALPHA_DEFAULT, SELECTED_ALPHA_DEFAULT,
+};
 use wb_shell::config_store;
 use wb_ui::app_settings;
 pub use wb_ui::app_settings::{
@@ -92,9 +94,9 @@ pub const ITEM_BORDER_SELECTED_LIGHT: usize = ITEM_BORDER_SELECTED_DARK + 1;
 
 /// 「图标背景·默认透明度」的下标（追加，默认 0%）。
 pub const ITEM_DEFAULT_ALPHA: usize = ITEM_BORDER_SELECTED_LIGHT + 1;
-/// 「图标背景·选中透明度」的下标（追加，默认 0%）。
+/// 「图标背景·选中透明度」的下标（追加，默认 50%，对齐系统原生）。
 pub const ITEM_SELECTED_ALPHA: usize = ITEM_DEFAULT_ALPHA + 1;
-/// 「图标背景·通知透明度」的下标（追加，默认 0%）。
+/// 「图标背景·通知透明度」的下标（追加，默认 100%，对齐系统原生）。
 pub const ITEM_ATTENTION_ALPHA: usize = ITEM_SELECTED_ALPHA + 1;
 
 /// 「图标边框开关」的下标（追加，默认关）。
@@ -103,8 +105,11 @@ pub const ITEM_BORDER_ON: usize = ITEM_ATTENTION_ALPHA + 1;
 /// 「图标背景总开关」的下标（追加，默认开）。
 pub const ITEM_BG_ON: usize = ITEM_BORDER_ON + 1;
 
+/// 「选中/通知透明度默认值已迁移」标记；老配置缺项时执行一次迁移。
+pub const ITEM_ALPHA_DEFAULTS: usize = ITEM_BG_ON + 1;
+
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_BG_ON + 1;
+pub const ITEM_COUNT: usize = ITEM_ALPHA_DEFAULTS + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -216,6 +221,12 @@ impl Settings {
         if let Some(value) = values.get(ITEM_BG_ON) {
             let _ = color.set_bg_on(*value != 0);
         }
+        // 一次性迁移：旧版把选中/通知默认写成 0%（不可见），与系统原生不符。
+        // 配置里没有迁移标记时改用实测值；之后用户主动调回 0% 会被尊重。
+        if values.get(ITEM_ALPHA_DEFAULTS).is_none() {
+            let _ = color.set_number("color.bg-selected-alpha", SELECTED_ALPHA_DEFAULT);
+            let _ = color.set_number("color.bg-attention-alpha", ATTENTION_ALPHA_DEFAULT);
+        }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
             hide_labels: value_or(values.get(ITEM_HIDE_LABELS), defaults.hide_labels),
@@ -287,6 +298,8 @@ impl Settings {
         values.push(number_at("color.bg-attention-alpha"));
         values.push(i64::from(self.color.border_on()));
         values.push(i64::from(self.color.bg_on()));
+        // 迁移标记：写 1 表示新默认值已生效，之后不再覆盖用户的 0%。
+        values.push(1);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -422,8 +435,8 @@ mod tests {
             "边框 · 选中 · 亮底追加在数组末尾"
         );
         assert_eq!(values[ITEM_DEFAULT_ALPHA], 0, "默认背景透明度默认 0%");
-        assert_eq!(values[ITEM_SELECTED_ALPHA], 0, "选中背景透明度默认 0%");
-        assert_eq!(values[ITEM_ATTENTION_ALPHA], 0, "通知背景透明度默认 0%");
+        assert_eq!(values[ITEM_SELECTED_ALPHA], 50, "选中背景透明度对齐系统 50%");
+        assert_eq!(values[ITEM_ATTENTION_ALPHA], 100, "通知背景透明度对齐系统 100%");
         assert_eq!(values[ITEM_BORDER_ON], 0, "图标边框默认关");
         assert_eq!(values[ITEM_BG_ON], 1, "图标背景默认开");
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
@@ -498,10 +511,41 @@ mod tests {
         assert!(parsed.color.bg_on(), "旧配置没有背景总开关，取默认开");
         assert_eq!(parsed.color.number("color.bg-default-alpha"), Some(0));
         assert_eq!(
+            parsed.color.number("color.bg-selected-alpha"),
+            Some(50),
+            "旧配置的选中透明度迁到系统原生 50%"
+        );
+        assert_eq!(
+            parsed.color.number("color.bg-attention-alpha"),
+            Some(100),
+            "旧配置的通知透明度迁到系统原生 100%"
+        );
+        assert_eq!(
             parsed.color.color("color.bg-default-on-dark"),
             Settings::default().color.color("color.bg-default-on-dark"),
             "旧配置缺默认背景色时取默认"
         );
+    }
+
+    /// 迁移只做一次：写过标记后，用户主动把选中/通知调回 0% 必须保留。
+    #[test]
+    fn alpha_defaults_migrate_once_and_keep_user_zero() {
+        // 旧配置（没有迁移标记）里残留 0%：加载后换成系统原生值。
+        let mut legacy = Settings::default().to_values();
+        legacy.truncate(ITEM_ALPHA_DEFAULTS);
+        legacy[ITEM_SELECTED_ALPHA] = 0;
+        legacy[ITEM_ATTENTION_ALPHA] = 0;
+        let migrated = Settings::from_values(&legacy);
+        assert_eq!(migrated.color.number("color.bg-selected-alpha"), Some(50));
+        assert_eq!(migrated.color.number("color.bg-attention-alpha"), Some(100));
+
+        // 迁移后用户把它们改回 0%，再次加载必须保持 0%。
+        let mut saved = migrated.to_values();
+        saved[ITEM_SELECTED_ALPHA] = 0;
+        saved[ITEM_ATTENTION_ALPHA] = 0;
+        let parsed = Settings::from_values(&saved);
+        assert_eq!(parsed.color.number("color.bg-selected-alpha"), Some(0));
+        assert_eq!(parsed.color.number("color.bg-attention-alpha"), Some(0));
     }
 
     /// 老配置（只到主题色）读进来：新项取默认，不判损坏。

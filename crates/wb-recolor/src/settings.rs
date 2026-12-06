@@ -193,10 +193,10 @@ impl NumberSpec {
         match self.target {
             NumberTarget::Slot(slot) => NUMBER_DEFAULTS[slot],
             NumberTarget::HoverAlpha => HOVER_ALPHA_DEFAULT,
-            // 系统默认/选中/通知三态的图标背景本身不是常亮色：默认 0%，用户调高才可见。
-            NumberTarget::DefaultAlpha
-            | NumberTarget::SelectedAlpha
-            | NumberTarget::AttentionAlpha => BG_ALPHA_DEFAULT,
+            NumberTarget::SelectedAlpha => SELECTED_ALPHA_DEFAULT,
+            NumberTarget::AttentionAlpha => ATTENTION_ALPHA_DEFAULT,
+            // 默认态在系统里是完全透明的，取 0 才与原生一致。
+            NumberTarget::DefaultAlpha => BG_ALPHA_DEFAULT,
         }
     }
 
@@ -218,10 +218,21 @@ impl NumberSpec {
 /// 实测 Windows 11 悬停画刷为 `0x80FFFFFF`，即 alpha 0x80 = 50%，故默认与系统一致。
 pub const HOVER_ALPHA_DEFAULT: i64 = 50;
 
-/// 图标默认 / 选中 / 通知背景透明度的默认值（%）。
+/// 图标背景·选中透明度的默认值（%）。
 ///
-/// 系统这三态的背景并非常亮色：默认态完全透明，选中与通知也只是短暂高亮。
-/// 取 0 表示"与系统一致"，用户想要常亮背景时自行调高。
+/// 实测 Windows 11 选中态画刷稳定值为 `0x80FFFFFF`，即 alpha 0x80 = 50%，
+/// 故默认与系统原生一致（悬停叠加时系统会临时提到约 70%）。
+pub const SELECTED_ALPHA_DEFAULT: i64 = 50;
+
+/// 图标背景·通知透明度的默认值（%）。
+///
+/// 实测 Windows 11 通知静态红底为 `0xFFE9AFAA`，alpha 0xFF = 100%；
+/// 闪烁节奏仍由动画层负责，这里只决定底色本身的不透明度。
+pub const ATTENTION_ALPHA_DEFAULT: i64 = 100;
+
+/// 图标背景·默认透明度的默认值（%）。
+///
+/// 系统默认态完全透明，取 0 表示"与系统一致"；用户想要常亮背景时自行调高。
 pub const BG_ALPHA_DEFAULT: i64 = 0;
 
 /// 界面上真正显示的滑块。
@@ -445,8 +456,8 @@ impl Default for ColorSettings {
             colors: ColorSettings::default_colors(),
             hover_alpha: HOVER_ALPHA_DEFAULT,
             default_alpha: BG_ALPHA_DEFAULT,
-            selected_alpha: BG_ALPHA_DEFAULT,
-            attention_alpha: BG_ALPHA_DEFAULT,
+            selected_alpha: SELECTED_ALPHA_DEFAULT,
+            attention_alpha: ATTENTION_ALPHA_DEFAULT,
             border_on: false,
             bg_on: true,
         };
@@ -482,7 +493,7 @@ impl ColorSettings {
     /// 二十个分项色的默认值：暗底用近白、亮底用近黑。
     ///
     /// 四态背景与图标边框只取 RGB，透明度另由各自滑块控制
-    /// （默认 0%、悬停 50%、选中/通知 0%）。
+    /// （默认 0%、悬停 50%、选中 50%、通知 100%）。
     const fn default_colors() -> [u32; COLOR_COUNT] {
         const LIGHT: u32 = 0xFFFF_FFFF;
         const DARK: u32 = 0xFF00_0000;

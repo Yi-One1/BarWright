@@ -323,7 +323,7 @@ impl ColorPlan {
             indicator_normal: (u32::from(normal_alpha) << 24) | rgb,
             indicator_selected: 0xFF00_0000 | rgb,
             hover: (u32::from(HOVER_ALPHA) << 24) | rgb,
-            // 默认/选中/通知背景默认 0% 透明：只保留 RGB，alpha 由策略叠加。
+            // 四态背景的 alpha 由策略（PolicyCfg）叠加；这里只保留 RGB 兜底。
             default_bg: rgb,
             selected_bg: rgb,
             attention_bg: rgb,
@@ -371,10 +371,10 @@ impl Default for PolicyCfg {
             on_light: Rgba::opaque(0x1A, 0x1A, 0x1A),
             normal_alpha: 0x72,
             hover_alpha: HOVER_ALPHA,
-            // 默认/选中/通知与系统一致：不常亮，用户调高才可见。
+            // 默认态与系统一致（透明）；选中/通知取系统原生实测值。
             default_alpha: 0,
-            selected_alpha: 0,
-            attention_alpha: 0,
+            selected_alpha: 0x80,
+            attention_alpha: 0xFF,
             ewma_alpha: 0.3,
         }
     }

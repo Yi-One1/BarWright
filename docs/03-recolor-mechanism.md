@@ -93,7 +93,7 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 > 图标边框复用系统模板已有的 `BorderBrush` 槽位（`BorderThickness=1`，**不改厚度**）：
 > 悬停态用边框悬停色、选中态用边框选中色，通知态无边框；「图标边框」开关默认关闭，
 > 关闭时把系统画刷写回原色并撤掉自建画刷。四个背景透明度来自各自颜色行内的滑块
-> （默认 0% / 悬停 50% / 选中 0% / 通知 0%），与 RGB 一起打包成 `0xAARRGGBB`。
+> （默认 0% / 悬停 50% / 选中 50% / 通知 100%），与 RGB 一起打包成 `0xAARRGGBB`。
 >
 > 为了不先闪一帧系统色，载荷用 **官方 WinRT**
 > `IDependencyObject2::RegisterPropertyChangedCallback(Border.BackgroundProperty)` 监听
