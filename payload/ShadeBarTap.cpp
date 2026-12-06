@@ -121,10 +121,6 @@ static IVisualTreeService2* g_vts2 = nullptr;
 
 static HANDLE g_advisedEvent = nullptr;
 static HANDLE g_uiDoneEvent = nullptr;
-// 主循环的空闲等待句柄：悬停事件用它把 120 ms 的空闲睡眠提前叫醒。
-// 没有它，过渡的第一帧可能迟到 100+ ms，而补间只有 70/55 ms——第一帧就直接"过期"，
-// 屏幕上是"延迟一下再瞬间亮起"，观感就是"不跟手"（2026-12-07 验收）。
-static HANDLE g_wakeEvent = nullptr;
 static volatile LONG g_advised = 0;
 static volatile LONG g_dirty = 1;
 static volatile LONG g_applied = 0;
@@ -800,15 +796,6 @@ static std::map<InstanceHandle, InstanceHandle> g_ownPanelBg;   // IconPanel →
 // 也能仅凭句柄认出它是"悬停画刷"还是"通知画刷"，不会认错状态。
 static std::set<InstanceHandle> g_hoverBrushSet;
 
-// 悬停过渡的状态（定义见后面的"悬停过渡"一节）。放在这里是因为状态重置函数
-// （`ResetState` / `RestoreAll`）在所有图层代码之前，需要能清掉它。
-struct PlateFade {
-    unsigned fromBg, toBg, fromStroke, toStroke;
-    ULONGLONG t0;
-    ULONGLONG dur;
-};
-static std::map<InstanceHandle, PlateFade> g_fades;
-static volatile LONG g_fadeActive = 0;
 static std::set<InstanceHandle> g_attentionBrushSet;
 // 悬停/通知检测改用"真实对象"：悬停靠按钮的 PointerEntered/Exited，
 // 通知靠 BackgroundElement 当前生效画刷的颜色分类（按对象地址记类别）。
@@ -840,7 +827,6 @@ static std::map<InstanceHandle, INT64> g_bgWatchToken;
 static bool ReadColorOfBrush(InstanceHandle brushH, unsigned* outArgb);
 static bool TaskButtonState(InstanceHandle bg, bool* hover, bool* active, bool* attention);
 static InstanceHandle TaskButtonOf(InstanceHandle h);
-static void YieldOtherFades(InstanceHandle keepBg);
 static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
                                std::vector<InstanceHandle>* out);
 static unsigned DesiredIconBg(InstanceHandle h, bool* haveState);
@@ -966,9 +952,6 @@ public:
     HoverButtonHandler(InstanceHandle btn, bool enter) : btn_(btn), enter_(enter) {}
     HRESULT STDMETHODCALLTYPE Invoke(
         IInspectable*, ABI::Windows::UI::Xaml::Input::IPointerRoutedEventArgs*) override {
-        // 主循环可能正睡在 120 ms 的空闲等待里：立刻叫醒它，否则补间第一帧会迟到，
-        // 过渡还没开始就先"过期"了。
-        if (g_wakeEvent) SetEvent(g_wakeEvent);
         if (enter_) {
             // 单指针不变量：任务栏同一时刻只可能有一个悬停块。
             // 快速扫过时 PointerExited 可能晚于下一个 PointerEntered 到达，那一小段
@@ -986,15 +969,29 @@ public:
                 }
             }
             g_hoverButtons[btn_] = true;
-            // 别的图标若还在淡出，压到 kFadeYieldMs 收尾：扫过去不该拖一串残影。
-            // 用背景句柄（而不是按钮）比对：父链信息缺失时反查会失败，误伤自己。
-            auto bit = g_btnBg.find(btn_);
-            YieldOtherFades(bit == g_btnBg.end() ? 0 : bit->second);
         } else {
             g_hoverButtons.erase(btn_);
         }
         // 指针事件在 UI 线程上，直接重绘这个按钮：悬停要像系统一样跟手。
+        // 顺手量一次耗时：这条路径现在只有一次 put_Color，若哪天又变慢，
+        // 日志会直接指出是"重绘本身"而不是"过渡参数"。
+        LARGE_INTEGER q0{}, q1{}, qf{};
+        static LONGLONG qpcFreq = 0;
+        if (!qpcFreq) {
+            QueryPerformanceFrequency(&qf);
+            qpcFreq = qf.QuadPart ? qf.QuadPart : 1;
+        }
+        QueryPerformanceCounter(&q0);
         UpdateButtonNow(btn_);
+        QueryPerformanceCounter(&q1);
+        const int us = (int)((q1.QuadPart - q0.QuadPart) * 1000000 / qpcFreq);
+        if (us >= 3000) {
+            static int slowLog = 20;
+            if (slowLog > 0) {
+                --slowLog;
+                LogW(L"[Hover] 重绘耗时 %d us（>=3000 us 会看得出延迟）", us);
+            }
+        }
         InterlockedExchange(&g_dirty, 1);
         // 不再置 urgent：避免每次移动鼠标都触发全量扫描，事件路径已经完成重绘。
         return S_OK;
@@ -1138,9 +1135,7 @@ static void ResetTreeHandles() {
     g_pulsing.clear();
     g_lastPulseA.clear();
     g_nativeDyn.clear();
-    g_fades.clear();
     InterlockedExchange(&g_pulseActive, 0);
-    InterlockedExchange(&g_fadeActive, 0);
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
@@ -1792,82 +1787,21 @@ static bool NewWinrtBrush(unsigned argb,
     return true;
 }
 
-// ---------------------------------------------------------------- 悬停过渡
+// ---------------------------------------------------------------- 悬停落色
 //
-// 系统原版的悬停高亮是**短过渡**而不是瞬时跳变：同一块高亮从透明淡到目标色，
-// 离开时再淡回去。自建层如果直接换画刷颜色，观感就是"啪"地出现一块，用户会
-// 描述成"不跟手"。这里补一条 16 ms 的软件补间：
+// 曾经试过"软件补间"：主循环每 16 ms 投一帧，逐帧插值画刷颜色，做 70/55 ms 的
+// 渐入渐出。实测**必须放弃**（2026-12-07 验收：仍然卡顿）：
 //
-//   * 只动**我们自己**画刷的颜色（含 alpha），系统共享画刷一个字节都不写；
-//   * 不与通知脉动抢 `Opacity`——脉动写在 Opacity 上，过渡写在画刷颜色上；
-//   * 通知态（at）不平滑：系统通知底是闪烁，平滑会糊掉节奏；
-//   * **离开必须比进入快**：鼠标快速扫过任务栏时，前一个图标得在新图标亮起来之前
-//     收干净，否则屏幕上会同时挂着好几个半透明高亮（2026-12-07 验收反馈）。
-static const ULONGLONG kFadeInMs = 70;    // 进入：16 ms 就到四成，跟手
-static const ULONGLONG kFadeOutMs = 55;   // 离开：比进入更快，扫过去不留拖尾
-static const ULONGLONG kFadeYieldMs = 20; // 新图标亮起时，别的残影的收尾时限
+//   * 每帧都要跨 ABI 写一次 `put_Color`（触发依赖属性变更 + 重绘），背景与边框
+//     各一次，等于每帧两次属性系统往返；
+//   * 帧还要走"主循环线程 → PostToUi → UI 线程"两跳，任务栏一忙就掉帧；
+//   * explorer 按 vsync 出帧，软件补间很难与它对齐，看着就是"抖"。
+//
+// 系统原版为什么顺？它的过渡是 XAML 动画（动画/合成线程驱动），不是逐帧写属性。
+// 这条链路做不到同等效果，于是改为**瞬时落色**：指针事件在 UI 线程到达时一次写完，
+// 零延迟、零逐帧开销，视觉上就是"立刻跟手"。
 
-static unsigned LerpArgb(unsigned from, unsigned to, double t);
-
-/// 一条过渡走到 `now` 时的缓出系数（0~1）。
-/// 缓出二次曲线：起步快、收尾软，和系统观感一致；线性会显得"到点急停"。
-static double FadeProgress(const PlateFade& f, ULONGLONG now) {
-    double t = f.dur == 0 ? 1.0 : (double)(now - f.t0) / (double)f.dur;
-    if (t < 0.0) t = 0.0;
-    if (t > 1.0) t = 1.0;
-    return 1.0 - (1.0 - t) * (1.0 - t);
-}
-
-/// 只在"最后进入的那个图标"上留高亮：其余残影压到 kFadeYieldMs 内收干净。
-///
-/// 每个图标各有独立补间，不干预的话扫过 5 个图标就有 5 条过渡同时跑，
-/// 屏幕上同时挂着好几个半透明高亮——用户看到的就是"多个图标显示悬停背景"。
-/// 系统原版同一时刻只有一个悬停块，这里照做：正在**变亮**的过渡不动（那是它自己的
-/// 悬停），只把正在**变暗**的过渡从当前帧颜色起、限时收尾。
-static void YieldOtherFades(InstanceHandle keepBg) {
-    if (g_fades.empty()) return;
-    const ULONGLONG now = GetTickCount64();
-    int yielded = 0;
-    for (auto& kv : g_fades) {
-        if (kv.first == keepBg) continue;
-        PlateFade& f = kv.second;
-        if (((f.toBg >> 24) & 0xFFu) > ((f.fromBg >> 24) & 0xFFu)) continue;
-        const double e = FadeProgress(f, now);
-        f.fromBg = LerpArgb(f.fromBg, f.toBg, e);
-        f.fromStroke = LerpArgb(f.fromStroke, f.toStroke, e);
-        f.t0 = now;
-        f.dur = kFadeYieldMs;
-        ++yielded;
-    }
-    if (yielded) {
-        InterlockedExchange(&g_fadeActive, 1);
-        static int yieldLog = 12;
-        if (yieldLog > 0) {
-            --yieldLog;
-            LogW(L"[Fade] 抢占：%d 个残影收尾 %llums", yielded,
-                 (unsigned long long)kFadeYieldMs);
-        }
-    }
-}
-
-/// 按通道线性插值 ARGB；端点必须精确（<=0 取旧值、>=1 取新值），否则过渡收尾会"差一点"。
-static unsigned LerpArgb(unsigned from, unsigned to, double t) {
-    if (t <= 0.0) return from;
-    if (t >= 1.0) return to;
-    unsigned out = 0;
-    for (int shift = 0; shift <= 24; shift += 8) {
-        const int a = (int)((from >> shift) & 0xFFu);
-        const int b = (int)((to >> shift) & 0xFFu);
-        const double v = (double)a + (double)(b - a) * t;
-        int r = (int)(v + 0.5);
-        if (r < 0) r = 0;
-        if (r > 255) r = 255;
-        out |= ((unsigned)r) << shift;
-    }
-    return out;
-}
-
-/// 写一层颜色并记住"屏幕上现在是什么颜色"，下一次过渡从这里起步。
+/// 写一层颜色，并记住"屏幕上现在是什么颜色"（下一拍比较是否需要重写）。
 static void ApplyPlateColors(IconPlate& p, unsigned bg, unsigned stroke) {
     if (p.bg) p.bg->put_Color(ToWinrtColor(bg));
     if (p.stroke) p.stroke->put_Color(ToWinrtColor(stroke));
@@ -1875,33 +1809,7 @@ static void ApplyPlateColors(IconPlate& p, unsigned bg, unsigned stroke) {
     p.shownStroke = stroke;
 }
 
-/// 平滑帧：按时间推进所有进行中的过渡。由主循环以 16 ms 节奏投递到 UI 线程。
-static void UiFadeProc() {
-    if (!InterlockedCompareExchange(&g_fadeActive, 0, 0)) return;
-    const ULONGLONG now = GetTickCount64();
-    bool any = false;
-    for (auto it = g_fades.begin(); it != g_fades.end();) {
-        auto pit = g_plates.find(it->first);
-        if (pit == g_plates.end()) {
-            it = g_fades.erase(it);
-            continue;
-        }
-        const double e = FadeProgress(it->second, now);
-        ApplyPlateColors(pit->second,
-                         LerpArgb(it->second.fromBg, it->second.toBg, e),
-                         LerpArgb(it->second.fromStroke, it->second.toStroke, e));
-        if (e >= 1.0) {
-            it = g_fades.erase(it);
-        } else {
-            any = true;
-            ++it;
-        }
-    }
-    if (!any) InterlockedExchange(&g_fadeActive, 0);
-}
-
 static void RemovePlate(InstanceHandle bgH) {
-    g_fades.erase(bgH);
     auto it = g_plates.find(bgH);
     if (it == g_plates.end()) return;
     IconPlate& p = it->second;
@@ -2037,7 +1945,7 @@ static bool PlateAttached(IconPlate& p) {
 }
 
 static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
-                        bool borderOn, bool active, bool bgOn, bool animate) {
+                        bool borderOn, bool active, bool bgOn) {
     InstanceHandle parent = 0;
     auto pit = g_parentMap.find(bgH);
     if (pit != g_parentMap.end()) parent = pit->second;
@@ -2068,28 +1976,9 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
 
     IconPlate& p = it->second;
     const unsigned stroke = borderOn ? strokeWant : 0u;
-    const bool changed = want != p.shownBg || stroke != p.shownStroke;
-    // 已经在朝同一个目标过渡：不要再起一段，否则每 250 ms 的全量扫描都会把动画重启。
-    const auto fadeIt = g_fades.find(bgH);
-    const bool fading = fadeIt != g_fades.end() && fadeIt->second.toBg == want &&
-                        fadeIt->second.toStroke == stroke;
-    if (animate && changed && !fading) {
-        // 从"屏幕上现在这一帧"起步；alpha 变大走进入时长，变小走离开时长。
-        const unsigned fromA = (p.shownBg >> 24) & 0xFFu;
-        const unsigned toA = (want >> 24) & 0xFFu;
-        PlateFade fade{p.shownBg, want, p.shownStroke, stroke, GetTickCount64(),
-                       toA >= fromA ? kFadeInMs : kFadeOutMs};
-        g_fades[bgH] = fade;
-        InterlockedExchange(&g_fadeActive, 1);
-        static int fadeLog = 40;
-        if (fadeLog > 0) {
-            --fadeLog;
-            LogW(L"[Fade] bg=0x%llX %08X→%08X %llums", (unsigned long long)bgH,
-                 p.shownBg, want, (unsigned long long)fade.dur);
-        }
-    } else if (!fading && changed) {
-        // 不平滑的路径（首帧、通知态、过渡被关掉）：直接落到目标色。
-        g_fades.erase(bgH);
+    // 直接落到目标色：一次 put_Color，零逐帧开销。
+    // 只在"屏幕上确实不一样"时才写，避免每 250 ms 的全量扫描反复触发重绘。
+    if (want != p.shownBg || stroke != p.shownStroke) {
         ApplyPlateColors(p, want, stroke);
     }
     if (p.border) {
@@ -2172,7 +2061,7 @@ static void UpdateButtonNow(InstanceHandle btn) {
                              : sel ? ext.borderSelected
                                    : ext.borderHover;
     // 通知态直接落色（闪烁不该被平滑糊掉），其余四态走短暂过渡。
-    UpdatePlate(bgH, want, strokeWant, borderOn, false, bgOn, !at);
+    UpdatePlate(bgH, want, strokeWant, borderOn, false, bgOn);
     g_bgTarget[bgH] = want;
     SyncPulse(bgH, bgOn && at);
 }
@@ -2762,7 +2651,7 @@ static void ApplyColors() {
                                          : sel ? ext.borderSelected
                                                : ext.borderHover;
                 // active 传 false：不再改系统共享画刷，避免串色到托盘。
-                UpdatePlate(e.handle, want, strokeWant, borderOn, false, bgOn, !at);
+                UpdatePlate(e.handle, want, strokeWant, borderOn, false, bgOn);
                 g_bgTarget[e.handle] = want;
                 SyncPulse(e.handle, bgOn && at);
 
@@ -2813,8 +2702,6 @@ static void ApplyColors() {
         g_pulsing.clear();
         g_lastPulseA.clear();
         g_nativeDyn.clear();
-        g_fades.clear();
-        InterlockedExchange(&g_fadeActive, 0);
         g_attnSeenTick.clear();
         InterlockedExchange(&g_pulseActive, 0);
         g_appButtons.clear();
@@ -2961,9 +2848,7 @@ static void RestoreAll() {
     g_pulsing.clear();
     g_lastPulseA.clear();
     g_nativeDyn.clear();
-    g_fades.clear();
     InterlockedExchange(&g_pulseActive, 0);
-    InterlockedExchange(&g_fadeActive, 0);
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
@@ -3248,7 +3133,7 @@ static void UiLabelsProc() {
 /// UI 线程上要执行的动作。原来只有 apply/restore 两态，退位退订是第三态；
 /// 用 bool 已经表达不清，改枚举。poll 只读状态、发现变化才让主循环应用。
 /// probe 是冷开机取证的只读探针，默认不触发。labels 只写 Visibility。
-enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5, UiPulse = 6, UiFade = 7 };
+enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5, UiPulse = 6 };
 
 class DispatchedHandler final : public ABI::Windows::UI::Core::IDispatchedHandler {
 public:
@@ -3279,7 +3164,6 @@ public:
         case UiProbe:    UiProbeProc();    break;
         case UiLabels:   UiLabelsProc();   break;
         case UiPulse:    UiPulseProc();    break;
-        case UiFade:     UiFadeProc();     break;
         case UiApply:
         default:         UiApplyProc();    break;
         }
@@ -3717,15 +3601,6 @@ static DWORD WINAPI Worker(LPVOID) {
                 PostToUi(UiPulse);
                 lastPulseTick = nowTick;
             }
-            // 悬停过渡：补间只持续 70/55 ms，帧率不够就会看着"慢半拍"。
-            // 阈值必须**小于** Sleep 的实际粒度（Windows 默认 15.6 ms）：原来写 16，
-            // 每拍差零点几毫秒凑不够，于是周期性跳一帧，实际只有约 31 fps。
-            static ULONGLONG lastFadeTick = 0;
-            const bool fadeActive = InterlockedCompareExchange(&g_fadeActive, 0, 0) != 0;
-            if (fadeActive && !appliedNow && nowTick - lastFadeTick >= 11) {
-                PostToUi(UiFade);
-                lastFadeTick = nowTick;
-            }
             wasEnabled = true;
         } else if (wasEnabled || g_applied != 0) {
             if (SUCCEEDED(PostToUi(UiRestore)) && g_uiDoneEvent) {
@@ -3772,15 +3647,9 @@ static DWORD WINAPI Worker(LPVOID) {
             staleLoops = 0;
         }
 
-        // 空闲时不空转：通知 40 ms、过渡 16 ms、其余 120 ms。
-        // 用可唤醒等待代替 Sleep——悬停事件会把 120 ms 的空闲睡眠提前打断，
-        // 否则补间第一帧可能迟到 100+ ms（比 70/55 ms 的过渡本身还长）。
-        const DWORD idleMs = InterlockedCompareExchange(&g_pulseActive, 0, 0)
-                                 ? 40
-                                 : (InterlockedCompareExchange(&g_fadeActive, 0, 0) ? 16
-                                                                                   : 120);
-        if (g_wakeEvent) WaitForSingleObject(g_wakeEvent, idleMs);
-        else Sleep(idleMs);
+        // 空闲时不空转：通知闪烁 40 ms 一拍，其余 120 ms。
+        // 悬停已改为事件里瞬时落色，不再需要为补间叫醒主循环。
+        Sleep(InterlockedCompareExchange(&g_pulseActive, 0, 0) ? 40 : 120);
     }
 
     LogW(L"==== ShadeBar 载荷退出 ====");
@@ -3795,7 +3664,6 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(hModule);
         g_advisedEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         g_uiDoneEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        g_wakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         HANDLE th = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
         if (th) CloseHandle(th);
     }
