@@ -1618,6 +1618,37 @@ static void ClassifyIconBg(InstanceHandle h, bool* hover, bool* attention) {
     }
 
     if (orange) g_attnSeenTick[h] = now;
+
+    // 取证辅助：记录系统"选中"底色画刷的 ARGB（静态，不随通知闪烁变化），
+    // 以及"通知"静态红底达到的最高 alpha，用来把默认透明度对齐系统原生值。
+    InstanceHandle btn = TaskButtonOf(h);
+    const bool selNow = btn && g_selButtons.count(btn) > 0;
+    const bool hvNow = btn && g_hoverButtons.count(btn) > 0;
+    const unsigned argb = ((unsigned)c.A << 24) | rgb;
+    if (selNow && !orange) {
+        static std::map<InstanceHandle, unsigned> lastSelArgb;
+        static int selLogBudget = 40;
+        auto it = lastSelArgb.find(h);
+        if ((it == lastSelArgb.end() || it->second != argb) && selLogBudget > 0) {
+            --selLogBudget;
+            lastSelArgb[h] = argb;
+            LogW(L"[BgAlpha] h=0x%llX argb=%08X sel=1 hv=%d at=0",
+                 (unsigned long long)h, argb, (int)hvNow);
+        }
+    }
+    if (orange) {
+        static std::map<InstanceHandle, unsigned> attnMax;
+        static int attnLogBudget = 20;
+        auto it = attnMax.find(h);
+        if ((it == attnMax.end() || c.A > it->second) && c.A >= 0xF0 &&
+            attnLogBudget > 0) {
+            --attnLogBudget;
+            attnMax[h] = c.A;
+            LogW(L"[BgAlpha] h=0x%llX argb=%08X sel=%d hv=%d at=1",
+                 (unsigned long long)h, argb, (int)selNow, (int)hvNow);
+        }
+    }
+
     if (orange) {
         if (attention) *attention = true;
         return;

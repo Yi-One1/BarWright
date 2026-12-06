@@ -62,4 +62,5 @@ echo.
 echo   Started. Closing the window only hides it to the tray;
 echo   use the tray menu to quit completely.
 echo.
-timeout /t 3 >nul
+echo   Press any key to close this launcher window (the app keeps running).
+pause >nul
