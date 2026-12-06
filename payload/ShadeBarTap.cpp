@@ -2118,8 +2118,14 @@ static bool PlateAttached(IconPlate& p) {
     return SUCCEEDED(kids->IndexOf(p.ui.Get(), &index, &found)) && found;
 }
 
+// 取证期间为真：背景层逻辑一律不许碰系统块，否则系统自己的动画不会跑。
+// 定义见文件后面的"通知节奏实测"（两种编译分支各有一个定义）。
+static inline bool TraceFreeze();
+
 static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
                         bool borderOn, bool pulsing, bool bgOn) {
+    // 取证期间全局冻结：系统块必须保持可见，否则它的动画不会跑（见"通知节奏实测"）。
+    if (TraceFreeze()) return;
     InstanceHandle parent = 0;
     auto pit = g_parentMap.find(bgH);
     if (pit != g_parentMap.end()) parent = pit->second;
@@ -2214,9 +2220,11 @@ static bool IsAppButton(InstanceHandle btn) {
 // Count = 2 就是闪两下；起点取"满"、终点取"低"，两下之后正好停回满不透明
 // （`FillBehavior` 默认 HoldEnd，动画结束后保持末值）。
 static const double kPulseLow = 0.3;                  // 系统原生透明端约 0.282
-static const INT64 kPulseHalfTicks = 500 * 10000;     // 单程 500 ms → 一闪 1 s
+// 单程 750 ms：一去一回 1.5 s，闪两下共 3 s。这个数是按用户观感对齐系统原生的
+// （2026-12-07）。系统的实际时长读不到——见下面"通知节奏实测"里的三轮结论。
+static const INT64 kPulseHalfTicks = 750 * 10000;
 static const double kPulseBlinks = 2.0;               // 闪两下后停住，与系统原生一致
-static const ULONGLONG kPulseSettleMs = 2300;         // 两下闪完（2 s）+ 余量，到点收尾
+static const ULONGLONG kPulseSettleMs = 3400;         // 两下闪完（3 s）+ 余量，到点收尾
 
 /// 开始闪烁：复用同一个 Storyboard，改成"往复 + 固定两下"。
 static void StartPulse(IconPlate& p) {
@@ -2271,6 +2279,7 @@ static void RefreshPulseCount() {
 
 /// 把某个按钮的底色层纳入/移出闪烁集合。只做一次，重复调用不碰 Opacity。
 static void SyncPulse(InstanceHandle bgH, bool at) {
+    if (TraceFreeze()) return;
     if (at) {
         if (!g_pulsing.count(bgH)) {
             auto it = g_plates.find(bgH);
@@ -2305,6 +2314,208 @@ static void UiPulseSettleProc() {
     }
     RefreshPulseCount();
 }
+
+// ---------------------------------------------------------------- 通知节奏实测
+//
+// 系统原生闪烁的时长没有公开文档（XAML 里那段 storyboard 不对外），只能读它自己来量。
+//
+// 两次失败换来的两条硬约束：
+//   ① **折叠了系统块，它的动画就不跑**——第一轮 6 秒全是常数；
+//   ② 光把系统块放出来不够：`UpdatePlate` 每次执行都会把它重新折叠，而全量扫描
+//      每 250 ms 就来一次，于是"放出来"不到 250 ms 又被自己按回去。第二轮 5 秒
+//      仍然是常数，就是这么来的。
+//
+// 所以现在是**全局冻结**：采样期间 `UpdatePlate` / `SyncPulse` 一律不动系统层，
+// 系统块保持可见、我们那层挂 0，让系统按自己的节奏闪，我们只做旁观者。
+//
+// 触发也不再靠人发消息：`FlashWindowEx(FLASHW_ALL)` 让本程序的任务栏按钮自己进入
+// `RequestingAttention`（和微信来消息同一套视觉状态），每 8 秒一次、共 3 次。
+//
+// **第三轮结论（2026-12-07）：这条路走不通，不是因为测量方法不对。**
+// 三轮数据：
+//   ① 折叠系统块 → 动画不跑；
+//   ② 放出来但被自己的全量扫描折回去 → 动画不跑；
+//   ③ 全局冻结 + 自主 FlashWindowEx 触发 + 六通道采样（画刷 A、画刷 Opacity、
+//      背景元素 Opacity/Visibility、按钮 Opacity/Visibility）→ **六列全部恒定**。
+// 也就是说系统那条闪烁动画不写任何 XAML 属性，走的是合成层（Composition）的内部
+// 实现。XAML 诊断接口读不到它，也就无法复制它的时长。时长只能按观感对齐。
+//
+// 保留这套代码作取证工具（默认关闭，预处理直接剔除，运行时零开销）：
+// 把下面的 0 改成 1、重编载荷、跑一次预览，40 秒后读 payload.log 的 [AttnTrace]。
+#ifndef SHADEBAR_ATTN_TRACE
+#define SHADEBAR_ATTN_TRACE 0
+#endif
+
+#if SHADEBAR_ATTN_TRACE
+static volatile LONG g_traceLeft = 0;     // 剩余采样帧；>0 表示正在采（全线程可见）
+static InstanceHandle g_traceBg = 0;      // 上次采到的背景元素（没找到通知态时继续采它）
+static ULONGLONG g_traceStart = 0;
+static int g_traceUsed = 0;
+static ULONGLONG g_traceNextAt = 0;
+static HWND g_traceHwnd = nullptr;        // 被 FlashWindowEx 点亮的窗口，收尾时停掉
+static const int kTraceMaxUses = 3;
+static const LONG kTraceFrames = 150;     // 40 ms × 150 = 6 s（够看到三次闪烁）
+static const ULONGLONG kTraceGapMs = 8000;
+
+/// 采样期间为真：所有背景层逻辑都不许碰系统那块。
+static inline bool TraceFreeze() {
+    return InterlockedCompareExchange(&g_traceLeft, 0, 0) > 0;
+}
+
+/// 读一个元素的 Opacity(0~100) 与 Visibility(1/0)；读不到返回 -1。
+static void ReadElemState(InstanceHandle h, int* op, int* vis) {
+    if (op) *op = -1;
+    if (vis) *vis = -1;
+    if (!g_diag || !h) return;
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(h, &insp)) || !insp) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> ui;
+    if (FAILED(insp.As(&ui)) || !ui) return;
+    double o = 1.0;
+    if (op && SUCCEEDED(ui->get_Opacity(&o))) *op = (int)(o * 100.0 + 0.5);
+    ABI::Windows::UI::Xaml::Visibility v = ABI::Windows::UI::Xaml::Visibility_Visible;
+    if (vis && SUCCEEDED(ui->get_Visibility(&v))) {
+        *vis = (v == ABI::Windows::UI::Xaml::Visibility_Visible) ? 1 : 0;
+    }
+}
+
+/// 读背景元素的画刷：Color.A 与 Brush.Opacity（0~100）。
+static void ReadBrushState(InstanceHandle h, int* a, int* bop) {
+    if (a) *a = -1;
+    if (bop) *bop = -1;
+    if (!g_diag || !h) return;
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(h, &insp)) || !insp) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
+    if (FAILED(insp.As(&border)) || !border) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bg;
+    if (FAILED(border->get_Background(&bg)) || !bg) return;
+    double b = 1.0;
+    if (bop && SUCCEEDED(bg->get_Opacity(&b))) *bop = (int)(b * 100.0 + 0.5);
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> brush;
+    if (FAILED(bg.As(&brush)) || !brush) return;
+    ABI::Windows::UI::Color c{};
+    if (a && SUCCEEDED(brush->get_Color(&c))) *a = (int)c.A;
+}
+
+/// 让本程序的任务栏按钮自己闪（RequestingAttention）。找到窗口返回 true。
+static bool FlashAppWindowOnce() {
+    struct Ctx { bool hit; } ctx{false, };
+    EnumWindows(
+        [](HWND h, LPARAM lp) -> BOOL {
+            if (!IsWindowVisible(h)) return TRUE;
+            wchar_t title[256]{};
+            if (GetWindowTextW(h, title, 256) <= 0) return TRUE;
+            if (!wcsstr(title, L"BarWright") && !wcsstr(title, L"ShadeBar") &&
+                !wcsstr(title, L"栏匠") && !wcsstr(title, L"随影")) {
+                return TRUE;
+            }
+            FLASHWINFO fi{};
+            fi.cbSize = sizeof(fi);
+            fi.hwnd = h;
+            fi.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG;
+            fi.uCount = 0;
+            fi.dwTimeout = 0;
+            FlashWindowEx(&fi);
+            g_traceHwnd = h;
+            reinterpret_cast<Ctx*>(lp)->hit = true;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+    return ctx.hit;
+}
+
+/// 开始一次采样（UI 线程）：冻结背景逻辑 → 放出系统块 → 自己触发闪烁。
+static void UiAttnStartProc() {
+    if (InterlockedCompareExchange(&g_traceLeft, 0, 0) > 0) return;
+    g_traceStart = GetTickCount64();
+    InterlockedExchange(&g_traceLeft, kTraceFrames);
+    // 冻结要先生效，再动元素：否则紧接着的全量扫描会立刻把它折回去。
+    for (auto& kv : g_plates) {
+        IconPlate& p = kv.second;
+        if (p.fadeSb) p.fadeSb->Stop();
+        p.pulseStart = 0;
+        p.targetOp = -1.0;
+        if (p.sysUi) {
+            p.sysUi->put_Visibility(ABI::Windows::UI::Xaml::Visibility_Visible);
+            p.sysUi->put_Opacity(1.0);
+        }
+        if (p.ui) p.ui->put_Opacity(0.0);
+    }
+    const bool hit = FlashAppWindowOnce();
+    // fg=1 表示目标窗口正好在前台：这种状态 FlashWindowEx 通常不会闪
+    // （FLASHW_TIMERNOFG 遇到前台就收），采到的会全是常数。
+    const bool fg = g_traceHwnd && GetForegroundWindow() == g_traceHwnd;
+    LogW(L"[AttnTrace] start #%d flash=%d fg=%d plates=%d", g_traceUsed, hit ? 1 : 0,
+         fg ? 1 : 0, (int)g_plates.size());
+}
+
+/// 采一帧（UI 线程）：对处于通知态的背景元素采四个通道，外加按钮本体的透明度。
+static void UiAttnTraceProc() {
+    if (InterlockedCompareExchange(&g_traceLeft, 0, 0) <= 0) return;
+    // 全量扫描会刷新 g_atCache：找当前处于通知态的那个背景元素。
+    bool found = false;
+    for (auto& kv : g_plates) {
+        auto atIt = g_atCache.find(kv.first);
+        if (atIt == g_atCache.end() || !atIt->second) continue;
+        g_traceBg = kv.first;
+        found = true;
+        break;
+    }
+    // 四个通道一次采全：画刷 Color.A、画刷 Opacity、背景元素 Opacity/Visibility、
+    // **按钮本体**的 Opacity/Visibility。系统那条动画到底动的是哪一个，只有全都看
+    // 到才能确定——前两轮只盯背景元素，所以什么都看不出来。
+    int a = -1, bop = -1, bgOp = -1, bgVis = -1, btnOp = -1, btnVis = -1;
+    if (g_traceBg) {
+        ReadBrushState(g_traceBg, &a, &bop);
+        ReadElemState(g_traceBg, &bgOp, &bgVis);
+        ReadElemState(TaskButtonOf(g_traceBg), &btnOp, &btnVis);
+    }
+    const ULONGLONG t = GetTickCount64() - g_traceStart;
+    LogW(L"[AttnTrace] +%llu %s a=%d b=%d bgOp=%d bgVis=%d btnOp=%d btnVis=%d",
+         (unsigned long long)t, found ? L"hit" : L"none", a, bop, bgOp, bgVis, btnOp, btnVis);
+
+    if (InterlockedDecrement(&g_traceLeft) == 0) {
+        // 收工：先把窗口的闪烁停掉（FLASHW_TIMERNOFG 不会自己停），
+        // 再把系统块折回去，交给下一轮全量扫描恢复我们自己的配色。
+        if (g_traceHwnd) {
+            FLASHWINFO stop{};
+            stop.cbSize = sizeof(stop);
+            stop.hwnd = g_traceHwnd;
+            stop.dwFlags = FLASHW_STOP;
+            FlashWindowEx(&stop);
+            g_traceHwnd = nullptr;
+        }
+        for (auto& kv : g_plates) {
+            IconPlate& p = kv.second;
+            if (p.sysUi) p.sysUi->put_Visibility(ABI::Windows::UI::Xaml::Visibility_Collapsed);
+            if (p.ui) p.ui->put_Opacity(1.0);
+            p.targetOp = -1.0;
+        }
+        LogW(L"[AttnTrace] end");
+    }
+}
+
+/// 主循环用：该不该开始下一次采样。
+static bool TraceWantsStart(ULONGLONG now) {
+    if (g_traceNextAt == 0) {
+        // 第一次进来先等 5 秒：explorer 刚被重启，任务栏还没建好就触发是白费一次。
+        g_traceNextAt = now + 5000;
+        return false;
+    }
+    return InterlockedCompareExchange(&g_traceLeft, 0, 0) <= 0 && g_traceUsed < kTraceMaxUses &&
+           now >= g_traceNextAt;
+}
+static void TraceMarkStarted(ULONGLONG now) {
+    ++g_traceUsed;
+    g_traceNextAt = now + kTraceGapMs;
+}
+#else
+static inline bool TraceFreeze() { return false; }
+static bool TraceWantsStart(unsigned long long) { return false; }
+static void TraceMarkStarted(unsigned long long) {}
+#endif
+
 
 /// 在事件回调（UI 线程）里立即重绘一个按钮，不走 250 ms 全量扫描。
 static void UpdateButtonNow(InstanceHandle btn) {
@@ -3382,7 +3593,7 @@ static void UiLabelsProc() {
 /// 用 bool 已经表达不清，改枚举。poll 只读状态、发现变化才让主循环应用。
 /// probe 是冷开机取证的只读探针，默认不触发。labels 只写 Visibility。
 enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5,
-            UiPulseSettle = 6 };
+            UiPulseSettle = 6, UiAttnTrace = 7, UiAttnStart = 8 };
 
 class DispatchedHandler final : public ABI::Windows::UI::Core::IDispatchedHandler {
 public:
@@ -3413,6 +3624,16 @@ public:
         case UiProbe:    UiProbeProc();    break;
         case UiLabels:   UiLabelsProc();   break;
         case UiPulseSettle: UiPulseSettleProc(); break;
+        case UiAttnTrace:
+#if SHADEBAR_ATTN_TRACE
+            UiAttnTraceProc();
+#endif
+            break;
+        case UiAttnStart:
+#if SHADEBAR_ATTN_TRACE
+            UiAttnStartProc();
+#endif
+            break;
         case UiApply:
         default:         UiApplyProc();    break;
         }
@@ -3827,7 +4048,14 @@ static DWORD WINAPI Worker(LPVOID) {
             // 用户有输入时 250 ms 一拍；空闲时 1 s（没有输入就不会悬停/切窗口）。
             // 不等它完成：它只置脏/置急，下一拍主循环自会应用。
             if (g_ipc->reserved[0] & (kMaskIndicator | kMaskHover)) {
-                const ULONGLONG pollGap = UserActiveRecently() ? 250ULL : 1000ULL;
+#if SHADEBAR_ATTN_TRACE
+                // 实测期间把轮询压到 250 ms：空闲时 1 s 一拍会错过闪烁的开头。
+                const bool traceWanted = g_traceUsed < kTraceMaxUses;
+#else
+                const bool traceWanted = false;
+#endif
+                const ULONGLONG pollGap =
+                    (UserActiveRecently() || traceWanted) ? 250ULL : 1000ULL;
                 if (nowTick - lastPollTick >= pollGap) {
                     PostToUi(UiPoll);
                     lastPollTick = nowTick;
@@ -3899,7 +4127,27 @@ static DWORD WINAPI Worker(LPVOID) {
 
         // 空闲时不空转：通知闪烁 40 ms 一拍，其余 120 ms。
         // 悬停已改为事件里瞬时落色，不再需要为补间叫醒主循环。
+#if SHADEBAR_ATTN_TRACE
+        // 自主取证：每 8 秒自己去触发一次任务栏闪烁并采 6 秒，共 3 次，全程不用人操作。
+        const bool tracing = InterlockedCompareExchange(&g_traceLeft, 0, 0) > 0;
+        if (tracing) {
+            static ULONGLONG lastTraceTick = 0;
+            const ULONGLONG tickNow = GetTickCount64();
+            if (tickNow - lastTraceTick >= 40) {
+                PostToUi(UiAttnTrace);
+                lastTraceTick = tickNow;
+            }
+        } else {
+            const ULONGLONG traceNow = GetTickCount64();
+            if (TraceWantsStart(traceNow)) {
+                TraceMarkStarted(traceNow);
+                PostToUi(UiAttnStart);
+            }
+        }
+        Sleep(tracing ? 40 : 120);
+#else
         Sleep(120);
+#endif
     }
 
     LogW(L"==== ShadeBar 载荷退出 ====");
