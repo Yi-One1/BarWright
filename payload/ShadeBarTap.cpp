@@ -81,7 +81,13 @@ static void LogW(const wchar_t* fmt, ...) {
     utf8[n - 1] = '\n';
 
     EnterCriticalSection(&g_logCs);
-    if (g_logBytes > 262144) {
+#if SHADEBAR_DIAG_BUILD
+    // 取证构建放大轮转阈值：正常 256 KB 会把启动时的元素/属性链转储冲掉。
+    const LONG kLogLimit = 8 * 1024 * 1024;
+#else
+    const LONG kLogLimit = 262144;
+#endif
+    if (g_logBytes > kLogLimit) {
         FILE* t = _wfopen(g_logPath, L"wb");
         if (t) fclose(t);
         g_logBytes = 0;
@@ -1877,12 +1883,14 @@ static void ApplyColors() {
                 }
                 if (wroteElem || wroteBrush || nAll) {
                     ++nInd;
+#if !SHADEBAR_DIAG_BUILD
                     LogW(L"[Ind] h=0x%llX w=%.1f %s b=0x%llX -> %08X (elem=%d brush=%d all=%d rb=%08X ok=%d)",
                          (unsigned long long)e.handle, w,
                          selected ? L"选中" : L"正常",
                          (unsigned long long)(selected ? 0 : shared),
                          want, (int)wroteElem, (int)wroteBrush, nAll,
                          nowCol, (int)rbOk);
+#endif
                 } else if (g_indFailBudget > 0) {
                     // 元素在树里、但两条写入路径都失败：Fill 索引取不到 / 画刷句柄取不到 /
                     // SetProperty 被拒。打出来才知道该补哪条兜底路径。
