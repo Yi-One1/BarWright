@@ -228,9 +228,10 @@ pub const SELECTED_ALPHA_DEFAULT: i64 = 50;
 
 /// 图标背景·通知透明度的默认值（%）。
 ///
-/// 实测 Windows 11 通知静态红底为 `0xFFE9AFAA`，alpha 0xFF = 100%；
-/// 闪烁节奏仍由动画层负责，这里只决定底色本身的不透明度。
-pub const ATTENTION_ALPHA_DEFAULT: i64 = 100;
+/// 系统通知静态底色实测是 `0xFFE9AFAA`（不透明），但那个 alpha 是**闪烁动画的峰值**；
+/// 底色本身常驻会太抢眼，所以产品默认取 70%（与悬停同档），闪烁仍由动画层负责。
+/// 2026-12-07 按用户要求从 100% 改为 70%。
+pub const ATTENTION_ALPHA_DEFAULT: i64 = 70;
 
 /// 图标背景·默认透明度的默认值（%）。
 ///
@@ -495,7 +496,7 @@ impl ColorSettings {
     /// 二十个分项色的默认值：暗底用近白、亮底用近黑。
     ///
     /// 四态背景与图标边框只取 RGB，透明度另由各自滑块控制
-    /// （默认 0%、悬停 70%、选中 50%、通知 100%，均对齐系统实测值）。
+    /// （默认 0%、悬停 70%、选中 50%、通知 70%；前三个对齐系统实测，通知取 70% 见常量注释）。
     const fn default_colors() -> [u32; COLOR_COUNT] {
         const LIGHT: u32 = 0xFFFF_FFFF;
         const DARK: u32 = 0xFF00_0000;

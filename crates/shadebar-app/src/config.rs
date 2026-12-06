@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 70;
+pub const SETTING_COUNT: usize = 71;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +119,8 @@ pub enum SettingKey {
     S74,
     S75,
     S76,
-    // 7.6 其余三态背景透明度（3，S-77 ~ S-79）——默认 0%，与系统一致。
+    // 7.6 其余三态背景透明度（3，S-77 ~ S-79）——默认 0% / 50% / 70%，
+    //     后两个对齐系统原生（选中 `0x80FFFFFF`、通知常驻取 70%）。
     S77,
     S78,
     S79,
@@ -128,6 +129,9 @@ pub enum SettingKey {
     // 7.8 「悬停透明度已迁到 70%」标记（1，S-81）——只用于迁移，界面不显示。
     // 旧配置缺这一项时，把 S-66 从旧的 50% 换成系统实测的 70%；写过之后尊重用户选择。
     S81,
+    // 7.9 「通知透明度已迁到 70%」标记（1，S-82）——只用于迁移，界面不显示。
+    // 旧配置缺这一项时，把 S-79 从旧的 0%（不可见）换成 70%；写过之后尊重用户选择。
+    S82,
 }
 
 impl SettingKey {
@@ -203,6 +207,7 @@ impl SettingKey {
         Self::S79,
         Self::S80,
         Self::S81,
+        Self::S82,
     ];
 
     /// 值表下标。
@@ -286,6 +291,7 @@ impl SettingKey {
             Self::S79 => "S-79",
             Self::S80 => "S-80",
             Self::S81 => "S-81",
+            Self::S82 => "S-82",
         }
     }
 
@@ -364,14 +370,16 @@ impl SettingKey {
             Self::S74 => SettingMeta::color(0xFF00_0000),
             Self::S75 => SettingMeta::color(0xFFFF_FFFF),
             Self::S76 => SettingMeta::color(0xFF00_0000),
-            // 7.6 其余三态背景透明度：默认 0%。
+            // 7.6 其余三态背景透明度：默认态 0%（与系统一致）；选中 50%；
+            // 通知 70%——系统那个 0xFF 是闪烁峰值，常驻会太抢眼（2026-12-07 用户要求）。
             Self::S77 => SettingMeta::slider(0, 0, 100, 1),
-            Self::S78 => SettingMeta::slider(0, 0, 100, 1),
-            Self::S79 => SettingMeta::slider(0, 0, 100, 1),
+            Self::S78 => SettingMeta::slider(50, 0, 100, 1),
+            Self::S79 => SettingMeta::slider(70, 0, 100, 1),
             // 7.7 图标边框开关：默认关。
             Self::S80 => SettingMeta::toggle(0),
             // 迁移标记：默认 1，界面上不出现。
             Self::S81 => SettingMeta::toggle(1),
+            Self::S82 => SettingMeta::toggle(1),
         }
     }
 
@@ -628,11 +636,18 @@ impl Config {
         for (slot, v) in cfg.values.iter_mut().zip(parsed.values.iter()) {
             *slot = *v;
         }
-        // 一次性迁移：悬停默认透明度 50% → 70%（系统实测 `0xB3FFFFFF`）。
-        // 判据是「旧文件短于当前项数」——即没有 S-81 标记。写过之后数组就够长了，
-        // 用户主动调回 50% 会被尊重。
-        if parsed.values.len() < SETTING_COUNT {
+        // 一次性迁移，按"标记项是否存在"判断，不能用 `len < SETTING_COUNT`：
+        // 每加一个新标记项数就变，老配置会被**反复**迁移，用户主动调回去也会被覆盖。
+        //
+        // 悬停 50% → 70%（系统实测 `0xB3FFFFFF`），判据是缺 S-81。
+        if parsed.values.len() <= SettingKey::S81.index() {
             cfg.values[SettingKey::S66.index()] = 70;
+        }
+        // 选中 0% → 50%、通知 0% → 70%：随影这三项一直是 0（不可见），
+        // 与栏匠和系统原生都不一致。判据是缺 S-82。
+        if parsed.values.len() <= SettingKey::S82.index() {
+            cfg.values[SettingKey::S78.index()] = 50;
+            cfg.values[SettingKey::S79.index()] = 70;
         }
         // 加载后热重载计数从 1 重新开始（只关心"变没变"，不关心绝对值）。
         cfg.version = 1;
@@ -960,11 +975,13 @@ mod tests {
     /// 悬停透明度迁移：旧文件（没有 S-81 标记）里的 50% 一次性换成系统实测的 70%。
     #[test]
     fn hover_alpha_migrates_to_system_70_once() {
-        // 构造"迁移前"的文件：截掉 S-81，并把 S-66 写成旧的 50%。
+        // 构造"迁移前"的文件：截到 S-81 之前（即没有 S-81 标记），并把 S-66 写成旧的 50%。
+        // 注意截断位置要按**标记项的下标**算，不能用 `SETTING_COUNT - 1`：
+        // 每加一个新标记项数就变，写死的偏移会把"有标记"的文件误当成"没标记"。
         let mut c = Config::default();
         assert!(c.set(SettingKey::S66, 50));
         let mut values: Vec<i64> = (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
-        values.truncate(SETTING_COUNT - 1);
+        values.truncate(SettingKey::S81.index());
         let legacy = format!(
             "{{\"version\":1,\"values\":[{}]}}",
             values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
@@ -989,6 +1006,39 @@ mod tests {
         );
         let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
         assert_eq!(parsed.get(SettingKey::S66), 50, "写过标记后尊重用户的 50%");
+    }
+
+    /// 选中/通知透明度迁移：随影这两项一直是 0%（不可见），一次换成 50% / 70%。
+    #[test]
+    fn selected_and_attention_alpha_migrate_to_defaults_once() {
+        // 迁移前的文件：截到 S-82 之前（没有标记），三项透明度都是 0。
+        let mut c = Config::default();
+        for k in [SettingKey::S77, SettingKey::S78, SettingKey::S79] {
+            // `set` 返回"有没有变化"，默认本来就是 0 的项会返回 false，不能用它断言。
+            let _ = c.set(k, 0);
+        }
+        let mut values: Vec<i64> = (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
+        values.truncate(SettingKey::S82.index());
+        let legacy = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+
+        let back = Config::from_json(&legacy).expect("旧文件必须能读");
+        assert_eq!(back.get(SettingKey::S77), 0, "默认态仍与系统一致（透明）");
+        assert_eq!(back.get(SettingKey::S78), 50, "选中迁到系统原生 50%");
+        assert_eq!(back.get(SettingKey::S79), 70, "通知迁到默认 70%");
+
+        // 迁移后用户主动把通知调回 0，再次加载必须保持 0。
+        let mut saved: Vec<i64> =
+            (0..SETTING_COUNT).map(|i| back.get(SettingKey::ALL[i])).collect();
+        saved[SettingKey::S79.index()] = 0;
+        let text = format!(
+            "{{\"schema\":1,\"version\":1,\"values\":[{}]}}",
+            saved.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
+        assert_eq!(parsed.get(SettingKey::S79), 0, "写过标记后尊重用户的 0%");
     }
 
     #[test]

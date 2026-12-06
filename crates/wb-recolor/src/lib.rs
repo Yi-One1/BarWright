@@ -371,10 +371,11 @@ impl Default for PolicyCfg {
             on_light: Rgba::opaque(0x1A, 0x1A, 0x1A),
             normal_alpha: 0x72,
             hover_alpha: HOVER_ALPHA,
-            // 默认态与系统一致（透明）；选中/通知取系统原生实测值。
+            // 默认态与系统一致（透明）；选中取系统原生实测值；
+            // 通知默认 70%（0xB2）——系统那个 0xFF 是闪烁峰值，常驻会太抢眼。
             default_alpha: 0,
             selected_alpha: 0x80,
-            attention_alpha: 0xFF,
+            attention_alpha: 0xB2,
             ewma_alpha: 0.3,
         }
     }

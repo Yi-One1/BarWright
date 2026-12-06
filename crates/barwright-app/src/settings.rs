@@ -97,7 +97,7 @@ pub const ITEM_BORDER_SELECTED_LIGHT: usize = ITEM_BORDER_SELECTED_DARK + 1;
 pub const ITEM_DEFAULT_ALPHA: usize = ITEM_BORDER_SELECTED_LIGHT + 1;
 /// 「图标背景·选中透明度」的下标（追加，默认 50%，对齐系统原生）。
 pub const ITEM_SELECTED_ALPHA: usize = ITEM_DEFAULT_ALPHA + 1;
-/// 「图标背景·通知透明度」的下标（追加，默认 100%，对齐系统原生）。
+/// 「图标背景·通知透明度」的下标（追加，默认 70%）。
 pub const ITEM_ATTENTION_ALPHA: usize = ITEM_SELECTED_ALPHA + 1;
 
 /// 「图标边框开关」的下标（追加，默认关）。
@@ -115,8 +115,13 @@ pub const ITEM_ALPHA_DEFAULTS: usize = ITEM_BG_ON + 1;
 /// 新默认值永远轮不到老配置（2026-12-07 实测：改完常量，界面上还是 50%）。
 pub const ITEM_HOVER_ALPHA_70: usize = ITEM_ALPHA_DEFAULTS + 1;
 
+/// 「通知透明度已迁到 70%」标记；老配置缺项时执行一次迁移。
+///
+/// 同样必须独立：复用旧标记会让新默认值永远轮不到已经迁移过的配置。
+pub const ITEM_ATTENTION_ALPHA_70: usize = ITEM_HOVER_ALPHA_70 + 1;
+
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_HOVER_ALPHA_70 + 1;
+pub const ITEM_COUNT: usize = ITEM_ATTENTION_ALPHA_70 + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -239,6 +244,11 @@ impl Settings {
         if values.get(ITEM_HOVER_ALPHA_70).is_none() {
             let _ = color.set_number("color.bg-hover-alpha", HOVER_ALPHA_DEFAULT);
         }
+        // 一次性迁移：通知默认透明度 100% → 70%（2026-12-07 按用户要求）。
+        // 只跑一次：写过标记后，用户主动调回 100% 会被尊重。
+        if values.get(ITEM_ATTENTION_ALPHA_70).is_none() {
+            let _ = color.set_number("color.bg-attention-alpha", ATTENTION_ALPHA_DEFAULT);
+        }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
             hide_labels: value_or(values.get(ITEM_HIDE_LABELS), defaults.hide_labels),
@@ -313,6 +323,8 @@ impl Settings {
         // 迁移标记：写 1 表示新默认值已生效，之后不再覆盖用户的 0%。
         values.push(1);
         // 悬停透明度 70% 的迁移标记（同上）。
+        values.push(1);
+        // 通知透明度 70% 的迁移标记（同上）。
         values.push(1);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
@@ -450,7 +462,7 @@ mod tests {
         );
         assert_eq!(values[ITEM_DEFAULT_ALPHA], 0, "默认背景透明度默认 0%");
         assert_eq!(values[ITEM_SELECTED_ALPHA], 50, "选中背景透明度对齐系统 50%");
-        assert_eq!(values[ITEM_ATTENTION_ALPHA], 100, "通知背景透明度对齐系统 100%");
+        assert_eq!(values[ITEM_ATTENTION_ALPHA], 70, "通知背景透明度默认 70%");
         assert_eq!(values[ITEM_BORDER_ON], 0, "图标边框默认关");
         assert_eq!(values[ITEM_BG_ON], 1, "图标背景默认开");
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
@@ -531,8 +543,8 @@ mod tests {
         );
         assert_eq!(
             parsed.color.number("color.bg-attention-alpha"),
-            Some(100),
-            "旧配置的通知透明度迁到系统原生 100%"
+            Some(70),
+            "旧配置的通知透明度迁到默认 70%"
         );
         assert_eq!(
             parsed.color.color("color.bg-default-on-dark"),
@@ -551,7 +563,7 @@ mod tests {
         legacy[ITEM_ATTENTION_ALPHA] = 0;
         let migrated = Settings::from_values(&legacy);
         assert_eq!(migrated.color.number("color.bg-selected-alpha"), Some(50));
-        assert_eq!(migrated.color.number("color.bg-attention-alpha"), Some(100));
+        assert_eq!(migrated.color.number("color.bg-attention-alpha"), Some(70));
 
         // 迁移后用户把它们改回 0%，再次加载必须保持 0%。
         let mut saved = migrated.to_values();
@@ -584,6 +596,31 @@ mod tests {
             parsed.color.number("color.bg-hover-alpha"),
             Some(50),
             "写过标记后尊重用户的 50%"
+        );
+    }
+
+    /// 通知透明度迁移：老配置里的 100% 一次性换成 70%。
+    #[test]
+    fn attention_alpha_migrates_to_70_once() {
+        // 迁移前的配置：没有 70% 标记，存的是旧默认 100%。
+        let mut legacy = Settings::default().to_values();
+        legacy.truncate(ITEM_ATTENTION_ALPHA_70);
+        legacy[ITEM_ATTENTION_ALPHA] = 100;
+        let migrated = Settings::from_values(&legacy);
+        assert_eq!(
+            migrated.color.number("color.bg-attention-alpha"),
+            Some(70),
+            "旧配置的 100% 迁到默认 70%"
+        );
+
+        // 迁移后用户主动调回 100%，再次加载必须保持 100%。
+        let mut saved = migrated.to_values();
+        saved[ITEM_ATTENTION_ALPHA] = 100;
+        let parsed = Settings::from_values(&saved);
+        assert_eq!(
+            parsed.color.number("color.bg-attention-alpha"),
+            Some(100),
+            "写过标记后尊重用户的 100%"
         );
     }
 
