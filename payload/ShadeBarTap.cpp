@@ -2018,6 +2018,110 @@ static void RemoveAllPlates() {
     for (InstanceHandle h : keys) RemovePlate(h);
 }
 
+/// 长度格式化成日志短串：NaN 打成 auto，极大值打成 inf。
+static void FmtLen(double v, wchar_t* out, size_t n) {
+    if (v != v) {
+        wcscpy_s(out, n, L"auto");
+    } else if (v > 1e8) {
+        wcscpy_s(out, n, L"inf");
+    } else {
+        swprintf_s(out, n, L"%.1f", v);
+    }
+}
+
+/// 把系统高亮块的盒模型**整套**抄给自建层。
+///
+/// 只抄 `Margin` + 强制 `Stretch` 是不够的（v1.11 及以前就是这么做的）：系统块如果是
+/// `HorizontalAlignment=Center`、带了固定 `Width/Height` 或 `Min/Max`，Stretch 就会撑满
+/// 整格，视觉上就是"我们的背景比系统大一圈"（2026-12-07 反馈）。
+/// 这里把宽高、最小/最大、对齐、内边距、圆角全部照抄，让两者的布局输入完全一致。
+static void CopyBoxModel(ABI::Windows::UI::Xaml::IFrameworkElement* src,
+                         ABI::Windows::UI::Xaml::IFrameworkElement* dst,
+                         ABI::Windows::UI::Xaml::Controls::IBorder* srcBorder,
+                         ABI::Windows::UI::Xaml::Controls::IBorder* dstBorder) {
+    if (!src || !dst) return;
+    double v = 0.0;
+    // NaN 表示 Auto，原样抄过来，不能换成 0（0 会变成"尺寸为零"）。
+    if (SUCCEEDED(src->get_Width(&v))) dst->put_Width(v);
+    if (SUCCEEDED(src->get_Height(&v))) dst->put_Height(v);
+    if (SUCCEEDED(src->get_MinWidth(&v))) dst->put_MinWidth(v);
+    if (SUCCEEDED(src->get_MinHeight(&v))) dst->put_MinHeight(v);
+    if (SUCCEEDED(src->get_MaxWidth(&v))) dst->put_MaxWidth(v);
+    if (SUCCEEDED(src->get_MaxHeight(&v))) dst->put_MaxHeight(v);
+
+    ABI::Windows::UI::Xaml::HorizontalAlignment ha =
+        ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch;
+    if (SUCCEEDED(src->get_HorizontalAlignment(&ha))) dst->put_HorizontalAlignment(ha);
+    ABI::Windows::UI::Xaml::VerticalAlignment va = ABI::Windows::UI::Xaml::VerticalAlignment_Stretch;
+    if (SUCCEEDED(src->get_VerticalAlignment(&va))) dst->put_VerticalAlignment(va);
+
+    ABI::Windows::UI::Xaml::Thickness t{};
+    if (SUCCEEDED(src->get_Margin(&t))) dst->put_Margin(t);
+
+    if (srcBorder && dstBorder) {
+        // Border 的 Padding 对外层尺寸没有直接影响，但会影响我们画的内描边位置，
+        // 一起抄保证圆角/描边落在与系统相同的像素上。
+        if (SUCCEEDED(srcBorder->get_Padding(&t))) dstBorder->put_Padding(t);
+        ABI::Windows::UI::Xaml::CornerRadius cr{};
+        if (SUCCEEDED(srcBorder->get_CornerRadius(&cr))) dstBorder->put_CornerRadius(cr);
+    }
+
+    // 关键兜底：系统块如果不是 Stretch（例如居中 + 由图标内容撑开），它抄过来的
+    // Width/Height 是 Auto，而我们这一层没有子元素，Auto 会算成 0（背景直接消失）。
+    // 这时改用系统块**当前的实测尺寸**。必须在折叠系统块之前读——Collapsed 之后
+    // ActualWidth 会变成 0。
+    ABI::Windows::UI::Xaml::HorizontalAlignment hAlign =
+        ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch;
+    ABI::Windows::UI::Xaml::VerticalAlignment vAlign =
+        ABI::Windows::UI::Xaml::VerticalAlignment_Stretch;
+    (void)src->get_HorizontalAlignment(&hAlign);
+    (void)src->get_VerticalAlignment(&vAlign);
+    double actualW = 0.0, actualH = 0.0;
+    (void)src->get_ActualWidth(&actualW);
+    (void)src->get_ActualHeight(&actualH);
+    double selfW = 0.0, selfH = 0.0;
+    (void)dst->get_Width(&selfW);
+    (void)dst->get_Height(&selfH);
+    if (hAlign != ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch && actualW > 0.0 &&
+        selfW != selfW) {
+        dst->put_Width(actualW);
+    }
+    if (vAlign != ABI::Windows::UI::Xaml::VerticalAlignment_Stretch && actualH > 0.0 &&
+        selfH != selfH) {
+        dst->put_Height(actualH);
+    }
+}
+
+/// 记一条盒模型对照（前 20 条）。验收时用它核对"系统值 vs 抄过来的值"是否一致。
+static void LogBoxModel(InstanceHandle bgH, ABI::Windows::UI::Xaml::IFrameworkElement* fe) {
+    static int budget = 20;
+    if (budget <= 0 || !fe) return;
+    --budget;
+    double w = 0, h = 0, minW = 0, minH = 0, maxW = 0, maxH = 0;
+    (void)fe->get_Width(&w);
+    (void)fe->get_Height(&h);
+    (void)fe->get_MinWidth(&minW);
+    (void)fe->get_MinHeight(&minH);
+    (void)fe->get_MaxWidth(&maxW);
+    (void)fe->get_MaxHeight(&maxH);
+    ABI::Windows::UI::Xaml::HorizontalAlignment ha = ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch;
+    ABI::Windows::UI::Xaml::VerticalAlignment va = ABI::Windows::UI::Xaml::VerticalAlignment_Stretch;
+    (void)fe->get_HorizontalAlignment(&ha);
+    (void)fe->get_VerticalAlignment(&va);
+    wchar_t sw[16], sh[16], smw[16], smh[16], sxw[16], sxh[16];
+    FmtLen(w, sw, 16);
+    FmtLen(h, sh, 16);
+    FmtLen(minW, smw, 16);
+    FmtLen(minH, smh, 16);
+    FmtLen(maxW, sxw, 16);
+    FmtLen(maxH, sxh, 16);
+    double aw = 0.0, ah = 0.0;
+    (void)fe->get_ActualWidth(&aw);
+    (void)fe->get_ActualHeight(&ah);
+    LogW(L"[Box] h=0x%llX w=%s h=%s min=%s/%s max=%s/%s align=%d/%d actual=%.1f x %.1f",
+         (unsigned long long)bgH, sw, sh, smw, smh, sxw, sxh, (int)ha, (int)va, aw, ah);
+}
+
 static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p) {
     Microsoft::WRL::ComPtr<IInspectable> insp;
     Microsoft::WRL::Wrappers::HStringReference cls(L"Windows.UI.Xaml.Controls.Border");
@@ -2031,7 +2135,8 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
     p->border->put_BorderBrush(strokeBrush.Get());
     p->border->put_BorderThickness(ABI::Windows::UI::Xaml::Thickness{0, 0, 0, 0});
 
-    // 复制系统高亮块的圆角与外边距，保证和图标完全对齐。
+    // 复制系统高亮块的**整套盒模型**（宽高、最小/最大、对齐、内外边距、圆角），
+    // 保证和图标完全对齐，也让两者在布局里占同样的位置。
     Microsoft::WRL::ComPtr<IInspectable> sysInsp;
     if (SUCCEEDED(g_diag->GetIInspectableFromHandle(bgH, &sysInsp)) && sysInsp) {
         Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> sysBorder;
@@ -2043,17 +2148,17 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
         }
         Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> sysFe;
         if (SUCCEEDED(sysInsp.As(&sysFe)) && sysFe) {
-            ABI::Windows::UI::Xaml::Thickness margin{};
-            if (SUCCEEDED(sysFe->get_Margin(&margin))) {
-                Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
-                if (SUCCEEDED(insp.As(&fe)) && fe) fe->put_Margin(margin);
+            Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> ourFe;
+            Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> sysAsBorder;
+            sysInsp.As(&sysAsBorder);
+            if (SUCCEEDED(insp.As(&ourFe)) && ourFe) {
+                CopyBoxModel(sysFe.Get(), ourFe.Get(), sysAsBorder.Get(), p->border.Get());
             }
+            LogBoxModel(bgH, sysFe.Get());
             // 复制 Grid 行列占位（标签显示时按钮是多行布局，不复制会错位）。
             Microsoft::WRL::Wrappers::HStringReference gridCls(
                 L"Windows.UI.Xaml.Controls.Grid");
             Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IGridStatics> grid;
-            Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> ourFe;
-            insp.As(&ourFe);
             if (ourFe && SUCCEEDED(RoGetActivationFactory(gridCls.Get(), IID_PPV_ARGS(&grid))) && grid) {
                 INT32 value = 0;
                 if (SUCCEEDED(grid->GetRow(sysFe.Get(), &value))) grid->SetRow(ourFe.Get(), value);
@@ -2065,11 +2170,8 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
         sysInsp.As(&p->sysUi);
     }
 
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
-    if (SUCCEEDED(insp.As(&fe)) && fe) {
-        fe->put_HorizontalAlignment(ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch);
-        fe->put_VerticalAlignment(ABI::Windows::UI::Xaml::VerticalAlignment_Stretch);
-    }
+    // 对齐方式已经由 CopyBoxModel 从系统块抄过来，这里**不再强制 Stretch**——
+    // 强制 Stretch 正是"背景比系统大一圈"的来源（系统块可能是居中 + 固定尺寸）。
     // 初始不可见：进入悬停时由过渡淡入（首次就是悬停态也不会"先亮一下再消失"）。
     p->ui->put_IsHitTestVisible(FALSE);
     p->ui->put_Opacity(0.0);
