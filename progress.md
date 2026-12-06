@@ -9,8 +9,8 @@
 
 - 仓库：`Yi-One1/BarWright`，MIT 协议不可变；栏匠与随影自 1.7.0 起共用版本号、同一 tag、
   同一个 Release。
-- 版本：**1.10.0**（上一版 v1.9.0，2026-12-02）。两产品一起出包，共 8 个发布资产
-  （2 个便携 exe + 2 个安装器 + 4 个 SHA256）。
+- 版本：**1.10.1**（上一版 v1.10.0，2026-12-06）。两产品一起出包，共 4 个发布资产
+  （2 个便携 exe + 2 个安装器；不再带 `.sha256`）。
 - 发布：tag `v1.10.0`（commit `0a31353`）→
   [Release v1.10.0](https://github.com/Yi-One1/BarWright/releases/tag/v1.10.0)，
   8 个资产已上传；GitHub 页面显示时滤掉文件名中的中文，属正常现象。
@@ -23,7 +23,14 @@
 
 ## 2. 已完成的事项
 
-### 2.1 v1.10.0（本轮）
+### 2.1 v1.10.1（本轮）
+
+- **更新校验改用 GitHub 资产哈希**：`wb-shell` 更新器直接读 Release 资产 `digest`
+  （`sha256:<hex>`），下载安装包后本地计算并比对；拿不到 sha256 摘要时不自动安装。
+- **不再生成 `.sha256`**：`build.ps1` 删除 `Write-Checksum`，发布只上传 4 个 exe。
+- **兼容代价**：1.8.1–1.10.0 的旧更新器只认 sidecar，需要手动安装一次 1.10.1。
+
+### 2.2 v1.10.0
 
 - **四态图标背景重新实现**：系统用 Storyboard 独占 `BackgroundElement`，普通属性写入会被
   持续刷掉；改为在同一父面板自建一层 `Border`（复制系统块的圆角 / 边距 / Grid 行列），
@@ -47,7 +54,7 @@
 - **预览脚本**：实时日志、关闭即退出（`KILL_ON_JOB_CLOSE` 作业对象）、按载荷哈希
   决定是否重启 Explorer，避免纯 UI 改动打断桌面。
 
-### 2.2 更早里程碑（摘要）
+### 2.3 更早里程碑（摘要）
 
 - **1.9.0**：标题栏新版本提示、关于页展示 Release 更新内容、更新按钮收敛。
 - **1.8.x**：自定义更新通道（MathJaxCDN）、单实例激活、外观页重做。
@@ -117,7 +124,7 @@ cargo test --release --workspace
 # 栏匠 release
 cargo build --release --bin barwright-app
 
-# 打包（五项门禁 + dist + SHA256）
+# 打包（五项门禁 + dist）
 pwsh -NoProfile -File build.ps1 -Product shadebar
 pwsh -NoProfile -File build.ps1 -Product barwright
 

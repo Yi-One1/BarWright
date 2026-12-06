@@ -164,7 +164,8 @@ $productEn = $enNames[$Product]
 #   <cn product name><en product name>_v<version>_setup.exe  NSIS installer
 # No underscore between the Chinese and English halves, so it matches the
 # already-published asset names and the documented download names.
-# Both files get a .sha256 sidecar; the updater refuses to install without one.
+# The updater verifies the setup exe against the GitHub asset "digest" (sha256);
+# no .sha256 sidecar is generated or published.
 # The installer file name is also produced by installer\<product>.nsi (OutFile),
 # so $setupName below must stay in sync with those two scripts.
 $productBase = "${productCn}${productEn}_v$version"
@@ -408,34 +409,15 @@ if ($SkipChecks) {
 foreach ($f in (Invoke-Gates $gatedExe 'formal' $isShadebar)) { $allFailures.Add($f) }
 
 # ---------------------------------------------------------------------------
-# 6b. NSIS installer + SHA256 sidecars (both products)
+# 6b. NSIS installer (both products)
 #
-# Each product's updater looks for
-#   <cn><en>_v<ver>_setup.exe  and  <cn><en>_v<ver>_setup.exe.sha256
-# on its own GitHub release. Both must be produced here; without the sidecar
-# the app deliberately refuses to install.
+# Each product's updater looks for <cn><en>_v<ver>_setup.exe on its own GitHub
+# release and verifies it against that asset's GitHub "digest" (sha256).
+# No .sha256 sidecar is generated or published any more.
 #
 # makensis ships inside Tauri's NSIS cache on this machine; no download is
 # needed. Falling back to a system NSIS install keeps CI usable.
 # ---------------------------------------------------------------------------
-function Write-Checksum([string]$File) {
-    $side = "$File.sha256"
-    if (Test-Path $side) {
-        Write-Host "    [keep] checksum already exists: $side"
-        return
-    }
-    $hash = (Get-FileHash -Algorithm SHA256 -Path $File).Hash.ToLower()
-    $name = Split-Path -Leaf $File
-    # UTF-8 WITHOUT BOM: the file name may contain Chinese characters, and the
-    # app parses the first whitespace token as the hash. A BOM would stick to
-    # the hash and make every verification fail. -Encoding Ascii would turn the
-    # Chinese name into '?' (see the 1.6.0 / 0.4.0 incident).
-    $utf8 = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($side, "$hash  $name", $utf8)
-    Write-Host "    $side"
-}
-
-Write-Checksum $distExe
 if (-not $SkipInstaller) {
     Write-Step "NSIS installer ($Product)"
     $makensisCandidates = @(
@@ -471,7 +453,6 @@ if (-not $SkipInstaller) {
         Copy-Item $setupNew $distSetup -Force
         Write-Host "    $distSetup"
     }
-    Write-Checksum $distSetup
 }
 
 # ---------------------------------------------------------------------------
@@ -506,7 +487,6 @@ Write-Host ("    version  : {0}" -f "$version.0")
 if (Get-Variable setupDist -ErrorAction SilentlyContinue) {
     Write-Host ("    setup    : {0}" -f $setupDist)
 }
-Write-Host ("    checksum : {0}.sha256" -f $distExe)
 if ($SkipVerify -or (-not $isShadebar)) {
     Write-Host '    variants : skipped'
 } else {

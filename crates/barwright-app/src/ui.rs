@@ -1729,7 +1729,7 @@ mod tests {
         status.state = update::State::Available;
         status.latest = Some(String::from("0.4.0"));
         status.setup_url = Some(String::from("https://example/setup"));
-        status.sha_url = Some(String::from("https://example/sha"));
+        status.setup_digest = Some("a".repeat(64));
         status.note = Some(String::from("发现新版本 v0.4.0。"));
         rt.set_update(status);
 

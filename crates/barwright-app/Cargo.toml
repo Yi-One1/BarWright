@@ -8,7 +8,7 @@ description = "栏匠 BarWright 主程序（Windows 11 任务栏综合工具）"
 # 1.8.0：每节恢复默认、安装器选项、退出还原修复（MINOR）。
 # 1.8.1：修正应用清单注释中的提权表述（PATCH，无功能变化）。
 # 1.9.0：标题栏更新提示、关于页更新内容与单按钮（MINOR）。
-version = "1.10.0"
+version = "1.10.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

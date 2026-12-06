@@ -11,7 +11,7 @@
 //!   会拿到另一个产品的版本，所以**必须**按 tag 过滤。
 //! * **只有安装版能自动替换**。便携版没有可依附的安装目录，只提示、
 //!   并把用户送到发布页。
-//! * 安装包必须配 `.sha256` 校验文件；缺校验文件时不自动安装，
+//! * 安装包必须带 GitHub 资产 `digest`（sha256）；拿不到哈希时不自动安装，
 //!   避免"下载到什么就执行什么"。
 //!
 //! # 安装版怎么认
@@ -173,8 +173,8 @@ pub struct Status {
     pub notes: Option<String>,
     /// 安装包地址（内部用，不交给窗口）。
     pub setup_url: Option<String>,
-    /// 校验文件地址（内部用，不交给窗口）。
-    pub sha_url: Option<String>,
+    /// 安装包 SHA-256（小写十六进制，来自 GitHub 资产的 `digest`；内部用）。
+    pub setup_digest: Option<String>,
     /// 这一版对应的发布页（便携版或发布不完整时打开它）。
     pub page_url: String,
 }
@@ -191,7 +191,7 @@ impl Status {
             note: None,
             notes: None,
             setup_url: None,
-            sha_url: None,
+            setup_digest: None,
             page_url: RELEASE_PAGE.to_string(),
         }
     }
@@ -216,7 +216,7 @@ impl Status {
         self.state == State::Available
             && self.installed
             && self.setup_url.is_some()
-            && self.sha_url.is_some()
+            && self.setup_digest.is_some()
     }
 }
 
@@ -227,8 +227,8 @@ pub struct Candidate {
     pub version: String,
     /// 安装包下载地址。
     pub setup_url: Option<String>,
-    /// 校验文件下载地址。
-    pub sha_url: Option<String>,
+    /// 安装包 SHA-256（小写十六进制，来自 GitHub 资产的 `digest`）。
+    pub setup_digest: Option<String>,
     /// 发布页。
     pub page_url: String,
     /// 发布正文压成的纯文本；订阅源回退或正文为空时为 `None`。
@@ -249,7 +249,7 @@ pub fn check(policy: &Policy, current: &str, installed: bool) -> Status {
         state: State::Checking,
         ..Status::idle(current, installed)
     };
-    // 先走 API：能拿到安装包与校验文件，安装版可以一键更新。
+    // 先走 API：能拿到安装包地址与 GitHub 资产哈希，安装版可以一键更新。
     if let Ok(bytes) = crate::net::get_with_headers(RELEASES_API, &agent, API_HEADERS, 6000) {
         let text = String::from_utf8_lossy(&bytes);
         if let Ok(result) = pick_release(policy, &text, current) {
@@ -291,7 +291,7 @@ fn finish(mut status: Status, result: Option<Candidate>, installed: bool) -> Sta
             status.latest = Some(candidate.version.clone());
             status.page_url = candidate.page_url.clone();
             status.setup_url = candidate.setup_url.clone();
-            status.sha_url = candidate.sha_url.clone();
+            status.setup_digest = candidate.setup_digest.clone();
             status.notes = candidate.notes.clone();
             status.note = Some(match (installed, status.can_install()) {
                 (false, _) => format!("发现新版本 v{}，便携版请手动下载安装包", candidate.version),
@@ -342,7 +342,7 @@ pub fn pick_release_from_atom(policy: &Policy, xml: &str, current: &str) -> Opti
             Candidate {
                 version: version.to_string(),
                 setup_url: None,
-                sha_url: None,
+                setup_digest: None,
                 page_url: url.to_string(),
                 notes: None,
             },
@@ -419,24 +419,19 @@ pub fn pick_release(
             .unwrap_or(RELEASE_PAGE)
             .to_string();
         let setup_name = format!("{}_v{version}{}", policy.asset_prefix, policy.asset_suffix);
-        let sha_name = format!("{setup_name}.sha256");
-        let assets = release
+        let setup_asset = release
             .get("assets")
             .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let find_asset = |name: &str| -> Option<String> {
-            assets.iter().find_map(|asset| {
-                let asset_name = asset.get("name").and_then(Value::as_str)?;
-                if asset_name != name {
-                    return None;
-                }
-                asset
-                    .get("browser_download_url")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
-        };
+            .and_then(|assets| {
+                assets.iter().find(|asset| {
+                    asset.get("name").and_then(Value::as_str) == Some(setup_name.as_str())
+                })
+            });
+        let setup_url = setup_asset
+            .and_then(|asset| asset.get("browser_download_url"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let setup_digest = setup_asset.and_then(asset_sha256);
         // Release 正文是 Markdown；窗口只显示纯文本，这里先压平。
         let notes = release
             .get("body")
@@ -445,13 +440,29 @@ pub fn pick_release(
             .filter(|text| !text.is_empty());
         best = Some(Candidate {
             version: version.to_string(),
-            setup_url: find_asset(&setup_name),
-            sha_url: find_asset(&sha_name),
+            setup_url,
+            setup_digest,
             page_url,
             notes,
         });
     }
     Ok(best)
+}
+
+/// 取 GitHub 资产的 SHA-256 摘要。
+///
+/// API 返回形如 `sha256:<hex>`；只接受 sha256，其它算法或长度不对一律当作
+/// 没有哈希（此时安装版不会自动安装，只提示到发布页手动下载）。
+fn asset_sha256(asset: &Value) -> Option<String> {
+    let digest = asset.get("digest").and_then(Value::as_str)?;
+    let (algorithm, hex) = digest.split_once(':')?;
+    if !algorithm.eq_ignore_ascii_case("sha256")
+        || hex.len() != 64
+        || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    Some(hex.to_ascii_lowercase())
 }
 
 /// 把 Release 正文的 Markdown 压成可读纯文本。
@@ -644,13 +655,13 @@ pub fn open_release_page(url: &str) -> Result<(), String> {
 ///
 /// # Errors
 ///
-/// 状态不是"可安装"、下载失败、校验文件缺失或哈希不一致。
+/// 状态不是"可安装"、下载失败、哈希缺失或哈希不一致。
 pub fn stage(policy: &Policy, status: &Status) -> Result<PathBuf, String> {
     if !status.can_install() {
-        return Err(String::from("当前发布没有可用的安装包或校验文件"));
+        return Err(String::from("当前发布没有可用的安装包或哈希"));
     }
-    let (Some(setup_url), Some(sha_url), Some(version)) =
-        (&status.setup_url, &status.sha_url, &status.latest)
+    let (Some(setup_url), Some(expected), Some(version)) =
+        (&status.setup_url, &status.setup_digest, &status.latest)
     else {
         return Err(String::from("更新信息不完整"));
     };
@@ -661,23 +672,14 @@ pub fn stage(policy: &Policy, status: &Status) -> Result<PathBuf, String> {
         "{}_v{version}{}",
         policy.asset_prefix, policy.asset_suffix
     ));
-    let sha_file = dir.join("setup.sha256");
     let agent = format!("{}/{}", policy.user_agent, status.current);
 
     crate::net::download(setup_url, &setup, &agent, 120_000)?;
-    crate::net::download(sha_url, &sha_file, &agent, 30_000)?;
 
-    let expected =
-        std::fs::read_to_string(&sha_file).map_err(|e| format!("读取校验文件失败：{e}"))?;
-    let expected = expected
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| String::from("校验文件是空的"))?
-        .to_ascii_lowercase();
     let actual = crate::sha256::hex(
         &crate::sha256::digest_file(&setup).map_err(|e| format!("计算安装包哈希失败：{e}"))?,
     );
-    if expected != actual {
+    if expected != &actual {
         let _ = std::fs::remove_file(&setup);
         return Err(format!(
             "安装包校验不通过（期望 {expected}，实际 {actual}）"
@@ -848,11 +850,11 @@ mod tests {
       {"tag_name":"v1.5.6","draft":false,"prerelease":false,"html_url":"https://example/shade",
        "assets":[{"name":"ShadeBar_v1.5.6.exe","browser_download_url":"https://example/shadebar.exe"}]},
       {"tag_name":"testproduct-v0.3.0","draft":false,"prerelease":false,"html_url":"https://example/tp3",
-       "assets":[{"name":"TestProduct_v0.3.0_setup.exe","browser_download_url":"https://example/setup3"},
-                 {"name":"TestProduct_v0.3.0_setup.exe.sha256","browser_download_url":"https://example/sha3"}]},
+       "assets":[{"name":"TestProduct_v0.3.0_setup.exe","browser_download_url":"https://example/setup3",
+                  "digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333"}]},
       {"tag_name":"testproduct-v0.4.0","draft":false,"prerelease":false,"html_url":"https://example/tp4",
-       "assets":[{"name":"TestProduct_v0.4.0_setup.exe","browser_download_url":"https://example/setup4"},
-                 {"name":"TestProduct_v0.4.0_setup.exe.sha256","browser_download_url":"https://example/sha4"}]}
+       "assets":[{"name":"TestProduct_v0.4.0_setup.exe","browser_download_url":"https://example/setup4",
+                  "digest":"sha256:4444444444444444444444444444444444444444444444444444444444444444"}]}
     ]"#;
 
     #[test]
@@ -874,7 +876,10 @@ mod tests {
             candidate.setup_url.as_deref(),
             Some("https://example/setup4")
         );
-        assert_eq!(candidate.sha_url.as_deref(), Some("https://example/sha4"));
+        assert_eq!(
+            candidate.setup_digest.as_deref(),
+            Some("4444444444444444444444444444444444444444444444444444444444444444")
+        );
         assert_eq!(candidate.page_url, "https://example/tp4");
         assert_eq!(candidate.notes, None, "没有正文时不带更新内容");
     }
@@ -955,7 +960,7 @@ mod tests {
         assert_eq!(strip_tag(&policy, "version-x"), None);
     }
 
-    /// 发布里缺安装包或校验文件时仍然提示，但不允许自动安装。
+    /// 发布里缺安装包或哈希时仍然提示，但不允许自动安装。
     #[test]
     fn release_without_assets_is_not_installable() {
         let json =
@@ -965,7 +970,26 @@ mod tests {
             .expect("有新版本");
         assert_eq!(candidate.version, "0.5.0");
         assert!(candidate.setup_url.is_none());
-        assert!(candidate.sha_url.is_none());
+        assert!(candidate.setup_digest.is_none());
+    }
+
+    /// 只采信 sha256 摘要；其它算法或长度不对时不提供自动安装。
+    #[test]
+    fn only_sha256_digest_is_accepted() {
+        let json = r#"[{"tag_name":"testproduct-v0.6.0","html_url":"https://example/tp6",
+          "assets":[
+            {"name":"TestProduct_v0.6.0_setup.exe","browser_download_url":"https://example/setup6",
+             "digest":"md5:abc"},
+            {"name":"TestProduct_v0.6.0_setup.exe.sha256","browser_download_url":"https://example/sha6"}
+          ]}]"#;
+        let candidate = pick_release(&TEST_POLICY, json, "0.5.0")
+            .expect("样例合法")
+            .expect("有新版本");
+        assert!(candidate.setup_url.is_some());
+        assert!(
+            candidate.setup_digest.is_none(),
+            "非 sha256 的 digest 不能被采信"
+        );
     }
 
     const ATOM: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -992,7 +1016,7 @@ mod tests {
             pick_release_from_atom(&TEST_POLICY, ATOM, "0.4.0").expect("订阅源里应有 0.5.0");
         assert_eq!(candidate.version, "0.5.0");
         assert!(candidate.setup_url.is_none(), "订阅源拿不到安装包地址");
-        assert!(candidate.sha_url.is_none());
+        assert!(candidate.setup_digest.is_none());
         assert_eq!(
             candidate.page_url,
             "https://github.com/Yi-One1/BarWright/releases/tag/testproduct-v0.5.0"
@@ -1032,7 +1056,7 @@ mod tests {
         assert!(!is_installed_in(None, Some(reg)));
     }
 
-    /// 状态到窗口形态的映射：只有"可用 + 安装版 + 两个地址齐全"才给安装按钮。
+    /// 状态到窗口形态的映射：只有"可用 + 安装版 + 地址与哈希齐全"才给安装按钮。
     #[test]
     fn only_complete_installed_release_is_installable() {
         let mut status = Status::idle("0.3.0", true);
@@ -1040,7 +1064,7 @@ mod tests {
         status.latest = Some(String::from("0.4.0"));
         assert!(!status.can_install(), "缺地址时不能自动安装");
         status.setup_url = Some(String::from("https://example/setup"));
-        status.sha_url = Some(String::from("https://example/sha"));
+        status.setup_digest = Some("a".repeat(64));
         assert!(status.can_install());
 
         status.installed = false;

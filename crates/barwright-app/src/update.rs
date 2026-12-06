@@ -10,7 +10,7 @@
 //!   不能用 `releases/latest`。
 //! * **只有安装版能自动替换**。便携版没有可依附的安装目录，只提示、
 //!   并把用户送到发布页。
-//! * 安装包必须配 `.sha256` 校验文件；缺校验文件时不自动安装。
+//! * 安装包必须带 GitHub 资产 `digest`（sha256）；拿不到哈希时不自动安装。
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

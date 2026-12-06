@@ -17,19 +17,19 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 配合 TranslucentTB 使用：任务栏透明/模糊后，时钟、日期、托盘图标在浅色壁纸上
 容易糊成一片，在深色壁纸上又会发灰；随影按**当前这块背景**自动决定深浅。
 
-> **最新已发布版本：v1.10.0**（两产品同一个 tag、同一个 Release、8 个资产）。
-> 本版为 MINOR：标题栏版本号右侧新增「新版本」提示与更新入口；关于页改为
-> 「版本与作者 → 仓库与许可 → 更新」，版本号右侧标注安装版 / 便携版，更新组收敛为
-> 单按钮（检查更新 → 更新 / 手动更新），发现新版本时在状态下方显示更新内容面板。
+> **最新已发布版本：v1.10.1**（两产品同一个 tag、同一个 Release、4 个资产）。
+> 本版为 PATCH：安装包校验改为读取 GitHub Release 资产自带的 SHA-256（`digest`），
+> 打包不再生成、发布也不再上传 `.sha256` 文件；功能与 1.10.0 一致。
 > 历史变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 >
-> **下载**：[v1.10.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.10.0)
+> **下载**：[v1.10.1 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.10.1)
 > 同时提供两个产品：便携版（`随影ShadeBar_v<版本>.exe` / `栏匠BarWright_v<版本>.exe`）与
-> 安装版（`…_setup.exe`），并各带 `.sha256`；`dist/` 不随仓库分发二进制。
-> **注意**：GitHub 发布页会滤掉文件名里的中文（例如显示为 `ShadeBar_v1.10.0.exe`），
+> 安装版（`…_setup.exe`）；`dist/` 不随仓库分发二进制。
+> **注意**：GitHub 发布页会滤掉文件名里的中文（例如显示为 `ShadeBar_v1.10.1.exe`），
 > 文件内容与本地中文名版本完全一致；自动更新按去掉中文后的英文名查找资产。
-> **升级提示**：随影 1.8.1 / 栏匠 1.8.1 均可自动升级到 1.10.0。栏匠 0.4.0 的旧程序只认
-> `barwright-v*` tag，需要手动安装一次 1.7.0（或更新的安装包）；从 1.7.0 起可自动更新。
+> **升级提示**：v1.10.1 起不再提供 `.sha256` 配套文件，**1.8.1–1.10.0 的安装版需要手动
+> 安装一次 1.10.1**（旧版更新器只认 `.sha256`，会拒绝自动升级）；从 1.10.1 起恢复自动更新。
+> 栏匠 0.4.0 的旧程序只认 `barwright-v*` tag，仍需手动安装一次 1.7.0 或更新版本。
 >
 > **验收 / 预览**：双击根目录对应的 `1. 栏匠BarWright一键启动预览.bat` 或
 > `2. 随影ShadeBar一键启动预览.bat`。脚本会先关掉已经运行的栏匠 / 随影，再重新编译并启动
@@ -106,12 +106,12 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 | 项 | 要求 |
 |---|---|
-| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 / 栏匠 1.10.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
+| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 / 栏匠 1.10.1）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
 | 架构 | x86_64 |
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户（Medium IL），`asInvoker`，**全生命周期 UAC = 0** |
 | 网络 | 仅检查更新时访问 `api.github.com` / `github.com`（失败自动回退到 `releases.atom`）；无遥测、无后台上传 |
-| 体积 | 随影单 exe **3645 KB**（3732480 B；换 WebView2 之前是 687 KB；硬上限 4096 KB）。栏匠 **3656 KB**（3743744 B）。载荷 DLL 内嵌，运行时释放到各自数据目录 |
+| 体积 | 随影单 exe **3643 KB**（3730432 B；换 WebView2 之前是 687 KB；硬上限 4096 KB）。栏匠 **3655 KB**（3742720 B）。载荷 DLL 内嵌，运行时释放到各自数据目录 |
 | 常驻内存 | 托盘常驻（未打开过窗口）仍是单进程；打开窗口后由 WebView2 另起渲染进程，旧的「≤ 20 MB」口径不再适用；绘制过一帧后私有提交不归还的旧观察仍见 §内存口径 |
 | CPU | 托盘常驻 **0.05%**（NFR-03 要求 ≤ 0.1%） |
 
@@ -138,7 +138,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | `--settings` | 直接打开设置窗口（已开着则叫到前面；与栏匠同名） |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.10.0` |
+| `--version` | 打印 `随影 ShadeBar v1.10.1` |
 | `--help` | 打印用法 |
 
 窗口与栏匠共用同一套界面（`crates/wb-ui`，Tauri 2 + React），**只有一个窗口**，
@@ -189,7 +189,7 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：不弹 UAC、
 不生成额外文件，可在任务管理器「启动」页停用。
 
-## 栏匠 BarWright（v1.10.0）
+## 栏匠 BarWright（v1.10.1）
 
 常驻托盘的任务栏工具。左键点托盘图标打开主界面（单击或双击，可在设置里选；
 默认双击）；右键打开菜单：主窗口 / 设置 / 版本号（只读）/ 退出。
@@ -256,13 +256,13 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   安装时可勾选**桌面快捷方式**（默认勾选，名字为「栏匠BarWright」，卸载时一并删除）
   与**安装完成后运行**（默认勾选）；静默升级不弹页面，也不会擅自新增或删除桌面快捷方式。
   安装版会把安装目录写进 `HKCU\Software\BarWright\InstallDir`，程序据此判断自己是不是
-  安装版；两个资产都附带同名 `.sha256` 校验文件。随影使用同一套命名与安装方式
+  安装版；自动更新会比对 GitHub Release 资产自带的 SHA-256。随影使用同一套命名与安装方式
   （`随影ShadeBar_v<版本>.exe` / `随影ShadeBar_v<版本>_setup.exe`），桌面快捷方式名为
   「随影ShadeBar」，安装选项与栏匠一致。
 * **自动更新**：启动时后台查一次 GitHub Release（同时接受 `v<版本>` 与历史
   `barwright-v<版本>` tag，靠资产前缀区分产品，不会把随影的版本当成自己的），
   设置 →「关于」里也有「检查更新」。**安装版**点「更新」后下载
-  安装包、比对 `.sha256`、静默安装并自动重启，全程不需要手动解压或选目录；**便携版**
+  安装包、比对 GitHub 提供的 SHA-256、静默安装并自动重启，全程不需要手动解压或选目录；**便携版**
   只提示新版本并把用户送到发布页，不替换任何文件。检查失败不弹窗，只在关于页显示原因。
   这是栏匠**唯一会联网**的行为：只访问 `api.github.com` / `github.com` 读发布信息与下载
   安装包，无遥测、无后台上传。随影使用同一套更新引擎（只认自己的 tag 与安装包名）。
@@ -274,12 +274,12 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   XAML 实时消费者**，所以隐藏标签与着色共用一个载荷；与随影的着色载荷同时开启仍会互抢
   事件流，建议只开其中一个。
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
-  `栏匠 BarWright` / `1.10.0.0` / `OriginalFilename=栏匠BarWright_v1.10.0.exe`；
+  `栏匠 BarWright` / `1.10.1.0` / `OriginalFilename=栏匠BarWright_v1.10.1.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
 * 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--check-update` 查一次更新
-  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v1.10.0`；
+  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v1.10.1`；
   `--main` 启动并直接打开功能页；`--settings` 启动并直接打开设置窗口。
-* 体积 3656 KB（3743744 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
+* 体积 3655 KB（3742720 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
   `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
@@ -308,8 +308,9 @@ target/x86_64-pc-windows-msvc/release/barwright-app.exe
 数据目录，互不覆盖。
 
 **出包**：`powershell -ExecutionPolicy Bypass -File build.ps1 -Product shadebar|barwright`
-会跑完整五项门禁，产出 `dist\<中文名><英文名>_v<版本>.exe` 与 `…_setup.exe`，并为两者
-写 `.sha256`（自动更新要读它）。安装器用 `makensis`（Tauri 缓存里的 NSIS 或系统 NSIS 3）
+会跑完整五项门禁，产出 `dist\<中文名><英文名>_v<版本>.exe` 与 `…_setup.exe`。
+自动更新的 SHA-256 直接从 GitHub Release 资产的 `digest` 读取，**不再生成或上传
+`.sha256` 文件**。安装器用 `makensis`（Tauri 缓存里的 NSIS 或系统 NSIS 3）
 编译 `installer\<产品>.nsi`；本机没有 makensis 时脚本会明确报错，不会静默跳过。
 
 打包用 `.\build.ps1 -Product shadebar` 或 `.\build.ps1 -Product barwright`；
