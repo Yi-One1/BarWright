@@ -47,6 +47,17 @@ pub enum Control {
         /// 可选值，按显示顺序。
         options: Vec<ChoiceOption>,
     },
+    /// 磁贴选项：语义与 [`Self::Choice`] 完全一致（从 N 项里选一项、命令仍是
+    /// `SetChoice`），只是界面画成一排带预览缩略图的按钮。
+    ///
+    /// 单独一个变体而不是给 `Choice` 加"样式"字段：窗口层按控件种类决定怎么画，
+    /// 塞一个样式字符串会让"这是数据还是外观"从此说不清。
+    Tiles {
+        /// 当前选中的 `value`。
+        value: String,
+        /// 可选值，按显示顺序（横排从左到右）。
+        options: Vec<ChoiceOption>,
+    },
     /// 路径。前端只读展示，并提供「打开」与「更改…」两个按钮。
     ///
     /// 窗口层不知道这是"数据目录"还是别的路径——选完之后的落地由装配点负责。
@@ -64,6 +75,7 @@ impl Control {
             Self::Number { .. } => "数值",
             Self::Color { .. } => "颜色",
             Self::Choice { .. } => "下拉",
+            Self::Tiles { .. } => "磁贴",
             Self::Path { .. } => "路径",
         }
     }
@@ -246,6 +258,24 @@ impl Field {
             id,
             label,
             Control::Choice {
+                value: value.into(),
+                options,
+            },
+        )
+    }
+
+    /// 磁贴选项（与 [`Self::choice`] 同一套命令，只是画成一排带预览的按钮）。
+    #[must_use]
+    pub fn tiles(
+        id: ItemId,
+        label: impl Into<String>,
+        value: impl Into<String>,
+        options: Vec<ChoiceOption>,
+    ) -> Self {
+        Self::base(
+            id,
+            label,
+            Control::Tiles {
                 value: value.into(),
                 options,
             },

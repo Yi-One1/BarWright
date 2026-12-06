@@ -1262,6 +1262,8 @@ mod tests {
                         true
                     }
                     Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
+                    // 主题四档用磁贴画，选项仍归产品自己所有（见 `appearance_group`）。
+                    Control::Tiles { .. } => key == THEME_KEY,
                     // 数据目录同样是产品自己的项。
                     Control::Path { .. } => key == DATA_DIR_KEY,
                 };
@@ -1508,8 +1510,8 @@ mod tests {
         let field = model
             .field(&ItemId::new(THEME_KEY))
             .expect("主题字段必须存在");
-        let Control::Choice { value, options } = &field.control else {
-            panic!("主题必须是下拉");
+        let Control::Tiles { value, options } = &field.control else {
+            panic!("主题必须画成磁贴");
         };
         assert_eq!(value, "follow");
         assert_eq!(

@@ -458,6 +458,8 @@ pub struct AppearanceValues {
 
 /// 构建「外观」卡片：主题 + 强调色。
 ///
+/// 主题用**磁贴**（四个带预览缩略图的按钮）而不是下拉：四档的差别是"长什么样"，
+/// 只有画出来才看得出，纯文字的下拉要用户先在脑子里模拟一遍。
 /// 强调色行**始终可见**，只有主题选到「自定义」时才可编辑——用户要能看见它
 /// 的存在，才知道自定义里还能挑颜色。
 #[must_use]
@@ -466,12 +468,15 @@ pub fn appearance_group(values: &AppearanceValues) -> Group {
         "appearance-theme",
         "主题",
         vec![
-            Row::Field(Field::choice(
-                ItemId::new(THEME_KEY),
-                "主题",
-                values.theme.key(),
-                theme_options(),
-            )),
+            Row::Field(
+                Field::tiles(
+                    ItemId::new(THEME_KEY),
+                    "主题",
+                    values.theme.key(),
+                    theme_options(),
+                )
+                .with_hint("只影响本窗口；任务栏的颜色由功能页单独控制。"),
+            ),
             Row::Field(
                 Field::choice(
                     ItemId::new(ACCENT_KEY),
@@ -576,7 +581,7 @@ mod tests {
         });
         assert_eq!(group.title, "主题");
         let Row::Field(accent) = &group.rows[1] else {
-            panic!("第二行必须是强调色下拉");
+            panic!("第二行必须是强调色");
         };
         assert_eq!(accent.id.as_str(), ACCENT_KEY);
         assert_eq!(accent.choice_when.len(), 1);
@@ -584,9 +589,32 @@ mod tests {
         assert_eq!(accent.choice_when[0].value, "custom");
         // 主题行本身不受任何条件限制。
         let Row::Field(theme) = &group.rows[0] else {
-            panic!("第一行必须是主题下拉");
+            panic!("第一行必须是主题");
         };
         assert!(theme.choice_when.is_empty());
+    }
+
+    /// 主题改成磁贴后，`choiceWhen` 的联动判据必须仍然成立：
+    /// 前端按"这个控件的当前值"喂条件，磁贴与下拉都要能被读到。
+    #[test]
+    fn theme_row_is_tiles_with_four_options() {
+        let group = appearance_group(&AppearanceValues {
+            theme: ThemeChoice::Custom,
+            accent: Accent::Orange,
+        });
+        let Row::Field(theme) = &group.rows[0] else {
+            panic!("第一行必须是主题");
+        };
+        let Control::Tiles { value, options } = &theme.control else {
+            panic!("主题必须是磁贴控件，实际：{:?}", theme.control);
+        };
+        assert_eq!(value, "custom");
+        let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
+        assert_eq!(values, ["follow", "light", "dark", "custom"]);
+        let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["跟随系统", "浅色模式", "深色模式", "自定义"]);
+        // 磁贴与「A 是磁贴控件」这句报错文案对得上。
+        assert_eq!(theme.control.kind_name(), "磁贴");
     }
 
     /// 关窗与托盘动作的键必须能原样往返。

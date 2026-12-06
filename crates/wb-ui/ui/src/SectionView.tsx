@@ -7,6 +7,8 @@ interface Props {
   busy: ToggleId | null;
   onToggle: (id: ToggleId, on: boolean) => void;
   onCommand: (command: UiCommand) => void;
+  /** 用户挑的主题色键（`orange`…），「自定义」磁贴的预览点用它上色。 */
+  accent: string;
 }
 
 /**
@@ -16,21 +18,25 @@ interface Props {
  * `Model`。前端连"哪些行该显示 / 该不该能点"都只按 `visibleWhen` / `enabledWhen`
  * 机械过滤——不做任何"这个开关打开所以那个该亮"的推断，那属于业务，属于后端。
  */
-export function SectionView({ section, busy, onToggle, onCommand }: Props): ReactElement | null {
+export function SectionView({ section, busy, onToggle, onCommand, accent }: Props): ReactElement | null {
   if (section.groups.length === 0) {
     return null;
   }
 
   // 关着的开关 ID 集合：`visibleWhen` 指向它们时整行隐藏。
   const off = new Set<string>();
-  // 每个下拉的当前值：`choiceWhen` 用它判断"主题是不是自定义"这类联动。
+  // 每个"从 N 项里选一项"控件的当前值：`choiceWhen` 用它判断"主题是不是自定义"
+  // 这类联动。下拉与磁贴共用这个判断——两者只是画法不同。
   const choices = new Map<string, string>();
   for (const group of section.groups) {
     for (const row of group.rows) {
       if (row.kind === "toggle" && !row.on) {
         off.add(row.id);
       }
-      if (row.kind === "field" && row.control.kind === "choice") {
+      if (
+        row.kind === "field" &&
+        (row.control.kind === "choice" || row.control.kind === "tiles")
+      ) {
         choices.set(row.id, row.control.value);
       }
     }
@@ -63,6 +69,7 @@ export function SectionView({ section, busy, onToggle, onCommand }: Props): Reac
                 onCommand={onCommand}
                 shown={shown}
                 enabled={enabled}
+                accent={accent}
               />
             ))}
           </div>
@@ -84,9 +91,10 @@ interface RowProps {
   onCommand: (command: UiCommand) => void;
   shown: (field: Field) => boolean;
   enabled: (when: string[], conditions?: ChoiceCondition[]) => boolean;
+  accent: string;
 }
 
-function RowView({ row, busy, onToggle, onCommand, shown, enabled }: RowProps): ReactElement | null {
+function RowView({ row, busy, onToggle, onCommand, shown, enabled, accent }: RowProps): ReactElement | null {
   if (row.kind === "toggle") {
     return (
       <ToggleRow
@@ -103,6 +111,7 @@ function RowView({ row, busy, onToggle, onCommand, shown, enabled }: RowProps): 
         field={row}
         disabled={!enabled(row.enabledWhen, row.choiceWhen)}
         onCommand={onCommand}
+        accent={accent}
       />
     ) : null;
   }

@@ -48,6 +48,14 @@
   --radius-card: 12px;
   --radius-ctl: 8px;
 
+  /* 五个主题色的**原始色**：色块按钮与「自定义」磁贴的预览点共用这一组，
+     改色只改这里，两处不会一个橙一个红。 */
+  --raw-orange: #ff8000;
+  --raw-pink: #ff99ff;
+  --raw-green: #00ff00;
+  --raw-blue: #00ffff;
+  --raw-purple: #b266ff;
+
   /* 4 的倍数，别的地方不要出现 5px / 7px 这种数。 */
   --s1: 4px;
   --s2: 8px;
@@ -829,6 +837,145 @@ body {
   background: var(--btn-hover);
 }
 
+/* 主题磁贴：四档"长什么样"画出来比说出来清楚。
+   预览图全部由 CSS 画（底色 + 圆点 + 卡片块），不加载图片——换主题、换缩放都不糊。
+
+   整行两段式：标题与说明占满第一行，磁贴铺满第二行。四个预览块挤在右半边
+   会把说明文字压成一条缝，所以不能沿用"左标题右控件"的单行布局。 */
+.row-tiles {
+  flex-wrap: wrap;
+  row-gap: var(--s2);
+}
+
+.row-tiles .row-main,
+.row-tiles .row-ctl {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.row-tiles .row-ctl {
+  display: block;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s2);
+}
+
+.theme-tile {
+  /* 预览的三块颜色：底色、卡片块、圆点。每档只覆盖需要的变量。 */
+  --pv-bg: #f3f3f3;
+  --pv-card: #ffffff;
+  --pv-dot: #0067c0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctl);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.theme-tile:hover:not(:disabled) {
+  background: var(--btn-hover);
+  border-color: var(--line-strong);
+}
+
+/* 选中态用描边 + 1px 内阴影，不改变尺寸：四个块不会因为选中而互相挤动。 */
+.theme-tile[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.theme-tile:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* 跟随系统：左浅右深一刀切，一眼就是"两边都跟"。 */
+.theme-tile[data-theme-choice="follow"] {
+  --pv-bg: linear-gradient(90deg, #f3f3f3 0 50%, #202020 50%);
+  --pv-card: linear-gradient(90deg, #ffffff 0 50%, #2b2b2b 50%);
+}
+
+.theme-tile[data-theme-choice="dark"] {
+  --pv-bg: #202020;
+  --pv-card: #2b2b2b;
+  --pv-dot: #4cc2ff;
+}
+
+.theme-tile[data-theme-choice="custom"] {
+  --pv-bg: #fdf6ef;
+  --pv-card: #ffffff;
+}
+
+/* 「自定义」的圆点跟着用户挑的主题色走，与色块按钮同一组原始色。 */
+.theme-preview[data-accent-dot="orange"] {
+  --pv-dot: var(--raw-orange);
+}
+
+.theme-preview[data-accent-dot="pink"] {
+  --pv-dot: var(--raw-pink);
+}
+
+.theme-preview[data-accent-dot="green"] {
+  --pv-dot: var(--raw-green);
+}
+
+.theme-preview[data-accent-dot="blue"] {
+  --pv-dot: var(--raw-blue);
+}
+
+.theme-preview[data-accent-dot="purple"] {
+  --pv-dot: var(--raw-purple);
+}
+
+.theme-preview {
+  position: relative;
+  display: block;
+  height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--pv-bg);
+  overflow: hidden;
+}
+
+/* 圆点：模拟左侧的图标位。 */
+.theme-preview::before {
+  content: "";
+  position: absolute;
+  left: 8%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--pv-dot);
+  transform: translateY(-50%);
+}
+
+/* 卡片块：模拟窗口/面板主体。 */
+.theme-preview::after {
+  content: "";
+  position: absolute;
+  left: 28%;
+  top: 7px;
+  right: 7px;
+  bottom: 7px;
+  border-radius: 4px;
+  background: var(--pv-card);
+}
+
+.theme-name {
+  font-size: 12.5px;
+}
+
 /* 主题色：五个纯色圆角按钮，不显示文字；选中态用描边标出。 */
 .accent-picker {
   display: flex;
@@ -847,23 +994,23 @@ body {
 }
 
 .accent-swatch[data-swatch="orange"] {
-  --swatch: #ff8000;
+  --swatch: var(--raw-orange);
 }
 
 .accent-swatch[data-swatch="pink"] {
-  --swatch: #ff99ff;
+  --swatch: var(--raw-pink);
 }
 
 .accent-swatch[data-swatch="green"] {
-  --swatch: #00ff00;
+  --swatch: var(--raw-green);
 }
 
 .accent-swatch[data-swatch="blue"] {
-  --swatch: #00ffff;
+  --swatch: var(--raw-blue);
 }
 
 .accent-swatch[data-swatch="purple"] {
-  --swatch: #b266ff;
+  --swatch: var(--raw-purple);
 }
 
 .accent-swatch[aria-pressed="true"] {

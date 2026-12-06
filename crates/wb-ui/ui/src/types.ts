@@ -44,6 +44,8 @@ export type Control =
     }
   | { kind: "color"; argb: number }
   | { kind: "choice"; value: string; options: ChoiceOption[] }
+  /** 磁贴选项：与 `choice` 同一套命令（`setChoice`），只是画成一排带预览的按钮。 */
+  | { kind: "tiles"; value: string; options: ChoiceOption[] }
   /** 只读路径 + 「打开」/「更改…」按钮。 */
   | { kind: "path"; value: string };
 

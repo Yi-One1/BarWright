@@ -153,7 +153,8 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
         UiCommand::SetChoice { id, choice } => {
             let field = usable_field(&current, id)?;
             match &field.control {
-                Control::Choice { options, .. } => {
+                // 磁贴与下拉是同一套"从 N 项里选一项"的语义，只是画法不同。
+                Control::Choice { options, .. } | Control::Tiles { options, .. } => {
                     if !options.iter().any(|o| &o.value == choice) {
                         return Err(format!("{} 没有「{choice}」这个选项", field.label));
                     }
@@ -284,6 +285,17 @@ mod tests {
                         ],
                     )),
                     Row::Field(Field::path(fake_id("data-dir"), "数据目录", r"C:\Data")),
+                    Row::Field(Field::tiles(
+                        fake_id("theme"),
+                        "主题",
+                        "follow",
+                        vec![
+                            ChoiceOption::new("follow", "跟随系统"),
+                            ChoiceOption::new("light", "浅色模式"),
+                            ChoiceOption::new("dark", "深色模式"),
+                            ChoiceOption::new("custom", "自定义"),
+                        ],
+                    )),
                 ],
             )];
             let model = assemble(
@@ -491,6 +503,40 @@ mod tests {
         )
         .expect_err("不在选项里的值必须被拒绝");
         assert!(err.contains("没有「whatever」"), "错误要指出值：{err}");
+    }
+
+    /// 磁贴与下拉共用 `SetChoice`：能选、能挡住不在选项里的值、但不接受颜色命令。
+    #[test]
+    fn tiles_share_the_choice_command() {
+        let host = FakeHost::new(true);
+        assert!(dispatch(
+            &host,
+            UiCommand::SetChoice {
+                id: fake_id("theme"),
+                choice: "dark".to_string(),
+            }
+        )
+        .is_ok());
+
+        let err = dispatch(
+            &host,
+            UiCommand::SetChoice {
+                id: fake_id("theme"),
+                choice: "sepia".to_string(),
+            },
+        )
+        .expect_err("不在选项里的值必须被拒绝");
+        assert!(err.contains("没有「sepia」"), "错误要指出值：{err}");
+
+        let err = dispatch(
+            &host,
+            UiCommand::SetColor {
+                id: fake_id("theme"),
+                argb: 0xFF00_0000,
+            },
+        )
+        .expect_err("磁贴不是颜色控件");
+        assert!(err.contains("磁贴控件"), "错误要说清控件种类：{err}");
     }
 
     /// 选路径命令只接受路径控件；给别的控件发这条命令必须被拒绝。

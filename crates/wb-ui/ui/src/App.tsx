@@ -610,6 +610,7 @@ export default function App(): ReactElement {
                 busy={busy}
                 onToggle={(id, on) => void onToggle(id, on)}
                 onCommand={onCommand}
+                accent={model.accent}
               />
 
               {section.id === "about" && (

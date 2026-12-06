@@ -990,6 +990,8 @@ mod tests {
                                 ACCENT_KEY | THEME_KEY | CLOSE_ACTION_KEY | TRAY_CLICK_KEY
                             )
                     }
+                    // 主题四档用磁贴画，选项仍归装配点自己所有。
+                    Control::Tiles { .. } => key == THEME_KEY,
                     Control::Path { .. } => key == DATA_DIR_KEY,
                 };
                 assert!(known, "字段 {key} 在装配点里不存在");
@@ -1227,8 +1229,8 @@ mod tests {
         let field = model
             .field(&ItemId::new(THEME_KEY))
             .expect("明暗模式字段必须存在");
-        let Control::Choice { value, options } = &field.control else {
-            panic!("明暗模式必须是下拉");
+        let Control::Tiles { value, options } = &field.control else {
+            panic!("明暗模式必须画成磁贴");
         };
         assert_eq!(value, "follow");
         assert_eq!(
