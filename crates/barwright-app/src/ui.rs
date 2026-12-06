@@ -905,19 +905,23 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     let palette = Group::new("color-palette", "配色", {
         let mut rows = Vec::new();
         for (id, label, dark, light, alpha) in COLOR_PAIRS {
-            let mut pair = ColorPair::new(
-                id,
-                label,
-                color_field(rt, dark).enabled_when("color.enabled"),
-                color_field(rt, light).enabled_when("color.enabled"),
-            );
+            // 两条边框颜色只在「图标边框」开关打开时可编辑。
+            let border_row = id == "border-hover" || id == "border-selected";
+            let mut dark_field = color_field(rt, dark).enabled_when("color.enabled");
+            let mut light_field = color_field(rt, light).enabled_when("color.enabled");
+            if border_row {
+                dark_field = dark_field.enabled_when("color.border-on");
+                light_field = light_field.enabled_when("color.border-on");
+            }
+            let mut pair = ColorPair::new(id, label, dark_field, light_field);
             if let Some(key) = alpha {
                 pair = pair.with_alpha(slider(rt, key).enabled_when("color.enabled"));
             }
-            rows.push(Row::Colors(pair));
+            // 开关放在两条边框颜色**上面**。
             if id == "border-hover" {
                 rows.push(Row::Toggle(border_toggle(rt).enabled_when("color.enabled")));
             }
+            rows.push(Row::Colors(pair));
         }
         rows
     });
@@ -1371,7 +1375,7 @@ mod tests {
             ],
             "四种背景与正常态指示条的透明度必须挂在各自颜色行内"
         );
-        assert_eq!(border_on_at, Some(5), "边框开关紧挨在边框两行之前");
+        assert_eq!(border_on_at, Some(4), "边框开关必须在两条边框颜色之前");
     }
 
     /// 每张卡片都要有子标题。

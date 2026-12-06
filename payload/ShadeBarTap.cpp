@@ -45,7 +45,7 @@
 // 1 = 只读取证：不写任何图标背景 / 图标边框，只把元素树、属性链、四态画刷
 //     颜色写进 payload.log，用于确认真实属性名与系统原生各态 alpha。
 // 0 = 正常行为。取证结束后必须改回 0，否则功能不生效。
-#define SHADEBAR_DIAG_BUILD 1
+#define SHADEBAR_DIAG_BUILD 0
 
 #if SHADEBAR_DIAG_BUILD
 // OnElementStateChanged 取证计数（限流，防止动画把日志刷爆）。
@@ -850,18 +850,10 @@ HRESULT STDMETHODCALLTYPE HoverBackgroundWatcher::Invoke(
     ABI::Windows::UI::Xaml::IDependencyObject* sender,
     ABI::Windows::UI::Xaml::IDependencyProperty*) {
     if (!sender || !g_ipc) return S_OK;
-    // 背景功能关闭时不干预；扩展未就绪时退回旧的"只补悬停画刷"逻辑。
     if (!(g_ipc->reserved[0] & kMaskHover)) return S_OK;
-    if (g_inBgCallback) return S_OK;
-    g_inBgCallback = true;
-    bool haveState = false;
-    const unsigned want = DesiredIconBg(h_, &haveState);
-    if (want && (want >> 24) != 0) {
-        g_bgTarget[h_] = want;
-        TintVisibleBgBrushes(h_, want, nullptr, nullptr);
-    }
-    g_inBgCallback = false;
+    // 只置脏：状态判定与染色统一走 ApplyColors，避免两处逻辑分叉。
     InterlockedExchange(&g_dirty, 1);
+    InterlockedExchange(&g_urgent, 1);
     return S_OK;
 }
 
@@ -1038,6 +1030,38 @@ static bool ClearColorProp(InstanceHandle h, const wchar_t* propName) {
     unsigned int idx = 0;
     if (!IndexFromChain(h, propName, &idx)) return false;
     return SUCCEEDED(svc->ClearProperty(h, idx));
+}
+
+/// 只清除"值等于指定画刷句柄"的那一条属性记录。
+///
+/// `ClearProperty` 按属性索引清除；`IndexFromChain` 取的是第一条（通常是
+/// VisualState 写入的系统值）。撤掉自建画刷时若误清系统值，通知闪烁会直接消失，
+/// 所以必须精确匹配值再清。
+static bool ClearPropByBrushHandle(InstanceHandle h, const wchar_t* propName,
+                                   InstanceHandle brush) {
+    IVisualTreeService* svc = VtsBase();
+    if (!svc || !h || !brush) return false;
+    unsigned int sc = 0, pc = 0;
+    PropertyChainSource* src = nullptr;
+    PropertyChainValue* pr = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(svc->GetPropertyValuesChain(h, &sc, &src, &pc, &pr))) {
+        for (unsigned int i = 0; i < pc; ++i) {
+            if (!pr[i].PropertyName || wcscmp(pr[i].PropertyName, propName) != 0 || !pr[i].Value) continue;
+            if ((InstanceHandle)_wtoi64(pr[i].Value) != brush) continue;
+            ok = SUCCEEDED(svc->ClearProperty(h, pr[i].Index));
+            break;
+        }
+        for (unsigned int i = 0; i < pc; ++i) {
+            SysFreeString(pr[i].Type); SysFreeString(pr[i].DeclaringType);
+            SysFreeString(pr[i].ValueType); SysFreeString(pr[i].ItemType);
+            SysFreeString(pr[i].Value); SysFreeString(pr[i].PropertyName);
+        }
+        for (unsigned int i = 0; i < sc; ++i) { SysFreeString(src[i].TargetType); SysFreeString(src[i].Name); }
+        if (pr) CoTaskMemFree(pr);
+        if (src) CoTaskMemFree(src);
+    }
+    return ok;
 }
 
 // 取某属性链里第一个非空的画刷句柄。
@@ -1255,6 +1279,18 @@ static bool IsTaskListButtonDescendant(InstanceHandle h) {
     return false;
 }
 
+/// 从任意元素往上找任务栏应用按钮（`Taskbar.TaskListButton`），找不到返回 0。
+static InstanceHandle TaskButtonOf(InstanceHandle h) {
+    for (int depth = 0; depth < 32 && h; ++depth) {
+        auto t = g_typeMap.find(h);
+        if (t != g_typeMap.end() && t->second == L"Taskbar.TaskListButton") return h;
+        auto p = g_parentMap.find(h);
+        if (p == g_parentMap.end()) return 0;
+        h = p->second;
+    }
+    return 0;
+}
+
 /// 读一个属性在诊断链里的字符串值（布尔属性形如 "True"/"False"）。
 static bool ReadPropText(InstanceHandle h, const wchar_t* propName, std::wstring* out) {
     IVisualTreeService* svc = VtsBase();
@@ -1346,6 +1382,34 @@ static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
     }
 }
 
+/// 判定一个任务栏按钮背景元素当前处于"悬停"还是"通知"。
+///
+/// 系统并没有可读的 `IsPointerOver` / `IsRequestingAttention` 属性（真机取证确认），
+/// 但它在进入状态时会给 `Background` 换上一支临时画刷，且画刷颜色可读：
+///   - 悬停 / 按下：灰度（纯白或纯黑），如 #80FFFFFF、#B3FFFFFF
+///   - 通知闪烁：带强调色，RGB 三分量不相等，如 #FFE9AFAA
+/// 元素自己的画刷（`g_ownBg`）必须排除，否则会把自己当成系统状态。
+static void ClassifyIconBg(InstanceHandle h, bool* hover, bool* attention) {
+    if (hover) *hover = false;
+    if (attention) *attention = false;
+    auto ownIt = g_ownBg.find(h);
+    const InstanceHandle own = (ownIt != g_ownBg.end()) ? ownIt->second : 0;
+    std::vector<InstanceHandle> brushes;
+    BrushHandlesOfProp(h, L"Background", &brushes);
+    for (InstanceHandle bh : brushes) {
+        if (bh == own) continue;
+        unsigned c = 0;
+        if (!ReadColorOfBrush(bh, &c)) continue;
+        if ((c >> 24) == 0) continue;
+        const unsigned r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        if (r != g || g != b) {
+            if (attention) *attention = true;
+        } else {
+            if (hover) *hover = true;
+        }
+    }
+}
+
 /// 当前元素应使用的背景色（alpha 已由宿主算好）。0 = 这一态不染。
 ///
 /// 读不到四态属性时返回悬停色：调用方必须退回旧行为（只补系统已点亮的画刷），
@@ -1389,42 +1453,38 @@ static void TintVisibleBgBrushes(InstanceHandle h, unsigned want,
 
 /// 给一个任务栏应用按钮的背景染色（四态）。
 ///
-/// - `haveState == false`：读不到四态，退回旧行为，只补系统已点亮的画刷；
-/// - 只有默认态允许新建画刷（系统正常态背景全透明，且可能被多个按钮共享）；
-/// - 其余状态一律交还 VisualState，只改它当前实际显示的画刷。
-static void ApplyIconBackground(InstanceHandle h, unsigned want, bool haveState,
-                                bool defaultState, std::set<InstanceHandle>* seen,
-                                int* wrote, int* restored) {
+/// 三态（默认 / 悬停 / 选中）一律用**元素专属画刷**覆盖系统视觉状态：
+/// 这样既能精确表达 0% 全透明，也不会改到系统共享画刷而连累托盘图标。
+/// 通知态例外：系统用一支强调色画刷做闪烁，必须让它露出来，只把它的颜色换成配置色。
+static void ApplyIconBackground(InstanceHandle h, unsigned want, bool attention,
+                                std::set<InstanceHandle>* seen, int* wrote, int* restored) {
     if (!seen || !wrote || !restored) return;
     if (!IsTaskListButtonDescendant(h)) return;
 
-    if (!haveState) {
-        TintVisibleBgBrushes(h, want, seen, wrote);
-        return;
-    }
-
-    if (!defaultState) {
-        // 交还 VisualState：撤掉默认态的自建画刷，只染系统当前显示的画刷。
+    if (attention) {
+        // 精确撤掉自建画刷，让系统的通知画刷露出来（不能误清系统值）。
         auto it = g_ownBg.find(h);
         if (it != g_ownBg.end()) {
-            if (ClearColorProp(h, L"Background")) ++*restored;
+            if (ClearPropByBrushHandle(h, L"Background", it->second)) ++*restored;
             g_ownBg.erase(it);
         }
-        TintVisibleBgBrushes(h, want, seen, wrote);
-        return;
-    }
-
-    if (want == 0 || (want >> 24) == 0) {
-        // 默认态 0% = 与系统一致：撤掉自建画刷，不染任何东西。
-        auto it = g_ownBg.find(h);
-        if (it != g_ownBg.end()) {
-            if (ClearColorProp(h, L"Background")) ++*restored;
-            g_ownBg.erase(it);
+        // 只染非灰（强调色）画刷；白色悬停画刷是共享的，绝不能动。
+        std::vector<InstanceHandle> brushes;
+        BrushHandlesOfProp(h, L"Background", &brushes);
+        for (InstanceHandle bh : brushes) {
+            unsigned c = 0;
+            if (!ReadColorOfBrush(bh, &c)) continue;
+            if ((c >> 24) == 0) continue;
+            const unsigned r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+            if (r == g && g == b) continue;
+            if (!g_hoverBrushOrig.count(bh)) g_hoverBrushOrig[bh] = c;
+            seen->insert(bh);
+            if (c != want && SetBrushColorDirect(bh, want)) ++*wrote;
         }
         return;
     }
 
-    // 默认态且配置了非零透明度：用这个元素专属的自建画刷。
+    // 其余三态：元素专属画刷。want 的 alpha 允许为 0（0% = 完全透明）。
     auto it = g_ownBg.find(h);
     InstanceHandle own = (it != g_ownBg.end()) ? it->second : 0;
     if (own && !SetBrushColorDirect(own, want)) {
@@ -1436,14 +1496,20 @@ static void ApplyIconBackground(InstanceHandle h, unsigned want, bool haveState,
         if (!own) return;
         g_ownBg[h] = own;
     }
-    // 只有元素当前没指向它时才重新赋属性，避免每拍触发属性监听。
-    std::vector<InstanceHandle> brushes;
-    BrushHandlesOfProp(h, L"Background", &brushes);
-    bool attached = false;
-    for (InstanceHandle bh : brushes) {
-        if (bh == own) { attached = true; break; }
+    // 必须让自建画刷排在属性链最前（优先级最高），否则会被 VisualState 的系统
+    // 画刷压住：默认态显示系统透明、悬停态仍是系统白。
+    InstanceHandle first = BrushHandleOfProp(h, L"Background");
+    if (first != own) {
+        ClearPropByBrushHandle(h, L"Background", own);
+        if (!SetBrushProp(h, L"Background", own)) return;
+        first = BrushHandleOfProp(h, L"Background");
+        static int orderLog = 40;
+        if (first != own && orderLog > 0) {
+            --orderLog;
+            LogW(L"[BgOrder] h=0x%llX own=0x%llX first=0x%llX 自建画刷置顶失败",
+                 (unsigned long long)h, (unsigned long long)own, (unsigned long long)first);
+        }
     }
-    if (!attached && !SetBrushProp(h, L"Background", own)) return;
     seen->insert(own);
     ++*wrote;
 }
@@ -1451,12 +1517,14 @@ static void ApplyIconBackground(InstanceHandle h, unsigned want, bool haveState,
 /// 给一个任务栏应用按钮的图标边框染色。
 ///
 /// 复用系统模板已有的 1px BorderBrush 槽位，只改颜色、不改厚度。
+/// 同样是元素专属画刷：不碰系统共享画刷。
 static void ApplyIconBorder(InstanceHandle h, unsigned want,
                             std::set<InstanceHandle>* seen, int* wrote, int* restored) {
     if (!seen || !wrote || !restored) return;
     if (!IsTaskListButtonDescendant(h)) return;
 
     if (want == 0 || (want >> 24) == 0) {
+        // 系统边框本身是全透明，撤掉自建画刷即可保证"完全透明"。
         auto it = g_ownBorder.find(h);
         if (it != g_ownBorder.end()) {
             if (ClearColorProp(h, L"BorderBrush")) ++*restored;
@@ -1465,33 +1533,26 @@ static void ApplyIconBorder(InstanceHandle h, unsigned want,
         return;
     }
 
+    auto it = g_ownBorder.find(h);
+    InstanceHandle own = (it != g_ownBorder.end()) ? it->second : 0;
+    if (own && !SetBrushColorDirect(own, want)) {
+        g_ownBorder.erase(it);
+        own = 0;
+    }
+    if (!own) {
+        own = NewSolidBrush(want);
+        if (!own) return;
+        g_ownBorder[h] = own;
+    }
     std::vector<InstanceHandle> brushes;
     BrushHandlesOfProp(h, L"BorderBrush", &brushes);
-    bool tintedVisible = false;
+    bool attached = false;
     for (InstanceHandle bh : brushes) {
-        unsigned c = 0;
-        if (!ReadColorOfBrush(bh, &c)) continue;
-        if ((c >> 24) == 0) continue;
-        if (!g_borderOrig.count(bh)) g_borderOrig[bh] = c;
-        seen->insert(bh);
-        tintedVisible = true;
-        if (c != want) {
-            if (SetBrushColorDirect(bh, want)) ++*wrote;
-        }
+        if (bh == own) { attached = true; break; }
     }
-    if (tintedVisible) return;
-
-    auto it = g_ownBorder.find(h);
-    if (it != g_ownBorder.end()) {
-        if (SetBrushColorDirect(it->second, want)) ++*wrote;
-        SetBrushProp(h, L"BorderBrush", it->second);
-        return;
-    }
-    InstanceHandle b = NewSolidBrush(want);
-    if (b && SetBrushProp(h, L"BorderBrush", b)) {
-        g_ownBorder[h] = b;
-        ++*wrote;
-    }
+    if (!attached && !SetBrushProp(h, L"BorderBrush", own)) return;
+    seen->insert(own);
+    ++*wrote;
 }
 
 // ---------------------------------------------------------------- 取证轮只读诊断
@@ -1670,101 +1731,43 @@ static void DiagDumpOnce(InstanceHandle bg) {
 
 #endif  // SHADEBAR_DIAG_BUILD
 
-/// UI 线程：只读悬停背景是否生效，发现变化就置脏/置急。
+/// UI 线程：轮询四态变化，发现变化就置脏/置急。
 ///
-/// 悬停切换没有可靠的视觉状态回调（与指示条选中态一样），只能轮询。
+/// 系统没有可靠的状态回调，只能轮询；判定口径与 ApplyColors 完全一致。
 static void PollHoverState() {
     auto v = Snapshot();
-    std::map<InstanceHandle, bool> cur;
-    bool changed = false;
-#if SHADEBAR_DIAG_BUILD
     // 每个按钮是否处于"选中"：任务栏状态条（RunningIndicator）宽度 >= 10。
-    // 一次轮询只读一遍，避免在背景元素循环里做 O(n^2) 的属性链查询。
     std::set<InstanceHandle> selButtons;
     for (const auto& r : v) {
         if (r.name != L"RunningIndicator") continue;
         double w = 0.0;
         if (ReadNumber(r.handle, L"ActualWidth", &w) && w >= 10.0) {
-            InstanceHandle b = AncestorOfType(r.handle, L"Taskbar.TaskListButton");
+            InstanceHandle b = TaskButtonOf(r.handle);
             if (b) selButtons.insert(b);
         }
     }
-#endif
+    std::map<InstanceHandle, bool> cur;
+    bool changed = false;
     for (const auto& e : v) {
         if (e.name != L"BackgroundElement") continue;
         if (!IsTaskListButtonDescendant(e.handle)) continue;
-        // 四态属性只要有一项变化就立刻重算：即使背景画刷和颜色都没变，
-        // 也不能漏掉（默认态自建画刷可能压住 VisualState，监听回调不会触发）。
-        bool hv = false, ac = false, at = false;
-        const bool have = ExtReady() && TaskButtonState(e.handle, &hv, &ac, &at);
-        const unsigned st = (have ? 8u : 0u) | (hv ? 1u : 0u) |
-                            (ac ? 2u : 0u) | (at ? 4u : 0u);
+        InstanceHandle btn = TaskButtonOf(e.handle);
+        const bool sel = btn && selButtons.count(btn) > 0;
+        bool hv = false, at = false;
+        ClassifyIconBg(e.handle, &hv, &at);
+        const unsigned st = (at ? 4u : 0u) | (sel ? 2u : 0u) | (hv ? 1u : 0u);
+        cur[e.handle] = true;
         auto sit = g_bgStateCache.find(e.handle);
         if (sit == g_bgStateCache.end() || sit->second != st) {
             g_bgStateCache[e.handle] = st;
             changed = true;
         }
-#if SHADEBAR_DIAG_BUILD
-        // 原生签名取证：不依赖读不到的四态属性，直接看系统换了哪支画刷。
-        {
-            std::wstring th;
-            ReadPropText(e.handle, L"BorderThickness", &th);
-            const std::wstring bg = BrushDigest(e.handle, L"Background");
-            const std::wstring bb = BrushDigest(e.handle, L"BorderBrush");
-            InstanceHandle btn = AncestorOfType(e.handle, L"Taskbar.TaskListButton");
-            const bool sel = btn && selButtons.count(btn);
-            const std::wstring vs = VisualStateNames(e.handle);
-            const std::wstring bvs = btn ? VisualStateNames(btn) : L"-";
-            std::wstring sig = bg;
-            sig += L"|BB="; sig += bb;
-            sig += L"|BT="; sig += th;
-            sig += sel ? L"|SEL=1" : L"|SEL=0";
-            sig += L"|VS="; sig += vs;
-            sig += L"|BVS="; sig += bvs;
-            auto dit = g_diagDigestCache.find(e.handle);
-            if (dit == g_diagDigestCache.end() || dit->second != sig) {
-                g_diagDigestCache[e.handle] = sig;
-                if (g_diagProbeBudget > 0) {
-                    --g_diagProbeBudget;
-                    LogW(L"[ProbeBg] h=0x%llX btn=0x%llX sel=%d BT=%s BG=[%s] BB=[%s] VS=[%s] BVS=[%s]",
-                         (unsigned long long)e.handle, (unsigned long long)btn, (int)sel,
-                         th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str(),
-                         vs.c_str(), bvs.c_str());
-                }
-            }
-        }
-#endif
-        std::vector<InstanceHandle> brushes;
-        BrushHandlesOfProp(e.handle, L"Background", &brushes);
-        bool active = false;
-        bool colorChanged = false;
-        for (InstanceHandle bh : brushes) {
-            unsigned c = 0;
-            if (ReadColorOfBrush(bh, &c) && ((c >> 24) != 0)) {
-                active = true;
-                // 系统在每次进入某个状态时会把这个画刷的颜色重置成主题色，
-                // 与本拍目标色不同就说明需要立刻重染（否则会看到系统色残留）。
-                unsigned target = 0;
-                auto t = g_bgTarget.find(e.handle);
-                if (t != g_bgTarget.end()) target = t->second;
-                if (target && c != target) colorChanged = true;
-            }
-        }
-        cur[e.handle] = active;
-        auto it = g_hoverActiveCache.find(e.handle);
-        if (it == g_hoverActiveCache.end() || it->second != active) changed = true;
-        if (colorChanged) changed = true;
     }
     if (cur.size() != g_hoverActiveCache.size()) changed = true;
     g_hoverActiveCache.swap(cur);
     for (auto it = g_bgStateCache.begin(); it != g_bgStateCache.end();) {
         if (!cur.count(it->first)) it = g_bgStateCache.erase(it); else ++it;
     }
-#if SHADEBAR_DIAG_BUILD
-    for (auto it = g_diagDigestCache.begin(); it != g_diagDigestCache.end();) {
-        if (!cur.count(it->first)) it = g_diagDigestCache.erase(it); else ++it;
-    }
-#endif
     if (changed) {
         InterlockedExchange(&g_dirty, 1);
         InterlockedExchange(&g_urgent, 1);
@@ -1823,6 +1826,18 @@ static void ApplyColors() {
     const unsigned mask = cmd.reserved[0];
 
     auto v = Snapshot();
+
+    // 选中态判定：每个任务栏按钮下若有宽度 >= 10 的状态条，就算选中。
+    // 一次应用只读一遍，避免在背景元素循环里反复做属性链查询。
+    std::set<InstanceHandle> selectedButtons;
+    for (const auto& e : v) {
+        if (e.name != L"RunningIndicator") continue;
+        double w = 0.0;
+        if (ReadNumber(e.handle, L"ActualWidth", &w) && w >= 10.0) {
+            InstanceHandle b = TaskButtonOf(e.handle);
+            if (b) selectedButtons.insert(b);
+        }
+    }
 
     if (g_chevronHandle && !InterlockedExchange(&g_chevronDumped, 1)) {
         unsigned idx = 0;
@@ -2018,49 +2033,52 @@ static void ApplyColors() {
                 indRestored = true;
             }
         } else if (e.name == L"BackgroundElement") {
-            bool hv = false, ac = false, at = false;
-            const bool haveState = extOk && TaskButtonState(e.handle, &hv, &ac, &at);
-            // 一次性只读诊断：确认三个状态属性是否可读，读不到会退回旧悬停逻辑。
-            static volatile LONG stateDiag = 0;
-            if (!InterlockedExchange(&stateDiag, 1)) {
-                LogW(L"[State] 四态属性 %s (hover=%d active=%d attention=%d)",
-                     haveState ? L"ok" : L"MISSING，降级为画刷 alpha 判悬停",
-                     (int)hv, (int)ac, (int)at);
-            }
-            static volatile LONG geomDiag = 0;
-            if (!InterlockedExchange(&geomDiag, 1)) {
-                std::wstring th;
-                ReadPropText(e.handle, L"BorderThickness", &th);
-                LogW(L"[State] BorderThickness=%s", th.empty() ? L"MISSING" : th.c_str());
-            }
             if (IsTaskListButtonDescendant(e.handle)) bgElems.insert(e.handle);
+
+            InstanceHandle btn = TaskButtonOf(e.handle);
+            const bool sel = btn && selectedButtons.count(btn) > 0;
+            bool hv = false, at = false;
+            ClassifyIconBg(e.handle, &hv, &at);
 
 #if SHADEBAR_DIAG_BUILD
             // 取证构建：完整转储元素/属性链/四态画刷，不写任何颜色。
             DiagDumpOnce(e.handle);
-            (void)haveState; (void)hv; (void)ac; (void)at;
+            (void)sel; (void)hv; (void)at;
 #else
             if (mask & kMaskHover) {
-                // 先挂属性监听：VisualState 一换背景就同帧重染，不等轮询。
-                EnsureBackgroundWatcher(e.handle);
+                // 优先级：通知 > 选中 > 悬停 > 默认。四色都由宿主按图标区明暗算好。
                 unsigned want = cmd.reserved[4];
-                bool defaultState = false;
-                if (haveState) {
-                    // 优先级：通知 > 选中 > 悬停 > 默认。四色都由宿主按图标区明暗算好。
+                if (extOk) {
                     want = at ? ext.attentionBg
-                         : ac ? ext.selectedBg
+                         : sel ? ext.selectedBg
                          : hv ? cmd.reserved[4]
                               : ext.defaultBg;
-                    defaultState = !hv && !ac && !at;
                 }
                 g_bgTarget[e.handle] = want;
-                ApplyIconBackground(e.handle, want, haveState, defaultState,
+                ApplyIconBackground(e.handle, want, at && extOk,
                                     &hoverSeen, &nHover, &nHoverUndo);
+
+                // 验收辅助：四态变化时各打一行，便于对照"到底识别成了哪一态"。
+                static std::map<InstanceHandle, unsigned> lastState;
+                static int stateLogBudget = 400;
+                const unsigned st = (at ? 4u : 0u) | (sel ? 2u : 0u) | (hv ? 1u : 0u);
+                auto ls = lastState.find(e.handle);
+                if (ls == lastState.end() || ls->second != st) {
+                    lastState[e.handle] = st;
+                    if (stateLogBudget > 0) {
+                        --stateLogBudget;
+                        LogW(L"[BgState] h=0x%llX btn=0x%llX at=%d sel=%d hv=%d want=%08X",
+                             (unsigned long long)e.handle, (unsigned long long)btn,
+                             (int)at, (int)sel, (int)hv, want);
+                    }
+                }
             }
 
-            if (extOk && (mask & kMaskBorder) && (ext.flags & 1u) && haveState) {
+            if (extOk && (mask & kMaskBorder) && (ext.flags & 1u)) {
                 // 通知态没有边框；选中优先于悬停。
-                const unsigned want = ac ? ext.borderSelected : (hv ? ext.borderHover : 0);
+                const unsigned want = at ? 0u
+                                     : sel ? ext.borderSelected
+                                     : hv ? ext.borderHover : 0u;
                 ApplyIconBorder(e.handle, want, &borderSeen, &nBorder, &nBorderUndo);
             }
 #endif
