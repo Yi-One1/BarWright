@@ -795,6 +795,16 @@ static std::map<InstanceHandle, InstanceHandle> g_ownPanelBg;   // IconPanel →
 // 系统画刷句柄分类：第一次见到时按原始颜色记下，之后即使被改成配置色，
 // 也能仅凭句柄认出它是"悬停画刷"还是"通知画刷"，不会认错状态。
 static std::set<InstanceHandle> g_hoverBrushSet;
+
+// 悬停过渡的状态（定义见后面的"悬停过渡"一节）。放在这里是因为状态重置函数
+// （`ResetState` / `RestoreAll`）在所有图层代码之前，需要能清掉它。
+struct PlateFade {
+    unsigned fromBg, toBg, fromStroke, toStroke;
+    ULONGLONG t0;
+    ULONGLONG dur;
+};
+static std::map<InstanceHandle, PlateFade> g_fades;
+static volatile LONG g_fadeActive = 0;
 static std::set<InstanceHandle> g_attentionBrushSet;
 // 悬停/通知检测改用"真实对象"：悬停靠按钮的 PointerEntered/Exited，
 // 通知靠 BackgroundElement 当前生效画刷的颜色分类（按对象地址记类别）。
@@ -1098,7 +1108,9 @@ static void ResetTreeHandles() {
     g_pulsing.clear();
     g_lastPulseA.clear();
     g_nativeDyn.clear();
+    g_fades.clear();
     InterlockedExchange(&g_pulseActive, 0);
+    InterlockedExchange(&g_fadeActive, 0);
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
@@ -1723,6 +1735,9 @@ struct IconPlate {
     Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> stroke;
     Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> sysBrush;
     unsigned sysOrig = 0;
+    // 屏幕上"现在"是什么颜色（含 alpha）。过渡从这里起步，也用它判断"目标有没有变"。
+    unsigned shownBg = 0;
+    unsigned shownStroke = 0;
 };
 static std::map<InstanceHandle, IconPlate> g_plates;
 
@@ -1747,7 +1762,74 @@ static bool NewWinrtBrush(unsigned argb,
     return true;
 }
 
+// ---------------------------------------------------------------- 悬停过渡
+//
+// 系统原版的悬停高亮是**短过渡**而不是瞬时跳变：同一块高亮从透明淡到目标色，
+// 离开时再淡回去。自建层如果直接换画刷颜色，观感就是"啪"地出现一块，用户会
+// 描述成"不跟手"。这里补一条 16 ms 的软件补间：
+//
+//   * 只动**我们自己**画刷的颜色（含 alpha），系统共享画刷一个字节都不写；
+//   * 不与通知脉动抢 `Opacity`——脉动写在 Opacity 上，过渡写在画刷颜色上；
+//   * 通知态（at）不平滑：系统通知底是闪烁，平滑会糊掉节奏。
+static const ULONGLONG kFadeInMs = 110;   // 进入：略快，跟手
+static const ULONGLONG kFadeOutMs = 140;  // 离开：略慢，收得柔和
+
+/// 按通道线性插值 ARGB；端点必须精确（<=0 取旧值、>=1 取新值），否则过渡收尾会"差一点"。
+static unsigned LerpArgb(unsigned from, unsigned to, double t) {
+    if (t <= 0.0) return from;
+    if (t >= 1.0) return to;
+    unsigned out = 0;
+    for (int shift = 0; shift <= 24; shift += 8) {
+        const int a = (int)((from >> shift) & 0xFFu);
+        const int b = (int)((to >> shift) & 0xFFu);
+        const double v = (double)a + (double)(b - a) * t;
+        int r = (int)(v + 0.5);
+        if (r < 0) r = 0;
+        if (r > 255) r = 255;
+        out |= ((unsigned)r) << shift;
+    }
+    return out;
+}
+
+/// 写一层颜色并记住"屏幕上现在是什么颜色"，下一次过渡从这里起步。
+static void ApplyPlateColors(IconPlate& p, unsigned bg, unsigned stroke) {
+    if (p.bg) p.bg->put_Color(ToWinrtColor(bg));
+    if (p.stroke) p.stroke->put_Color(ToWinrtColor(stroke));
+    p.shownBg = bg;
+    p.shownStroke = stroke;
+}
+
+/// 平滑帧：按时间推进所有进行中的过渡。由主循环以 16 ms 节奏投递到 UI 线程。
+static void UiFadeProc() {
+    if (!InterlockedCompareExchange(&g_fadeActive, 0, 0)) return;
+    const ULONGLONG now = GetTickCount64();
+    bool any = false;
+    for (auto it = g_fades.begin(); it != g_fades.end();) {
+        auto pit = g_plates.find(it->first);
+        if (pit == g_plates.end()) {
+            it = g_fades.erase(it);
+            continue;
+        }
+        double t = it->second.dur == 0 ? 1.0
+                 : (double)(now - it->second.t0) / (double)it->second.dur;
+        if (t > 1.0) t = 1.0;
+        // 缓出二次曲线：起步快、收尾软，和系统观感一致；线性会显得"到点急停"。
+        const double e = 1.0 - (1.0 - t) * (1.0 - t);
+        ApplyPlateColors(pit->second,
+                         LerpArgb(it->second.fromBg, it->second.toBg, e),
+                         LerpArgb(it->second.fromStroke, it->second.toStroke, e));
+        if (t >= 1.0) {
+            it = g_fades.erase(it);
+        } else {
+            any = true;
+            ++it;
+        }
+    }
+    if (!any) InterlockedExchange(&g_fadeActive, 0);
+}
+
 static void RemovePlate(InstanceHandle bgH) {
+    g_fades.erase(bgH);
     auto it = g_plates.find(bgH);
     if (it == g_plates.end()) return;
     IconPlate& p = it->second;
@@ -1883,7 +1965,7 @@ static bool PlateAttached(IconPlate& p) {
 }
 
 static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
-                        bool borderOn, bool active, bool bgOn) {
+                        bool borderOn, bool active, bool bgOn, bool animate) {
     InstanceHandle parent = 0;
     auto pit = g_parentMap.find(bgH);
     if (pit != g_parentMap.end()) parent = pit->second;
@@ -1913,8 +1995,31 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
     }
 
     IconPlate& p = it->second;
-    if (p.bg) p.bg->put_Color(ToWinrtColor(want));
-    if (p.stroke) p.stroke->put_Color(ToWinrtColor(borderOn ? strokeWant : 0u));
+    const unsigned stroke = borderOn ? strokeWant : 0u;
+    const bool changed = want != p.shownBg || stroke != p.shownStroke;
+    // 已经在朝同一个目标过渡：不要再起一段，否则每 250 ms 的全量扫描都会把动画重启。
+    const auto fadeIt = g_fades.find(bgH);
+    const bool fading = fadeIt != g_fades.end() && fadeIt->second.toBg == want &&
+                        fadeIt->second.toStroke == stroke;
+    if (animate && changed && !fading) {
+        // 从"屏幕上现在这一帧"起步；alpha 变大走进入时长，变小走离开时长。
+        const unsigned fromA = (p.shownBg >> 24) & 0xFFu;
+        const unsigned toA = (want >> 24) & 0xFFu;
+        PlateFade fade{p.shownBg, want, p.shownStroke, stroke, GetTickCount64(),
+                       toA >= fromA ? kFadeInMs : kFadeOutMs};
+        g_fades[bgH] = fade;
+        InterlockedExchange(&g_fadeActive, 1);
+        static int fadeLog = 40;
+        if (fadeLog > 0) {
+            --fadeLog;
+            LogW(L"[Fade] bg=0x%llX %08X→%08X %llums", (unsigned long long)bgH,
+                 p.shownBg, want, (unsigned long long)fade.dur);
+        }
+    } else if (!fading && changed) {
+        // 不平滑的路径（首帧、通知态、过渡被关掉）：直接落到目标色。
+        g_fades.erase(bgH);
+        ApplyPlateColors(p, want, stroke);
+    }
     if (p.border) {
         p.border->put_BorderThickness(
             borderOn ? ABI::Windows::UI::Xaml::Thickness{1, 1, 1, 1}
@@ -1994,7 +2099,8 @@ static void UpdateButtonNow(InstanceHandle btn) {
     const unsigned strokeWant = !borderOn ? 0u
                              : sel ? ext.borderSelected
                                    : ext.borderHover;
-    UpdatePlate(bgH, want, strokeWant, borderOn, false, bgOn);
+    // 通知态直接落色（闪烁不该被平滑糊掉），其余四态走短暂过渡。
+    UpdatePlate(bgH, want, strokeWant, borderOn, false, bgOn, !at);
     g_bgTarget[bgH] = want;
     SyncPulse(bgH, bgOn && at);
 }
@@ -2584,7 +2690,7 @@ static void ApplyColors() {
                                          : sel ? ext.borderSelected
                                                : ext.borderHover;
                 // active 传 false：不再改系统共享画刷，避免串色到托盘。
-                UpdatePlate(e.handle, want, strokeWant, borderOn, false, bgOn);
+                UpdatePlate(e.handle, want, strokeWant, borderOn, false, bgOn, !at);
                 g_bgTarget[e.handle] = want;
                 SyncPulse(e.handle, bgOn && at);
 
@@ -2635,6 +2741,8 @@ static void ApplyColors() {
         g_pulsing.clear();
         g_lastPulseA.clear();
         g_nativeDyn.clear();
+        g_fades.clear();
+        InterlockedExchange(&g_fadeActive, 0);
         g_attnSeenTick.clear();
         InterlockedExchange(&g_pulseActive, 0);
         g_appButtons.clear();
@@ -2781,7 +2889,9 @@ static void RestoreAll() {
     g_pulsing.clear();
     g_lastPulseA.clear();
     g_nativeDyn.clear();
+    g_fades.clear();
     InterlockedExchange(&g_pulseActive, 0);
+    InterlockedExchange(&g_fadeActive, 0);
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
@@ -3066,7 +3176,7 @@ static void UiLabelsProc() {
 /// UI 线程上要执行的动作。原来只有 apply/restore 两态，退位退订是第三态；
 /// 用 bool 已经表达不清，改枚举。poll 只读状态、发现变化才让主循环应用。
 /// probe 是冷开机取证的只读探针，默认不触发。labels 只写 Visibility。
-enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5, UiPulse = 6 };
+enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5, UiPulse = 6, UiFade = 7 };
 
 class DispatchedHandler final : public ABI::Windows::UI::Core::IDispatchedHandler {
 public:
@@ -3097,6 +3207,7 @@ public:
         case UiProbe:    UiProbeProc();    break;
         case UiLabels:   UiLabelsProc();   break;
         case UiPulse:    UiPulseProc();    break;
+        case UiFade:     UiFadeProc();     break;
         case UiApply:
         default:         UiApplyProc();    break;
         }
@@ -3534,6 +3645,13 @@ static DWORD WINAPI Worker(LPVOID) {
                 PostToUi(UiPulse);
                 lastPulseTick = nowTick;
             }
+            // 悬停过渡：60 fps 的补间只持续 110/140 ms，不投递就会停在半透明上。
+            static ULONGLONG lastFadeTick = 0;
+            const bool fadeActive = InterlockedCompareExchange(&g_fadeActive, 0, 0) != 0;
+            if (fadeActive && !appliedNow && nowTick - lastFadeTick >= 16) {
+                PostToUi(UiFade);
+                lastFadeTick = nowTick;
+            }
             wasEnabled = true;
         } else if (wasEnabled || g_applied != 0) {
             if (SUCCEEDED(PostToUi(UiRestore)) && g_uiDoneEvent) {
@@ -3580,7 +3698,9 @@ static DWORD WINAPI Worker(LPVOID) {
             staleLoops = 0;
         }
 
-        Sleep(InterlockedCompareExchange(&g_pulseActive, 0, 0) ? 40 : 120);
+        Sleep(InterlockedCompareExchange(&g_pulseActive, 0, 0)
+                  ? 40
+                  : (InterlockedCompareExchange(&g_fadeActive, 0, 0) ? 16 : 120));
     }
 
     LogW(L"==== ShadeBar 载荷退出 ====");
