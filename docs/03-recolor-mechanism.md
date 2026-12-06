@@ -59,7 +59,7 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 | **托盘系统字形图标** | `Windows.UI.Xaml.Controls.TextBlock`（`InnerTextBlock`） | 父级为 `SystemTray.AdaptiveTextBlock`，且父级名 `Base` | 只染 Base 层；`Underlay` / `AccentOverlay` 宽 0 或强调覆盖，不染；第三方图标走 `ImageIconContent`，不染 |
 | **托盘"显示隐藏的图标"箭头** | `SystemTray.ChevronIconView`（**无任何 XAML 子元素**） | 类型全名精确等于 `SystemTray.ChevronIconView` | v1.5.4：字形由 WinComp 内部绘制，只能给控件本身写 `Foreground`；实测索引 876 |
 | **图标状态条** | `Windows.UI.Xaml.Shapes.Rectangle` | `RunningIndicator` | `Height=3`、`RadiusX/Y=1.5`、`Fill`=画刷；**正常 `ActualWidth=6`，选中 `ActualWidth=16`** |
-| 图标背景（默认 / 悬停 / 选中 / 通知） | `Border` | `BackgroundElement`（`Taskbar.TaskListButton` 子树） | 正常态 `Background` 全透明；悬停系统色实测 `0x80FFFFFF`；四态由 `TaskListButton` 的 `IsPointerOver` / `IsActive` / `IsRequestingAttention` 区分 |
+| 图标背景（默认 / 悬停 / 选中 / 通知） | `Border` | `BackgroundElement`（`Taskbar.TaskListButton` 子树） | 正常态 `Background` 全透明；悬停由真实指针事件判定，选中看 `RunningIndicator.ActualWidth`，通知读系统底色是否为暖红 |
 | 图标边框（悬停 / 选中） | `Border` | 同上，写 `BorderBrush` | 系统模板已有 `BorderThickness=1`，只改颜色、不改厚度 |
 | 图标区容器 | `SystemTray.StackListView` | `IconStack` | — |
 | 托盘图标项 | `SystemTray.IconView` | `SystemTrayIcon` | — |
@@ -68,10 +68,10 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 > **状态区分方法**：状态条的「正常 / 选中」靠 **`ActualWidth`**（6 / 16）判定，**不依赖任何状态事件**；
 > 每次应用前重新读，天然跟随系统状态变化，无需监听。
 >
-> **v1.5 实测补充**：`OnElementStateChanged` 对 `RunningIndicator` 的选中/正常切换**不会触发**，
-> 只靠事件会让颜色滞留到宿主下一次下发（约 2 s）。现在载荷在 XAML UI 线程每 **250 ms**
-> （空闲 **1 s**）只读一次 `ActualWidth`（`GetValue`，不写树），变化即置脏并置急，
-> 主循环下一拍应用；实测切换延迟 **0.14–0.48 s**。
+> **v1.5 实测补充**：`OnElementStateChanged` 对 `RunningIndicator` 的选中/正常切换**不会触发**。
+> 载荷在 XAML UI 线程每 **250 ms**（空闲 **1 s**）只读一次 `ActualWidth`（不写树）作兜底；
+> 同时给 `RunningIndicator` 注册 `SizeChanged`，事件到达就**立即**重绘对应按钮，
+> 不再等主循环节流。
 >
 > ⚠ **必须用 `ActualWidth` 而不是 `Width`**：实测多数会话里 `Width` 的值是字符串 `"Auto"`，
 > 解析失败会让所有状态条都被当成「正常态」（v1.1 踩坑）。
@@ -79,27 +79,27 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 > **重要陷阱**：`RunningIndicator` 是元素的 **Name**，元素 **Type** 是 `Windows.UI.Xaml.Shapes.Rectangle`。
 > 按 Type 匹配会全部漏掉（本次踩过）。
 >
-> **图标背景四态与图标边框（v1.9.x）**：任务栏应用按钮模板里的 `Border` **`BackgroundElement`**
-> 是图标背景块。四种状态与 CTM 的命名对应关系是：默认 = `Normal`、热点 = `PointerOver`、
-> 选中 = `Active`、通知 = `RequestingAttention`。载荷从 `Taskbar.TaskListButton` 的
-> `IsPointerOver` / `IsActive` / `IsRequestingAttention` 三个属性判定当前态（优先级
-> 通知 > 选中 > 悬停 > 默认），读不到时退回旧逻辑——只按 `Background` 画刷 `alpha≠0`
-> 判悬停，不染另外三态。
+> **图标背景四态与图标边框（v1.10）**：任务栏应用按钮模板里的 `Border` **`BackgroundElement`**
+> 是图标背景块。四种状态对应 `Normal` / `PointerOver` / `Active` / `RequestingAttention`。
+> 系统会用 **Storyboard 独占这个元素**，普通属性写入会被持续刷掉，因此载荷不再改系统画刷，
+> 而是**自建一层 `Border`**：按系统块的 `CornerRadius` / `Margin` / Grid 行列复制几何，插在
+> 系统块之后、图标之前。背景总开关打开时把系统块 `Visibility=Collapsed`，四态颜色全部由
+> 自建层负责；**系统共享画刷一个字节都不写**——这是托盘/`^` 串色的根因。
 >
-> 染色遵循两条硬约束：① 系统换上的**非透明画刷**只改 `Color`，不改 alpha，避免高亮常亮；
-> ② 正常态的系统画刷是全透明且可能被多个按钮共享，**绝不直接写**，而是在默认透明度 > 0 时
-> 新建独立画刷挂到该元素，离开正常态立即 `ClearProperty` 交还 VisualState。
+> 状态判定：悬停走 `TaskListButton` 的 `PointerEntered/Exited` 真实指针事件；选中走
+> `RunningIndicator.ActualWidth`（正常 6 / 选中 16），注册 `SizeChanged` 后事件到达即重绘，
+> 250 ms 轮询只作兜底；通知不按属性名猜，而是读系统块**当前生效**的 `Background` 画刷颜色，
+> 只有暖红/橙才算通知（画刷对象会被多态复用，不能按对象地址缓存分类），并保留 300 ms 余温。
 >
-> 图标边框复用系统模板已有的 `BorderBrush` 槽位（`BorderThickness=1`，**不改厚度**）：
-> 悬停态用边框悬停色、选中态用边框选中色，通知态无边框；「图标边框」开关默认关闭，
-> 关闭时把系统画刷写回原色并撤掉自建画刷。四个背景透明度来自各自颜色行内的滑块
-> （默认 0% / 悬停 50% / 选中 50% / 通知 100%），与 RGB 一起打包成 `0xAARRGGBB`。
+> 事件回调里**立即**调用 `UpdatePlate`，不再等主循环 120 ms / 250 ms 节流，所以悬停、选中
+> 与系统原生一样跟手。通知闪烁不丢：自建层按 40 ms 采样系统画刷 alpha 驱动自身 `Opacity`，
+> 直接复刻原生节奏；读不到时退回 1 s 周期、0.282 ↔ 1.0 的复刻曲线。
 >
-> 为了不先闪一帧系统色，载荷用 **官方 WinRT**
-> `IDependencyObject2::RegisterPropertyChangedCallback(Border.BackgroundProperty)` 监听
-> `Background` 变化，在 VisualState 写入的同一帧内重染（不写机器码、不做 inline hook）；
-> 注册失败时退回 250 ms 轮询兜底。元素移除/重连/退出时必须
-> `UnregisterPropertyChangedCallback`，否则会把失效元素一直持有。
+> 图标边框画在同一自建层上（系统模板的 `BorderThickness=1`，**不改厚度**）：悬停态用边框
+> 悬停色、选中态用边框选中色，通知态无边框；「图标边框」开关默认关闭。背景总开关关闭但
+> 边框开启时，系统块保持可见，自建层只画透明底 + 边框。四个背景透明度来自各自颜色行内的
+> 滑块（默认 0% / 悬停 50% / 选中 50% / 通知 100%，后三态为系统实测值），与 RGB 一起打包成
+> `0xAARRGGBB`。
 >
 > **应用按钮的判定**只看是否位于 `TaskbarFrameRepeater` 之下（`TaskListButton` 子树），
 > **不要求存在 `RunningIndicator`**：固定但未启动的图标没有状态条，同样属于应用按钮，
@@ -195,7 +195,7 @@ C++ 载荷 (ShadeBarTap.dll, ~220 KB)
 | 托盘字形 `InnerTextBlock.Foreground`（Base 层） | ✅ 稳定 | v1.4.0 真机：麦克风/网络/显示器/音量变红；第三方位图不动 |
 | 指示条**正常态** `RunningIndicator.Fill` | ✅ 可用 | `ActualWidth=6` 的那批写入有效；所有正常态共用同一个画刷 |
 | 指示条**选中态** | ✅ 已解决（v1.1.3） | 改画刷自身 `Color` 可穿透 VisualState；必要时逐层染色，写完回读校验 |
-| 悬停高亮块 `BackgroundElement` | ⚠ 未验证 | 探针阶段 `Background` 写入曾生效（`parent_exp.bmp` 图标底色变青），但未做稳定性验证，暂不开放 |
+| 悬停/选中/通知背景 `BackgroundElement` | ✅ 已解决（v1.10） | 系统 Storyboard 独占该元素，改为自建层绘制四态；指针/尺寸事件即时重绘，通知闪烁按系统 alpha 复刻 |
 
 > 判定「改色是否生效」不能只看 `SetProperty` 的返回值：XAML 对已被视觉状态接管的属性
 > 会**接受写入并立即覆盖**。唯一可信的验收方式是**截图看像素**。

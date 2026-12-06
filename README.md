@@ -17,18 +17,18 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 配合 TranslucentTB 使用：任务栏透明/模糊后，时钟、日期、托盘图标在浅色壁纸上
 容易糊成一片，在深色壁纸上又会发灰；随影按**当前这块背景**自动决定深浅。
 
-> **最新已发布版本：v1.9.0**（两产品同一个 tag、同一个 Release、8 个资产）。
+> **最新已发布版本：v1.10.0**（两产品同一个 tag、同一个 Release、8 个资产）。
 > 本版为 MINOR：标题栏版本号右侧新增「新版本」提示与更新入口；关于页改为
 > 「版本与作者 → 仓库与许可 → 更新」，版本号右侧标注安装版 / 便携版，更新组收敛为
 > 单按钮（检查更新 → 更新 / 手动更新），发现新版本时在状态下方显示更新内容面板。
 > 历史变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 >
-> **下载**：[v1.9.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.9.0)
+> **下载**：[v1.10.0 Release](https://github.com/Yi-One1/BarWright/releases/tag/v1.10.0)
 > 同时提供两个产品：便携版（`随影ShadeBar_v<版本>.exe` / `栏匠BarWright_v<版本>.exe`）与
 > 安装版（`…_setup.exe`），并各带 `.sha256`；`dist/` 不随仓库分发二进制。
-> **注意**：GitHub 发布页会滤掉文件名里的中文（例如显示为 `ShadeBar_v1.9.0.exe`），
+> **注意**：GitHub 发布页会滤掉文件名里的中文（例如显示为 `ShadeBar_v1.10.0.exe`），
 > 文件内容与本地中文名版本完全一致；自动更新按去掉中文后的英文名查找资产。
-> **升级提示**：随影 1.8.1 / 栏匠 1.8.1 均可自动升级到 1.9.0。栏匠 0.4.0 的旧程序只认
+> **升级提示**：随影 1.8.1 / 栏匠 1.8.1 均可自动升级到 1.10.0。栏匠 0.4.0 的旧程序只认
 > `barwright-v*` tag，需要手动安装一次 1.7.0（或更新的安装包）；从 1.7.0 起可自动更新。
 >
 > **验收 / 预览**：双击根目录对应的 `1. 栏匠BarWright一键启动预览.bat` 或
@@ -89,12 +89,11 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
   最后按画刷句柄表兜底（画刷已从属性链消失、只有合成层还引用它时也能收回）。
   元素自身 `Fill` 槽同时复位为正常态颜色。因此退出后不需要重启资源管理器。
 * **状态切换与新窗口都会重新扫一遍**：正常态↔选中态不产生元素 Add 事件，
-  `OnElementStateChanged` 对指示条也不触发；载荷在 XAML UI 线程每 250 ms（空闲 1 s）
-  只读 `ActualWidth` 探测状态变化，变化即置脏并置急，下一拍应用（实测 0.14–0.48 s）；
-  运行中新开的窗口由树变化事件接住。
-* **悬停背景用属性监听，不等轮询**：给任务栏应用按钮的 `BackgroundElement` 注册官方
-  WinRT `DependencyObject.RegisterPropertyChangedCallback`，VisualState 一改 `Background`
-  就在同一帧把画刷染成配置色，因此不会先闪系统色；注册失败时退回 250 ms 轮询兜底。
+  `OnElementStateChanged` 对指示条也不触发；载荷用 `SizeChanged` 事件即时感知选中变化，
+  并保留 250 ms（空闲 1 s）的 `ActualWidth` 只读轮询兜底；运行中新开的窗口由树变化事件接住。
+* **悬停、选中都走真实事件，不再等轮询**：悬停给 `TaskListButton` 注册
+  `PointerEntered/Exited`，选中给 `RunningIndicator` 注册 `SizeChanged`，回调里立即重绘
+  对应的自建层；250 ms 只读轮询只作兜底，因此跟手程度与系统原生一致。
 * **元素靠一次订阅 + 增量事件，必要时开新连接**：订阅时拿到一次全量快照，之后
   新开窗口由 XAML 的 `Add/Remove` 事件补齐（实测打开计算器后指示条立即增加并着色）。
   同一连接**不做重放**（第二次 `Advise` 必返 `E_UNEXPECTED`，还会弄坏该连接）。
@@ -107,12 +106,12 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 | 项 | 要求 |
 |---|---|
-| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 / 栏匠 1.9.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
+| 操作系统 | Windows 11（已在 26H2 Build 26300.9974 实测，随影 / 栏匠 1.10.0）；Windows 10 未验证；栏匠的「隐藏标签」要求 Build ≥ 22631 |
 | 架构 | x86_64 |
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户（Medium IL），`asInvoker`，**全生命周期 UAC = 0** |
 | 网络 | 仅检查更新时访问 `api.github.com` / `github.com`（失败自动回退到 `releases.atom`）；无遥测、无后台上传 |
-| 体积 | 随影单 exe **3588.5 KB**（3674624 B；换 WebView2 之前是 687 KB；硬上限 4096 KB）。栏匠 **3598 KB**（3684352 B）。载荷 DLL 内嵌，运行时释放到各自数据目录 |
+| 体积 | 随影单 exe **3645 KB**（3732480 B；换 WebView2 之前是 687 KB；硬上限 4096 KB）。栏匠 **3656 KB**（3743744 B）。载荷 DLL 内嵌，运行时释放到各自数据目录 |
 | 常驻内存 | 托盘常驻（未打开过窗口）仍是单进程；打开窗口后由 WebView2 另起渲染进程，旧的「≤ 20 MB」口径不再适用；绘制过一帧后私有提交不归还的旧观察仍见 §内存口径 |
 | CPU | 托盘常驻 **0.05%**（NFR-03 要求 ≤ 0.1%） |
 
@@ -139,7 +138,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | `--settings` | 直接打开设置窗口（已开着则叫到前面；与栏匠同名） |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.9.0` |
+| `--version` | 打印 `随影 ShadeBar v1.10.0` |
 | `--help` | 打印用法 |
 
 窗口与栏匠共用同一套界面（`crates/wb-ui`，Tauri 2 + React），**只有一个窗口**，
@@ -179,8 +178,8 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
   按钮置灰不可点；把「关闭窗口时」改成「退出程序」会先弹二次确认。
   弹窗打开时 `Esc` 只关弹窗，否则 `Esc` 按「关闭窗口时」的设置隐藏或退出。
 
-配置里保留 **51 项编号**（旧 49 项 + 主题色 + 追加在末尾的主题），未在窗口里出现的项
-仍落盘、仍参与判定（例如亮度阈值与平滑系数）——隐藏的只是入口。改动即生效并落盘到
+配置里保留 **53 项编号**（旧 49 项 + 主题色 + 主题 + 图标边框/背景开关 + 透明度迁移标记），
+未在窗口里出现的项仍落盘、仍参与判定（例如亮度阈值与平滑系数）——隐藏的只是入口。改动即生效并落盘到
 当前数据目录的 `config.json`（默认是 exe 目录下的 `data`），不需要「应用」按钮。首次启动会把旧的
 `%LOCALAPPDATA%\ShadeBar\config.json` 自动搬过来并清掉旧目录。
 
@@ -190,7 +189,7 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
 开机自启走 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：不弹 UAC、
 不生成额外文件，可在任务管理器「启动」页停用。
 
-## 栏匠 BarWright（v1.9.0）
+## 栏匠 BarWright（v1.10.0）
 
 常驻托盘的任务栏工具。左键点托盘图标打开主界面（单击或双击，可在设置里选；
 默认双击）；右键打开菜单：主窗口 / 设置 / 版本号（只读）/ 退出。
@@ -275,12 +274,12 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
   XAML 实时消费者**，所以隐藏标签与着色共用一个载荷；与随影的着色载荷同时开启仍会互抢
   事件流，建议只开其中一个。
 * 外观：exe 带应用图标（白底板 + 三张彩虹卡片）与完整版本信息，属性页显示
-  `栏匠 BarWright` / `1.9.0.0` / `OriginalFilename=栏匠BarWright_v1.9.0.exe`；
+  `栏匠 BarWright` / `1.10.0.0` / `OriginalFilename=栏匠BarWright_v1.10.0.exe`；
   托盘图标取自同一个 16×16 图标，与资源管理器里看到的是同一张图。
 * 命令：`--status` 打印身份、数据目录与各功能的开关状态；`--check-update` 查一次更新
-  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v1.9.0`；
+  （联网，不打开窗口，管道或重定向可读）；`--version` 打印 `栏匠 BarWright v1.10.0`；
   `--main` 启动并直接打开功能页；`--settings` 启动并直接打开设置窗口。
-* 体积 3598 KB（3684352 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
+* 体积 3656 KB（3743744 B；换 WebView2 之前是 526 KB；硬上限 4096 KB）。取舍见
   `docs/adr/0001-adopt-tauri-webview2.md`。
 
 ## 构建
