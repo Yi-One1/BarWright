@@ -799,8 +799,6 @@ static std::set<InstanceHandle> g_attentionBrushSet;
 // 悬停/通知检测改用"真实对象"：悬停靠按钮的 PointerEntered/Exited，
 // 通知靠 BackgroundElement 当前生效画刷的颜色分类（按对象地址记类别）。
 static std::map<InstanceHandle, bool> g_hoverButtons;      // TaskListButton → 指针是否在按钮上
-static std::set<const void*> g_attnBrushPtrs;              // 归类为"通知"的画刷对象
-static std::set<const void*> g_hoverBrushPtrs;             // 归类为"悬停"的画刷对象
 // 事件驱动重绘所需索引（全量扫描时刷新，指针/尺寸事件到来时立即使用）。
 static std::map<InstanceHandle, InstanceHandle> g_btnBg;   // TaskListButton → BackgroundElement
 static std::set<InstanceHandle> g_appButtons;              // TaskbarFrameRepeater 下的应用按钮
@@ -809,6 +807,8 @@ static std::set<InstanceHandle> g_pulsing;                 // 正在按通知节
 static std::map<InstanceHandle, double> g_lastPulseA;     // 上一帧读到/用到的透明度
 static std::set<InstanceHandle> g_nativeDyn;              // 系统 alpha 确实在变化的层
 static volatile LONG g_pulseActive = 0;
+// 最近一次看到"通知暖红底色"的时间：系统换画刷的短暂空档里继续算通知。
+static std::map<InstanceHandle, ULONGLONG> g_attnSeenTick;
 
 // ---------------------------------------------------------------- 悬停属性监听
 //
@@ -1102,8 +1102,7 @@ static void ResetTreeHandles() {
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
-    g_hoverBrushPtrs.clear();
-    g_attnBrushPtrs.clear();
+    g_attnSeenTick.clear();
     g_chevronHandle = 0;
     g_indSelState.clear();
     g_hoverActiveCache.clear();
@@ -1573,6 +1572,16 @@ static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
 ///   - 悬停 / 按下：灰度（纯白或纯黑），如 #80FFFFFF、#B3FFFFFF
 ///   - 通知闪烁：带强调色，RGB 三分量不相等，如 #FFE9AFAA
 /// 元素自己的画刷（`g_ownBg`）必须排除，否则会把自己当成系统状态。
+/// 任务栏"请求关注"的闪烁底色是琥珀/橙色；悬停、选中、按下都是中性灰或浅色。
+/// 只按颜色本身判断，绝不按画刷对象缓存——系统会在不同状态间复用同一支画刷，
+/// 按对象缓存会把"选中/按下"永久误记成"通知"（验收第 2、3 条）。
+static bool LooksLikeAttentionColor(const ABI::Windows::UI::Color& c) {
+    // 暖红/橙（Win11 请求关注的红底）且红色明显压过绿蓝；中性灰、强调蓝都不满足。
+    return c.R >= 120 && (int)c.R > (int)c.G + 30 && (int)c.R > (int)c.B + 30;
+}
+
+/// 刚看到通知色的元素，在随后极短时间里继续算通知：
+/// 系统换画刷/动画过零的那一两帧不会掉回"选中"色（验收第 1 条）。
 static void ClassifyIconBg(InstanceHandle h, bool* hover, bool* attention) {
     if (hover) *hover = false;
     if (attention) *attention = false;
@@ -1589,17 +1598,41 @@ static void ClassifyIconBg(InstanceHandle h, bool* hover, bool* attention) {
     if (FAILED(bg.As(&brush)) || !brush) return;
     ABI::Windows::UI::Color c{};
     if (FAILED(brush->get_Color(&c))) return;
-    if (c.A == 0) return;
-    const void* key = brush.Get();
-    if (g_attnBrushPtrs.count(key)) { if (attention) *attention = true; return; }
-    if (g_hoverBrushPtrs.count(key)) { if (hover) *hover = true; return; }
-    if (c.R == c.G && c.G == c.B) {
-        g_hoverBrushPtrs.insert(key);
-        if (hover) *hover = true;
-    } else {
-        g_attnBrushPtrs.insert(key);
-        if (attention) *attention = true;
+
+    const ULONGLONG now = GetTickCount64();
+    const bool orange = (c.A != 0) && LooksLikeAttentionColor(c);
+
+    // 取证辅助：系统画刷的 RGB（忽略 alpha，避免闪烁时每帧刷屏）变化时记一行。
+    static std::map<InstanceHandle, unsigned> lastRgb;
+    static int colorLogBudget = 160;
+    const unsigned rgb = ((unsigned)c.R << 16) | ((unsigned)c.G << 8) | c.B;
+    auto lr = lastRgb.find(h);
+    if (lr == lastRgb.end() || lr->second != rgb) {
+        lastRgb[h] = rgb;
+        if (colorLogBudget > 0) {
+            --colorLogBudget;
+            LogW(L"[BgColor] h=0x%llX argb=%08X at=%d",
+                 (unsigned long long)h,
+                 ((unsigned)c.A << 24) | rgb, (int)orange);
+        }
     }
+
+    if (orange) g_attnSeenTick[h] = now;
+    if (orange) {
+        if (attention) *attention = true;
+        return;
+    }
+    // 全透明或刚切换到别的画刷：沿用极短的通知余温，避免闪烁节奏中断。
+    auto seen = g_attnSeenTick.find(h);
+    if (seen != g_attnSeenTick.end() && now - seen->second < 300) {
+        if (attention) *attention = true;
+        return;
+    }
+    if (c.A == 0) return;
+    if (c.R == c.G && c.G == c.B) {
+        if (hover) *hover = true;
+    }
+    // 非橙色、非中性（选中的强调色/按下态）只可能是选中或按下，绝不当作通知。
 }
 
 /// 当前元素应使用的背景色（alpha 已由宿主算好）。0 = 这一态不染。
@@ -1919,8 +1952,8 @@ static void UpdateButtonNow(InstanceHandle btn) {
     SyncPulse(bgH, at);
 }
 
-/// 直接读系统底色画刷当前的 alpha（0~1）；读不到返回 -1。
-/// 系统通知闪烁动画作用在这支画刷的 Color.A 上，读它就能复刻原生节奏。
+/// 直接读系统底色当前的"闪烁强度"（0~1）；读不到返回 -1。
+/// 系统可能把通知动画做在画刷 Color.A 上，也可能做在元素 Opacity 上，两者都读。
 static double ReadSystemBgAlpha(InstanceHandle bgH) {
     Microsoft::WRL::ComPtr<IInspectable> insp;
     if (!g_diag || FAILED(g_diag->GetIInspectableFromHandle(bgH, &insp)) || !insp) return -1.0;
@@ -1932,7 +1965,13 @@ static double ReadSystemBgAlpha(InstanceHandle bgH) {
     if (FAILED(bg.As(&brush)) || !brush) return -1.0;
     ABI::Windows::UI::Color c{};
     if (FAILED(brush->get_Color(&c))) return -1.0;
-    return (double)c.A / 255.0;
+    double a = (double)c.A / 255.0;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> ui;
+    if (SUCCEEDED(insp.As(&ui)) && ui) {
+        double op = 1.0;
+        if (SUCCEEDED(ui->get_Opacity(&op))) a *= op;
+    }
+    return a;
 }
 
 /// 通知闪烁帧：只改自有图层透明度，不做全量扫描。
@@ -2546,9 +2585,10 @@ static void ApplyColors() {
         g_bgTarget.clear();
         g_hoverBrushSet.clear();
         g_attentionBrushSet.clear();
-        g_hoverBrushPtrs.clear();
-        g_attnBrushPtrs.clear();
         g_pulsing.clear();
+        g_lastPulseA.clear();
+        g_nativeDyn.clear();
+        g_attnSeenTick.clear();
         InterlockedExchange(&g_pulseActive, 0);
         g_appButtons.clear();
         g_btnBg.clear();
@@ -2698,8 +2738,7 @@ static void RestoreAll() {
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
-    g_hoverBrushPtrs.clear();
-    g_attnBrushPtrs.clear();
+    g_attnSeenTick.clear();
     LogW(L"[Restore] restored=%d (cache t=%08X d=%08X g=%08X n=%08X s=%08X) "
          L"选中层=%d 正常层=%d 画刷表=%d/%d 悬停=%d 自建=%d 边框=%d",
          n, g_restore.time, g_restore.date, g_restore.tray,
