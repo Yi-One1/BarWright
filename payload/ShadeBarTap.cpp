@@ -45,6 +45,11 @@
 // 0 = 正常行为。取证结束后必须改回 0，否则功能不生效。
 #define SHADEBAR_DIAG_BUILD 1
 
+#if SHADEBAR_DIAG_BUILD
+// OnElementStateChanged 取证计数（限流，防止动画把日志刷爆）。
+static volatile LONG g_diagElemStateCount = 0;
+#endif
+
 // ---------------------------------------------------------------- 日志
 
 static wchar_t g_logPath[MAX_PATH] = L"";
@@ -529,7 +534,7 @@ public:
     HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle element, VisualElementState state, LPCWSTR context) override {
 #if SHADEBAR_DIAG_BUILD
         // 取证：这个回调到底会不会报"悬停 / 选中 / 通知"，以及报在哪个元素上。
-        {
+        if (InterlockedIncrement(&g_diagElemStateCount) <= 500) {
             InitOnceExecuteOnce(&g_treeOnce, TreeInit_, nullptr, nullptr);
             EnterCriticalSection(&g_treeCs);
             auto t = g_typeMap.find(element);
