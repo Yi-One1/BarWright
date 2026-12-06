@@ -11,11 +11,11 @@
   同一个 Release。
 - 版本：**1.10.1**（上一版 v1.10.0，2026-12-06）。两产品一起出包，共 4 个发布资产
   （2 个便携 exe + 2 个安装器；不再带 `.sha256`）。
-- 发布：tag `v1.10.0`（commit `0a31353`）→
-  [Release v1.10.0](https://github.com/Yi-One1/BarWright/releases/tag/v1.10.0)，
-  8 个资产已上传；GitHub 页面显示时滤掉文件名中的中文，属正常现象。
-- 测试基线：`cargo test --release --workspace` = **394 passed / 0 failed / 1 ignored**
-  （另 1 个文档测试）；`payload/build.sh` 编译通过；`barwright-app` release 构建通过。
+- 发布：tag `v1.10.1`（commit `49268f3`）→
+  [Release v1.10.1](https://github.com/Yi-One1/BarWright/releases/tag/v1.10.1)，
+  4 个资产已上传（不再有 `.sha256`）；GitHub 页面显示时滤掉文件名中的中文，属正常现象。
+- 测试基线：`cargo test --release --workspace` = **394 单元/集成 + 1 文档 = 395 passed /
+  0 failed / 1 ignored**；`payload/build.sh` 编译通过；两产品 release 构建通过。
 - 环境：Windows 11 26H2 Build 26300.9974，PowerShell 7，NSIS（`makensis`）。
 - 发布方式：`build.ps1 -Product <shadebar|barwright>` 五项门禁 → `dist/` → `gh release create`。
 - 预览：`1. 栏匠BarWright一键启动预览.bat` / `2. 随影ShadeBar一键启动预览.bat`，
@@ -80,14 +80,17 @@
 8. **预览启动器放在作业对象里**：关闭 cmd 必须连带退出软件；日志跟随“最新”文件，
    不能按固定顺序取第一个存在的旧文件。
 9. **SemVer 2.0.0**：不兼容 → MAJOR；向下兼容新功能 → MINOR；修 bug → PATCH。
-   本次 1.10.0 为 MINOR；修 bug 不得因“用户可见”升 MINOR。
+   1.10.0 为 MINOR，1.10.1 为 PATCH（只改校验方式）；修 bug 不得因“用户可见”升 MINOR。
 10. **载荷常驻 explorer**：新载荷必须在重启 explorer 后加载；旧载荷在时新注入可能被跳过。
 11. **截图必须先征得同意**（隐私红线）；安装软件也必须先询问。
+12. **更新校验只认 GitHub Release 资产的 `digest`（sha256）**：不生成、不上传
+    `.sha256` sidecar；旧版更新器需手动安装一次 1.10.1。
 
 ## 4. 未完成的待办 / 已知限制
 
-- **v1.10.0 发布已完成**：两产品打包（体积随影 3732480 B / 栏匠 3743744 B）、
-  打 tag `v1.10.0`、创建 GitHub Release 并上传 8 个资产；README 体积已替换为实测值。
+- **v1.10.1 发布已完成**：两产品打包（体积随影 3730432 B / 栏匠 3742720 B）、
+  打 tag `v1.10.1`、创建 GitHub Release 并上传 4 个资产；GitHub 资产的 digest
+  与本地安装包哈希已核对一致。
 - **旧载荷热替换**：未实现；换载荷必须重启 explorer（预览脚本已自动化这一步）。
 - **隐藏标签 + 图标背景**：栏匠“隐藏标签”与任务按钮背景仍冲突，未改。
 - **托盘溢出面板**：`^` 弹出面板不接管，保持系统原样（有意为之）。
