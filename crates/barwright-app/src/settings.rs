@@ -65,7 +65,8 @@ pub const ITEM_HOVER_DARK: usize = ITEM_START_MINIMIZED + 1;
 /// 「图标背景·悬停 · 亮底」的下标（同上）。
 pub const ITEM_HOVER_LIGHT: usize = ITEM_HOVER_DARK + 1;
 
-/// 「图标背景·悬停透明度」的下标（追加在整个配置数组末尾，默认 70%，对齐系统原生）。
+/// 「图标背景·悬停透明度」的下标（追加在整个配置数组末尾，默认 50%；
+/// 悬停在已选中图标上时由载荷运行时 +20，封顶 100%）。
 pub const ITEM_HOVER_ALPHA: usize = ITEM_HOVER_LIGHT + 1;
 
 /// 「图标背景·默认 · 暗底 / 亮底」的下标（追加）。
@@ -120,8 +121,14 @@ pub const ITEM_HOVER_ALPHA_70: usize = ITEM_ALPHA_DEFAULTS + 1;
 /// 同样必须独立：复用旧标记会让新默认值永远轮不到已经迁移过的配置。
 pub const ITEM_ATTENTION_ALPHA_70: usize = ITEM_HOVER_ALPHA_70 + 1;
 
+/// 「悬停透明度已迁回 50%」标记；老配置缺项时执行一次迁移。
+///
+/// 上一轮把基础值改成了 70%，但系统原生分两种：未选中图标 50%、已选中图标 70%
+/// （那 20 个百分点由载荷在运行时补）。所以基础值要迁回 50%。
+pub const ITEM_HOVER_ALPHA_50: usize = ITEM_ATTENTION_ALPHA_70 + 1;
+
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_ATTENTION_ALPHA_70 + 1;
+pub const ITEM_COUNT: usize = ITEM_HOVER_ALPHA_50 + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -215,7 +222,7 @@ impl Settings {
                 let _ = color.set_color(key, argb);
             }
         }
-        // 四个透明度同样追加在末尾；旧配置缺项时保持默认（悬停 70%、其余 0%）。
+        // 四个透明度同样追加在末尾；旧配置缺项时保持默认（悬停 50%、其余 0%）。
         for (index, key) in [
             (ITEM_HOVER_ALPHA, "color.bg-hover-alpha"),
             (ITEM_DEFAULT_ALPHA, "color.bg-default-alpha"),
@@ -239,8 +246,9 @@ impl Settings {
             let _ = color.set_number("color.bg-selected-alpha", SELECTED_ALPHA_DEFAULT);
             let _ = color.set_number("color.bg-attention-alpha", ATTENTION_ALPHA_DEFAULT);
         }
-        // 一次性迁移：悬停默认透明度 50% → 70%（系统实测 `0xB3FFFFFF`）。
-        // 只跑一次：写过标记后，用户主动调回 50% 会被尊重。
+        // 一次性迁移（历史）：上一轮曾把悬停默认改成 70%，标记就是这一项。
+        // 现在 HOVER_ALPHA_DEFAULT 已回到 50，这条只负责给缺项的老配置补当前默认值；
+        // 紧随其后的 ITEM_HOVER_ALPHA_50 会统一到 50。只跑一次，写过标记后尊重用户选择。
         if values.get(ITEM_HOVER_ALPHA_70).is_none() {
             let _ = color.set_number("color.bg-hover-alpha", HOVER_ALPHA_DEFAULT);
         }
@@ -248,6 +256,12 @@ impl Settings {
         // 只跑一次：写过标记后，用户主动调回 100% 会被尊重。
         if values.get(ITEM_ATTENTION_ALPHA_70).is_none() {
             let _ = color.set_number("color.bg-attention-alpha", ATTENTION_ALPHA_DEFAULT);
+        }
+        // 一次性迁移：悬停基础透明度 70% → 50%（2026-12-07 第二次验收）。
+        // 系统原生：悬停在未选中图标上 50%，悬停在已选中图标上 70%；差额由载荷补。
+        // 只跑一次：写过标记后，用户主动调回 70% 会被尊重。
+        if values.get(ITEM_HOVER_ALPHA_50).is_none() {
+            let _ = color.set_number("color.bg-hover-alpha", HOVER_ALPHA_DEFAULT);
         }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
@@ -325,6 +339,8 @@ impl Settings {
         // 悬停透明度 70% 的迁移标记（同上）。
         values.push(1);
         // 通知透明度 70% 的迁移标记（同上）。
+        values.push(1);
+        // 悬停透明度回迁 50% 的迁移标记（同上）。
         values.push(1);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
@@ -520,7 +536,7 @@ mod tests {
         assert_eq!(
             parsed.color.number("color.bg-hover-alpha"),
             defaults.color.number("color.bg-hover-alpha"),
-            "旧配置缺悬停透明度时取默认 70%"
+            "旧配置缺悬停透明度时取默认 50%"
         );
     }
 
@@ -532,7 +548,9 @@ mod tests {
         values.truncate(ITEM_HOVER_ALPHA + 1); // 旧版长度 37
         values[ITEM_HOVER_ALPHA] = 70;
         let parsed = Settings::from_values(&values);
-        assert_eq!(parsed.color.number("color.bg-hover-alpha"), Some(70));
+        // 这个 70 是上一轮迁移写进去的，缺"回迁 50"标记时会再迁一次——
+        // 系统原生的基础值本来就是 50（选中图标上那 20 个百分点由载荷补）。
+        assert_eq!(parsed.color.number("color.bg-hover-alpha"), Some(50));
         assert!(!parsed.color.border_on(), "旧配置没有边框开关，取默认关");
         assert!(parsed.color.bg_on(), "旧配置没有背景总开关，取默认开");
         assert_eq!(parsed.color.number("color.bg-default-alpha"), Some(0));
@@ -574,28 +592,31 @@ mod tests {
         assert_eq!(parsed.color.number("color.bg-attention-alpha"), Some(0));
     }
 
-    /// 悬停透明度迁移：老配置里的 50% 一次性换成系统实测的 70%。
+    /// 悬停透明度迁移：上一轮改成了 70%，这一轮迁回 50%。
+    ///
+    /// 系统原生其实分两种：悬停在未选中图标上 50%、悬停在已选中图标上 70%；
+    /// 那 20 个百分点由载荷在运行时补，所以配置里只存基础值。
     #[test]
-    fn hover_alpha_migrates_to_system_70_once() {
-        // 迁移前的配置：没有 70% 标记，存的是旧默认 50%。
+    fn hover_alpha_migrates_back_to_50_once() {
+        // 上一轮迁过的配置（有 70% 标记、没有 50% 标记），文件里存的是 70%。
         let mut legacy = Settings::default().to_values();
-        legacy.truncate(ITEM_HOVER_ALPHA_70);
-        legacy[ITEM_HOVER_ALPHA] = 50;
+        legacy.truncate(ITEM_HOVER_ALPHA_50);
+        legacy[ITEM_HOVER_ALPHA] = 70;
         let migrated = Settings::from_values(&legacy);
         assert_eq!(
             migrated.color.number("color.bg-hover-alpha"),
-            Some(70),
-            "旧配置的 50% 迁到系统原生 70%"
+            Some(50),
+            "70% 迁回系统原生基础值 50%"
         );
 
-        // 迁移后用户主动调回 50%，再次加载必须保持 50%。
+        // 迁移后用户主动调回 70%，再次加载必须保持 70%。
         let mut saved = migrated.to_values();
-        saved[ITEM_HOVER_ALPHA] = 50;
+        saved[ITEM_HOVER_ALPHA] = 70;
         let parsed = Settings::from_values(&saved);
         assert_eq!(
             parsed.color.number("color.bg-hover-alpha"),
-            Some(50),
-            "写过标记后尊重用户的 50%"
+            Some(70),
+            "写过标记后尊重用户的 70%"
         );
     }
 

@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 71;
+pub const SETTING_COUNT: usize = 72;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,7 +106,8 @@ pub enum SettingKey {
     // 7.3 图标背景·悬停（2，S-64 ~ S-65）——追加在末尾，旧配置缺项取默认（白/黑）。
     S64,
     S65,
-    // 7.4 图标背景·悬停透明度（1，S-66）——默认 70%，与系统悬停画刷一致。
+    // 7.4 图标背景·悬停透明度（1，S-66）——默认 50%（基础值）；
+    // 悬停在已选中图标上时由载荷运行时 +20，封顶 100%。
     S66,
     // 7.5 图标四态背景与图标边框（10，S-67 ~ S-76）——追加在末尾，缺项取默认（白/黑）。
     S67,
@@ -132,6 +133,11 @@ pub enum SettingKey {
     // 7.9 「通知透明度已迁到 70%」标记（1，S-82）——只用于迁移，界面不显示。
     // 旧配置缺这一项时，把 S-79 从旧的 0%（不可见）换成 70%；写过之后尊重用户选择。
     S82,
+    // 7.10 「悬停透明度已迁回 50%」标记（1，S-83）——只用于迁移，界面不显示。
+    // 7.8 那次把悬停默认改成了 70%，但系统原生其实分两种：未选中图标 50%、
+    // 已选中图标 70%（那 20 个百分点由载荷在运行时补）。旧配置缺这一项时把 S-66
+    // 改回 50%；写过之后尊重用户选择。
+    S83,
 }
 
 impl SettingKey {
@@ -208,6 +214,7 @@ impl SettingKey {
         Self::S80,
         Self::S81,
         Self::S82,
+        Self::S83,
     ];
 
     /// 值表下标。
@@ -292,6 +299,7 @@ impl SettingKey {
             Self::S80 => "S-80",
             Self::S81 => "S-81",
             Self::S82 => "S-82",
+            Self::S83 => "S-83",
         }
     }
 
@@ -358,7 +366,7 @@ impl SettingKey {
             Self::S63 => SettingMeta::dropdown(0, 2),
             Self::S64 => SettingMeta::color(0xFFFF_FFFF),
             Self::S65 => SettingMeta::color(0xFF00_0000),
-            Self::S66 => SettingMeta::slider(70, 0, 100, 1),
+            Self::S66 => SettingMeta::slider(50, 0, 100, 1),
             // 7.5 四态背景与图标边框：白/黑默认端色。
             Self::S67 => SettingMeta::color(0xFFFF_FFFF),
             Self::S68 => SettingMeta::color(0xFF00_0000),
@@ -380,6 +388,7 @@ impl SettingKey {
             // 迁移标记：默认 1，界面上不出现。
             Self::S81 => SettingMeta::toggle(1),
             Self::S82 => SettingMeta::toggle(1),
+            Self::S83 => SettingMeta::toggle(1),
         }
     }
 
@@ -648,6 +657,12 @@ impl Config {
         if parsed.values.len() <= SettingKey::S82.index() {
             cfg.values[SettingKey::S78.index()] = 50;
             cfg.values[SettingKey::S79.index()] = 70;
+        }
+        // 悬停 70% → 50%（2026-12-07 第二次验收）：系统原生分两种，未选中图标 50%、
+        // 已选中图标 70%，那 20 个百分点由载荷在运行时补。上一次迁移把基础值写成了 70，
+        // 等于"任何时候都按选中态渲染"。判据是缺 S-83。
+        if parsed.values.len() <= SettingKey::S83.index() {
+            cfg.values[SettingKey::S66.index()] = 50;
         }
         // 加载后热重载计数从 1 重新开始（只关心"变没变"，不关心绝对值）。
         cfg.version = 1;
@@ -972,40 +987,47 @@ mod tests {
         assert_eq!(back.get(SettingKey::S62), 0, "缺项取默认跟随系统");
     }
 
-    /// 悬停透明度迁移：旧文件（没有 S-81 标记）里的 50% 一次性换成系统实测的 70%。
+    /// 悬停透明度迁移：上一轮把它改成了 70%，这一轮迁回 50%。
+    ///
+    /// 系统原生其实分两种：悬停在未选中图标上 50%，悬停在已选中图标上 70%；
+    /// 那 20 个百分点由载荷在运行时补，所以配置里存的"基础值"应该是 50%。
     #[test]
-    fn hover_alpha_migrates_to_system_70_once() {
-        // 构造"迁移前"的文件：截到 S-81 之前（即没有 S-81 标记），并把 S-66 写成旧的 50%。
-        // 注意截断位置要按**标记项的下标**算，不能用 `SETTING_COUNT - 1`：
-        // 每加一个新标记项数就变，写死的偏移会把"有标记"的文件误当成"没标记"。
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S66, 50));
-        let mut values: Vec<i64> = (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
-        values.truncate(SettingKey::S81.index());
-        let legacy = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let back = Config::from_json(&legacy).expect("旧文件必须能读");
-        assert_eq!(back.get(SettingKey::S66), 70, "旧配置的 50% 迁到系统原生 70%");
+    fn hover_alpha_migrates_back_to_50_once() {
+        fn build(c: &mut Config, cut: usize) -> String {
+            let values: Vec<i64> = (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
+            let head = &values[..cut];
+            format!(
+                "{{\"version\":1,\"values\":[{}]}}",
+                head.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+            )
+        }
 
-        // 迁移后用户主动调回 50%，再次加载必须保持 50%。
-        let mut text = back.to_json();
-        let marker = "\"values\"";
-        let key_at = text.find(marker).expect("values");
-        let open = key_at + marker.len() + text[key_at + marker.len()..].find('[').expect("open") + 1;
-        let close = open + text[open..].find(']').expect("close");
-        let mut saved: Vec<i64> = text[open..close]
-            .split(',')
-            .map(|t| t.trim().parse().expect("int"))
-            .collect();
-        saved[SettingKey::S66.index()] = 50;
-        text = format!(
+        // 场景 1：很老的文件（连 S-81 标记都没有）。它会被 7.8 那条迁到 70，
+        // 紧接着又被本轮这条覆盖成 50——最终落在 50%。
+        // 默认值本来就是 50，这里不需要 set（改成本值会返回 false，那是"没变化"）。
+        let mut c = Config::default();
+        let legacy = build(&mut c, SettingKey::S81.index());
+        let back = Config::from_json(&legacy).expect("旧文件必须能读");
+        assert_eq!(back.get(SettingKey::S66), 50, "两个标记都缺时最终是 50%");
+
+        // 场景 2：上一轮迁过（有 S-81、缺 S-83），文件里存的是 70% → 迁回 50%。
+        // 截断位置按标记项下标算，不能用 SETTING_COUNT - 1：每加一个标记项数就变。
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S66, 70));
+        let legacy = build(&mut c, SettingKey::S83.index());
+        let back = Config::from_json(&legacy).expect("旧文件必须能读");
+        assert_eq!(back.get(SettingKey::S66), 50, "70% 迁回系统原生基础值 50%");
+
+        // 场景 3：迁完之后用户主动调回 70%，再次加载必须保持 70%。
+        let mut saved: Vec<i64> =
+            (0..SETTING_COUNT).map(|i| back.get(SettingKey::ALL[i])).collect();
+        saved[SettingKey::S66.index()] = 70;
+        let text = format!(
             "{{\"schema\":1,\"version\":1,\"values\":[{}]}}",
             saved.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
         );
         let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
-        assert_eq!(parsed.get(SettingKey::S66), 50, "写过标记后尊重用户的 50%");
+        assert_eq!(parsed.get(SettingKey::S66), 70, "写过标记后尊重用户的 70%");
     }
 
     /// 选中/通知透明度迁移：随影这两项一直是 0%（不可见），一次换成 50% / 70%。

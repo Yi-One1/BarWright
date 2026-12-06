@@ -2397,6 +2397,25 @@ static bool PlateAttached(IconPlate& p) {
 // 定义见文件后面的"通知节奏实测"（两种编译分支各有一个定义）。
 static inline bool TraceFreeze();
 
+/// 悬停在"已选中"图标上时，悬停底色比基础值高多少个百分点。
+///
+/// 系统原生：悬停在**未选中**图标上是 `0x80FFFFFF`（50%），悬停在**已选中**（当前窗口）
+/// 图标上是 `0xB3FFFFFF`（70%）——正好高 20。配置里只存基础值，这 20 由这里补。
+static const int kHoverOnSelectedBoostPct = 20;
+
+/// 给 `0xAARRGGBB` 的 alpha 加几个百分点，封顶 100%。
+///
+/// alpha 为 0 时原样返回：用户把悬停透明度调到 0 就是"不要悬停底色"，
+/// 不能因为图标恰好是选中态就凭空冒出一层 20% 的块。
+static unsigned BoostAlpha(unsigned argb, int pct) {
+    const unsigned a = (argb >> 24) & 0xFFu;
+    if (a == 0u) return argb;
+    const unsigned add = (unsigned)((255 * pct + 50) / 100);
+    const unsigned sum = a + add;
+    const unsigned out = sum > 255u ? 255u : sum;
+    return (argb & 0x00FFFFFFu) | (out << 24);
+}
+
 static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
                         bool borderOn, bool pulsing, bool bgOn) {
     // 取证期间全局冻结：系统块必须保持可见，否则它的动画不会跑（见"通知节奏实测"）。
@@ -3419,20 +3438,30 @@ static void ApplyColors() {
             const bool borderOn = extOk && (mask & kMaskBorder) && (ext.flags & 1u) &&
                                   (hv || sel) && !at;
             if (bgOn || borderOn) {
-                // 优先级：通知 > 选中 > 悬停 > 默认。四色都由宿主按图标区明暗算好。
+                // 优先级：通知 > 悬停 > 选中 > 默认。四色都由宿主按图标区明暗算好。
+                //
+                // 悬停必须排在选中前面（2026-12-07 第二次验收）：光标压在"当前窗口"那个
+                // 图标上时，系统显示的是**悬停底色**，我们原来把选中排前面，悬停对它完全
+                // 没有反应——同一个图标既有选中态又有悬停态时，用户看不到悬停效果。
+                //
+                // 另外，系统给"已选中图标"的悬停底色比"未选中图标"高 20 个百分点
+                // （50% → 70%），那部分在运行时补，配置里只存基础值。
                 unsigned want = 0;
                 if (bgOn) {
                     want = cmd.reserved[4];
                     if (extOk) {
                         want = at ? ext.attentionBg
+                             : hv ? (sel ? BoostAlpha(cmd.reserved[4], kHoverOnSelectedBoostPct)
+                                         : cmd.reserved[4])
                              : sel ? ext.selectedBg
-                             : hv ? cmd.reserved[4]
-                                  : ext.defaultBg;
+                                   : ext.defaultBg;
                     }
                 }
+                // 边框跟着背景的优先级走：悬停时用悬停边框色，其次才是选中边框色。
                 const unsigned strokeWant = !borderOn ? 0u
+                                         : hv ? ext.borderHover
                                          : sel ? ext.borderSelected
-                                               : ext.borderHover;
+                                               : 0u;
                 g_bgTarget[e.handle] = want;
                 SyncPulse(e.handle, bgOn && at);
                 UpdatePlate(e.handle, want, strokeWant, borderOn, bgOn && at, bgOn);
@@ -4127,14 +4156,37 @@ static bool IsStaleShutdown(int enabled, int shutdown) {
 // ---------------------------------------------------------------- 工作线程
 
 static DWORD WINAPI Worker(LPVOID) {
-    // 日志路径：%LOCALAPPDATA%\ShadeBar\payload.log
-    wchar_t dir[MAX_PATH] = L"";
-    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) {
-        wcscat_s(dir, L"\\ShadeBar");
-        CreateDirectoryW(dir, nullptr);
-        swprintf_s(g_logPath, L"%s\\payload.log", dir);
-        wcscpy_s(g_localDir, dir);
+    // 日志目录：**DLL 自己所在的目录**（宿主把它缓存到程序的数据目录下）。
+    //
+    // 原来硬编码 `%LOCALAPPDATA%\ShadeBar`：数据目录一旦迁到别处（便携模式把它放在
+    // exe 旁边的 data\ 里），旧目录会被清理，日志跟着一起消失——排查时打开日志发现
+    // "什么都没有"（2026-12-07 实测：连续几次重启后目录整个不见）。放在 DLL 旁边
+    // 就不会有这个问题，也天然与用户实际用的那份载荷对得上。
+    {
+        wchar_t self[MAX_PATH] = L"";
+        HMODULE hm = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCWSTR)(void*)&LogW, &hm) && hm &&
+            GetModuleFileNameW(hm, self, MAX_PATH) > 0) {
+            wchar_t* slash = wcsrchr(self, L'\\');
+            if (slash) {
+                *slash = 0;
+                wcscpy_s(g_localDir, self);
+                swprintf_s(g_logPath, L"%s\\payload.log", self);
+            }
+        }
+    }
+    if (!g_logPath[0]) {
+        // 兜底：取不到自身路径时退回老位置。
+        wchar_t dir[MAX_PATH] = L"";
+        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            wcscat_s(dir, L"\\ShadeBar");
+            CreateDirectoryW(dir, nullptr);
+            swprintf_s(g_logPath, L"%s\\payload.log", dir);
+            wcscpy_s(g_localDir, dir);
+        }
     }
 
     LogW(L"==== ShadeBar 载荷启动 build=" L"" SHADEBAR_PAYLOAD_BUILD L" pid=%lu ====", GetCurrentProcessId());

@@ -252,9 +252,10 @@ pub mod elem_mask {
 
 /// 图标背景·悬停的默认不透明度（取色器只给 RGB）。
 ///
-/// 0xB2 ≈ 70%，与 Windows 11 悬停画刷（实测 `0xB3FFFFFF`，70% 截断到 0xB2）一致；用户可在
-/// 「图标背景·悬停透明度」滑块里调整。
-pub const HOVER_ALPHA: u8 = 0xB2;
+/// `0x80` = 50%：Windows 11 悬停在**未选中**图标上的底色（实测 `0x80FFFFFF`）。
+/// 悬停在**已选中**图标上时系统用 `0xB3FFFFFF`（70%），这 20 个百分点的差额由载荷在
+/// 运行时补（`kHoverOnSelectedBoostPct`），所以这里只放基础值。
+pub const HOVER_ALPHA: u8 = 0x80;
 
 /// 五个元素的目标颜色（`0xAARRGGBB`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1716,7 +1717,7 @@ mod tests {
         assert_eq!(p.time, 0xFFF2_F2F2);
         assert_eq!(p.indicator_normal, 0x72F2_F2F2);
         assert_eq!(p.indicator_selected, 0xFFF2_F2F2);
-        assert_eq!(p.hover, 0xB2F2_F2F2, "悬停背景默认按系统 70% 透明度叠加");
+        assert_eq!(p.hover, 0x80F2_F2F2, "悬停背景基础值按系统 50% 透明度叠加（选中图标上由载荷 +20）");
     }
 
     /// 左对齐：从 0 起，宽度就是要的宽度（上限 100%，不再卡在托盘区起点）。
