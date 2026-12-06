@@ -56,3 +56,6 @@
 crates/wb-ui/ui/node_modules/
 # tauri-build 每次编译重新生成的能力清单 schema
 crates/wb-ui/gen/
+
+# 预览脚本记录的已加载载荷哈希（本机运行产物）
+/payload/build/.explorer-payload-hash
