@@ -136,8 +136,52 @@ Write-Host "Started PID $($app.Id). Close this window to stop the app."
 Write-Host '---- live runtime log ----'
 Write-Host ''
 
+# Follow the log AND watch the process: `Get-Content -Wait` never returns when the
+# app exits, so a second launcher run left the previous black window behind
+# (2026-12-07). Poll instead: read new bytes, and check the process every 200 ms.
+$enc = New-Object System.Text.UTF8Encoding($false)
+$pos = 0
+
+function Write-NewLogLines {
+    param([string]$Path, [ref]$Offset)
+    try {
+        $fs = [System.IO.File]::Open(
+            $Path,
+            [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read,
+            ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+    }
+    catch { return }
+    try {
+        # The log is rotated (.log.1) at app start, so it can suddenly get shorter:
+        # restart from the beginning in that case.
+        if ($fs.Length -lt $Offset.Value) { $Offset.Value = 0 }
+        [void]$fs.Seek($Offset.Value, [System.IO.SeekOrigin]::Begin)
+        $reader = New-Object System.IO.StreamReader($fs, $enc)
+        $text = $reader.ReadToEnd()
+        $Offset.Value = $fs.Length
+        if ($text.Length -gt 0) { Write-Host $text.TrimEnd() }
+    }
+    finally { $fs.Dispose() }
+}
+
+# First screen: only the last 20 lines, not the whole (up to 2 MiB) history.
 try {
-    Get-Content -LiteralPath $log -Encoding UTF8 -Wait -Tail 20
+    $tail = @(Get-Content -LiteralPath $log -Encoding UTF8 -Tail 20 -ErrorAction SilentlyContinue)
+    foreach ($line in $tail) { Write-Host $line }
+    $pos = (Get-Item -LiteralPath $log).Length
+}
+catch { $pos = 0 }
+
+try {
+    while (-not $app.HasExited) {
+        Write-NewLogLines -Path $log -Offset ([ref]$pos)
+        Start-Sleep -Milliseconds 200
+    }
+    # Flush whatever the app wrote right before exiting.
+    Write-NewLogLines -Path $log -Offset ([ref]$pos)
+    Write-Host ''
+    Write-Host "App exited (PID $($app.Id))."
 }
 finally {
     if (-not $app.HasExited) {

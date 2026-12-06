@@ -252,9 +252,9 @@ pub mod elem_mask {
 
 /// 图标背景·悬停的默认不透明度（取色器只给 RGB）。
 ///
-/// 0x80 ≈ 50%，与 Windows 11 悬停画刷（实测 `0x80FFFFFF`）一致；用户可在
+/// 0xB2 ≈ 70%，与 Windows 11 悬停画刷（实测 `0xB3FFFFFF`，70% 截断到 0xB2）一致；用户可在
 /// 「图标背景·悬停透明度」滑块里调整。
-pub const HOVER_ALPHA: u8 = 0x80;
+pub const HOVER_ALPHA: u8 = 0xB2;
 
 /// 五个元素的目标颜色（`0xAARRGGBB`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1715,7 +1715,7 @@ mod tests {
         assert_eq!(p.time, 0xFFF2_F2F2);
         assert_eq!(p.indicator_normal, 0x72F2_F2F2);
         assert_eq!(p.indicator_selected, 0xFFF2_F2F2);
-        assert_eq!(p.hover, 0x80F2_F2F2, "悬停背景默认按系统 50% 透明度叠加");
+        assert_eq!(p.hover, 0xB2F2_F2F2, "悬停背景默认按系统 70% 透明度叠加");
     }
 
     /// 左对齐：从 0 起，宽度就是要的宽度（上限 100%，不再卡在托盘区起点）。

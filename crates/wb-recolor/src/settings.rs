@@ -215,13 +215,15 @@ impl NumberSpec {
 
 /// 图标背景·悬停透明度的默认值（%）。
 ///
-/// 实测 Windows 11 悬停画刷为 `0x80FFFFFF`，即 alpha 0x80 = 50%，故默认与系统一致。
-pub const HOVER_ALPHA_DEFAULT: i64 = 50;
+/// 实测 Windows 11 悬停画刷为 `0xB3FFFFFF`，即 alpha 0xB3 ≈ 70%。
+/// （`0x80FFFFFF` = 50% 是**选中态**的值，两个态不是同一个数——v1.11 之前抄错了，
+/// 2026-12-07 按取证日志改正。）
+pub const HOVER_ALPHA_DEFAULT: i64 = 70;
 
 /// 图标背景·选中透明度的默认值（%）。
 ///
 /// 实测 Windows 11 选中态画刷稳定值为 `0x80FFFFFF`，即 alpha 0x80 = 50%，
-/// 故默认与系统原生一致（悬停叠加时系统会临时提到约 70%）。
+/// 故默认与系统原生一致（选中且悬停时系统会临时提到 0xB3 ≈ 70%，那是悬停的值）。
 pub const SELECTED_ALPHA_DEFAULT: i64 = 50;
 
 /// 图标背景·通知透明度的默认值（%）。
@@ -493,7 +495,7 @@ impl ColorSettings {
     /// 二十个分项色的默认值：暗底用近白、亮底用近黑。
     ///
     /// 四态背景与图标边框只取 RGB，透明度另由各自滑块控制
-    /// （默认 0%、悬停 50%、选中 50%、通知 100%）。
+    /// （默认 0%、悬停 70%、选中 50%、通知 100%，均对齐系统实测值）。
     const fn default_colors() -> [u32; COLOR_COUNT] {
         const LIGHT: u32 = 0xFFFF_FFFF;
         const DARK: u32 = 0xFF00_0000;

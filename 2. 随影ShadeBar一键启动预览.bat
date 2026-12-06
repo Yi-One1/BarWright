@@ -55,6 +55,10 @@ if /I "%NEWHASH%"=="%OLDHASH%" (
 
 echo [5/5] Starting (close this window to stop the app) ...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\preview-launch.ps1" -Exe "%~dp0target\x86_64-pc-windows-msvc\release\shadebar-app.exe" -LogName "shadebar-runtime.log"
+rem The app is gone (exited, crashed, or killed by the next run's step 1).
+rem Close this window by itself instead of asking for a key press: a leftover
+rem black window from a previous run is worse than losing the last log lines,
+rem which are already in the log file.
 echo.
-echo   App exited. Press any key to close this launcher window.
-pause >nul
+echo   App exited. Closing this window in 2 s ... (Ctrl+C to keep it open)
+timeout /t 2 /nobreak >nul

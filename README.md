@@ -47,7 +47,7 @@ Windows 11 任务栏**文字与图标自适应着色**工具。实时采样任�
 | 托盘「显示隐藏的图标」箭头 | ✅ | v1.5.4 起直接给 `SystemTray.ChevronIconView` 写前景色 |
 | 运行中指示条（正常态） | ✅ | 图标下方那条短横线；透明度可调 |
 | 运行中指示条（选中态） | ✅ | 可与正常态分别配色；系统强调色不再覆盖 |
-| 图标背景（默认 / 悬停 / 选中 / 通知） | ✅ | 对应系统 `Normal` / `PointerOver` / `Active` / `RequestingAttention` 四态；按图标区明暗自适应，暗底/亮底各配一色；透明度默认 0% / 50% / 50% / 100%（后三态对齐系统原生实测值）；悬停/选中切换由 **XAML 原生动效**淡入淡出（70/50 ms，动画线程驱动，不逐帧写属性）；统一【图标背景】开关，默认开启 |
+| 图标背景（默认 / 悬停 / 选中 / 通知） | ✅ | 对应系统 `Normal` / `PointerOver` / `Active` / `RequestingAttention` 四态；按图标区明暗自适应，暗底/亮底各配一色；透明度默认 0% / 70% / 50% / 100%（后三态对齐系统原生实测值：悬停 `0xB3FFFFFF`、选中 `0x80FFFFFF`、通知 `0xFFE9AFAA`）；悬停/选中切换由 **XAML 原生动效**淡入淡出（70/50 ms，动画线程驱动，不逐帧写属性）；统一【图标背景】开关，默认开启 |
 | 图标边框（悬停 / 选中） | ✅ | 复用系统 1px 边框槽位，只改颜色不改厚度；独立开关，默认关闭 |
 | 开始菜单 / 通知中心 / 应用内配色 | ❌ | 不动系统主题，影响面严格限制在任务栏 |
 
@@ -362,7 +362,8 @@ payload/                  C++ 注入载荷（ShadeBarTap：着色 + 隐藏标签
 resources/                图标（两产品统一用 `barwright.ico` 及生成脚本）、清单、Win32 资源脚本
 tools/                    回归检查（check_payload_sync.py / check_reconnect_logic.py）、探针与验证脚本
 docs/00-repo-layout.md    家族仓库的目录与依赖规则（唯一定义）
-docs/03-recolor-mechanism.md  改色机制、元素定位表与全部踩坑记录
+docs/03-recolor-mechanism.md  改色机制、元素定位表与全部踩坑记录（技术向）
+docs/04-recolor-guide.md      任务栏改色说明书——大白话解释每个区域怎么改、出问题怎么查
 docs/spike-glom-feasibility.md 栏匠首个功能的可行性调研与实测结论
 progress.md               当前进度、关键决策与未完成待办
 evidence/recolor-spike/   真机证据（改色/还原截图 + 载荷日志）

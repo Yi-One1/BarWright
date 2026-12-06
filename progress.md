@@ -28,6 +28,27 @@
 
 ### 2.0 开发中（未发布，v1.11.0 之后）
 
+- **通知闪烁改成"闪两下就停"**（2026-12-07 验收第 1 条）：原来 `RepeatBehavior.Forever`
+  一直闪，系统原生是闪 2 下后保持高亮。改为 `Count = 2` + `AutoReverse`（一次迭代 = 一去
+  一回），起点取满、终点取低，两下之后正好停回满不透明（`FillBehavior` 默认 HoldEnd）。
+  一次 1 秒，共 2 秒；低点仍是 0.3。
+- **悬停默认透明度 50% → 70%**（验收第 5 条）：取证日志里系统悬停画刷是 `0xB3FFFFFF`
+  （70%），`0x80FFFFFF`（50%）是**选中**态的值，v1.11 之前把两个态抄混了。改动三处：
+  `HOVER_ALPHA_DEFAULT = 70`、`HOVER_ALPHA = 0xB2`（70% 截断，差 1/255）、随影 `S-66`
+  默认 70。**老配置要迁移**——配置里存的是旧值 50%，只改常量界面上不会变：
+  - 栏匠：新增尾部标记 `ITEM_HOVER_ALPHA_70`，旧配置缺此项时把悬停透明度设成 70；
+  - 随影：新增尾部标记 `S-81`（界面上不出现），`from_parsed` 发现数组短于当前项数时迁移。
+  两处都只迁移一次：写过标记后，用户主动调回 50% 会被尊重。
+- **一键预览的旧黑窗口不再残留**（验收第 4 条）：启动器原来用 `Get-Content -Wait` 跟日志，
+  它不会因为进程退出而结束；末尾还有 `pause`。于是每次再点一次 bat，旧窗口都留在那里
+  （旧实例被新一次的第 1 步杀掉，但两个窗口都不关）。现在：
+  `tools/preview-launch.ps1` 改成自己轮询（读新增字节 + 每 200 ms 查一次进程），进程没了就
+  收工；bat 末尾改成 2 秒后自动关（Ctrl+C 可保留）。日志轮转导致文件变短时会自动从头读。
+- **新增 `docs/04-recolor-guide.md`**（验收第 6 条）：给不写代码的人看的改色说明书——
+  6 个被改的位置、深浅判定四步、每个元素的默认值与透明度、为什么图标背景必须自建层、
+  动画节奏、`现象 → 看哪条日志 → 对应代码` 的排查表、已知边界、代码地图。
+
+
 - **悬停过渡改用 XAML 原生动效**：前两版都是软件补间（110/140 ms、70/55 ms），分别被验收
   为"太慢""还是卡顿"。根因在链路：逐帧 `put_Color` + "主循环 → `PostToUi` → UI 线程"两跳
   投递，任务栏一忙就掉帧。现改为**颜色一次设到位，过渡只动 `Opacity`**——`DoubleAnimation`
@@ -58,8 +79,8 @@
     `RoGetActivationFactory` + 建对象）；`From` 只在创建时设一次；`Duration` 只在变化时写。
   ⑦ 时长与曲线微调：进入 80→70 ms、离开 60→50 ms，缓动 `QuadraticEase`→`CubicEase`。
 - **第三轮追加（同日）**：验收仍报"扫过时通知变卡、悬停轻微不跟手"，继续收缩 UI 线程负载：
-  ⑧ **通知闪烁改成 XAML 往复动画**（`AutoReverse` + `RepeatBehavior.Forever`，单程 500 ms、
-    低端 0.3）。原做法每 40 ms 采样系统 alpha 再写 `Opacity`：只有 25 fps，且每帧读系统画刷
+  ⑧ **通知闪烁改成 XAML 往复动画**（`AutoReverse`，单程 500 ms、低端 0.3；次数后来在
+    2.0 段里从 Forever 改成 `Count = 2`，见本节开头）。原做法每 40 ms 采样系统 alpha 再写 `Opacity`：只有 25 fps，且每帧读系统画刷
     要 5~6 次 COM、全在 UI 线程上，鼠标扫过时这些帧被挤掉 —— 这才是"扫过时通知明显更卡"的
     根因。现在 `UiPulseProc` / `ReadSystemBgAlpha` / `g_pulseActive` / `UiPulse` 全部删除，
     主循环统一 `Sleep(120)`，不再为脉动每 40 ms 醒一次。
@@ -197,6 +218,7 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现） |
 | `docs/02-architecture.md` | 架构与模块职责 |
-| `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据 |
+| `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
+| `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/release-notes-v1.11.0.md` | 本次 GitHub Release 文案 |
 | `progress.md` | 本文件：接手用进度与决策 |

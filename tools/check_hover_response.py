@@ -19,7 +19,8 @@
 3. `From` 必须传 null（从当前值接着走，快速扫过反向不跳）；
 4. 只有目标态可见时才改画刷颜色——否则"先变透明再淡出"等于瞬灭；
 5. 通知脉动接管前必须 `StopPlateFade`（动画值优先于本地值）；
-6. 文件末尾的时长常量：进入 > 离开（扫过不拖尾）。
+6. 时长常量：进入 > 离开（扫过不拖尾）；
+7. 通知闪烁是"往复 + 闪两下就停"，不是一直闪（系统原生行为）。
 
 用法：
   python tools/check_hover_response.py
@@ -96,9 +97,16 @@ def check_semantics(text: str) -> list[str]:
         errs.append("SyncPulse 没有走 StartPulse/StopPulse")
     elif "->put_Opacity(1.0);" in m.group(1):
         errs.append("通知接管时直接写 Opacity（应由 StartPulse 统一处理）")
-    # 闪烁必须是 XAML 往复动画：AutoReverse + Forever
-    if "put_AutoReverse(TRUE)" not in text or "RepeatBehaviorType_Forever" not in text:
-        errs.append("通知闪烁没有用往复动画（AutoReverse + Forever）")
+    # 闪烁必须是 XAML 往复动画，且"闪两下就停"（系统原生不会一直闪）
+    if "put_AutoReverse(TRUE)" not in text:
+        errs.append("通知闪烁没有用往复动画（AutoReverse）")
+    if "RepeatBehaviorType_Forever" in text:
+        errs.append("通知闪烁仍设成 Forever（系统原生是闪两下就停）")
+    if "kPulseBlinks" not in text:
+        errs.append("通知闪烁没有显式次数（应闪 2 下）")
+    # 闪完必须显式收尾：不依赖动画引擎"停在哪一帧"，一律钉回满不透明。
+    if "static void UiPulseSettleProc(" not in text:
+        errs.append("缺少闪烁收尾（闪够次数后可能停在半透明上）")
     # 不许再有逐帧采样系统 alpha 的逻辑
     if "ReadSystemBgAlpha" in text:
         errs.append("仍在逐帧读系统 alpha（会占 UI 线程，扫过时通知会卡）")

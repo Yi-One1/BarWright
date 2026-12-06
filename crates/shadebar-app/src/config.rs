@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 69;
+pub const SETTING_COUNT: usize = 70;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,7 +106,7 @@ pub enum SettingKey {
     // 7.3 图标背景·悬停（2，S-64 ~ S-65）——追加在末尾，旧配置缺项取默认（白/黑）。
     S64,
     S65,
-    // 7.4 图标背景·悬停透明度（1，S-66）——默认 50%，与系统悬停画刷一致。
+    // 7.4 图标背景·悬停透明度（1，S-66）——默认 70%，与系统悬停画刷一致。
     S66,
     // 7.5 图标四态背景与图标边框（10，S-67 ~ S-76）——追加在末尾，缺项取默认（白/黑）。
     S67,
@@ -125,6 +125,9 @@ pub enum SettingKey {
     S79,
     // 7.7 图标边框开关（1，S-80）——默认关。
     S80,
+    // 7.8 「悬停透明度已迁到 70%」标记（1，S-81）——只用于迁移，界面不显示。
+    // 旧配置缺这一项时，把 S-66 从旧的 50% 换成系统实测的 70%；写过之后尊重用户选择。
+    S81,
 }
 
 impl SettingKey {
@@ -199,6 +202,7 @@ impl SettingKey {
         Self::S78,
         Self::S79,
         Self::S80,
+        Self::S81,
     ];
 
     /// 值表下标。
@@ -281,6 +285,7 @@ impl SettingKey {
             Self::S78 => "S-78",
             Self::S79 => "S-79",
             Self::S80 => "S-80",
+            Self::S81 => "S-81",
         }
     }
 
@@ -347,7 +352,7 @@ impl SettingKey {
             Self::S63 => SettingMeta::dropdown(0, 2),
             Self::S64 => SettingMeta::color(0xFFFF_FFFF),
             Self::S65 => SettingMeta::color(0xFF00_0000),
-            Self::S66 => SettingMeta::slider(50, 0, 100, 1),
+            Self::S66 => SettingMeta::slider(70, 0, 100, 1),
             // 7.5 四态背景与图标边框：白/黑默认端色。
             Self::S67 => SettingMeta::color(0xFFFF_FFFF),
             Self::S68 => SettingMeta::color(0xFF00_0000),
@@ -365,6 +370,8 @@ impl SettingKey {
             Self::S79 => SettingMeta::slider(0, 0, 100, 1),
             // 7.7 图标边框开关：默认关。
             Self::S80 => SettingMeta::toggle(0),
+            // 迁移标记：默认 1，界面上不出现。
+            Self::S81 => SettingMeta::toggle(1),
         }
     }
 
@@ -620,6 +627,12 @@ impl Config {
         let mut cfg = Self::default();
         for (slot, v) in cfg.values.iter_mut().zip(parsed.values.iter()) {
             *slot = *v;
+        }
+        // 一次性迁移：悬停默认透明度 50% → 70%（系统实测 `0xB3FFFFFF`）。
+        // 判据是「旧文件短于当前项数」——即没有 S-81 标记。写过之后数组就够长了，
+        // 用户主动调回 50% 会被尊重。
+        if parsed.values.len() < SETTING_COUNT {
+            cfg.values[SettingKey::S66.index()] = 70;
         }
         // 加载后热重载计数从 1 重新开始（只关心"变没变"，不关心绝对值）。
         cfg.version = 1;
@@ -942,6 +955,40 @@ mod tests {
         assert_eq!(back.get(SettingKey::S60), 70);
         assert_eq!(back.get(SettingKey::S61), 2, "旧主题色必须原样保留");
         assert_eq!(back.get(SettingKey::S62), 0, "缺项取默认跟随系统");
+    }
+
+    /// 悬停透明度迁移：旧文件（没有 S-81 标记）里的 50% 一次性换成系统实测的 70%。
+    #[test]
+    fn hover_alpha_migrates_to_system_70_once() {
+        // 构造"迁移前"的文件：截掉 S-81，并把 S-66 写成旧的 50%。
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S66, 50));
+        let mut values: Vec<i64> = (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
+        values.truncate(SETTING_COUNT - 1);
+        let legacy = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let back = Config::from_json(&legacy).expect("旧文件必须能读");
+        assert_eq!(back.get(SettingKey::S66), 70, "旧配置的 50% 迁到系统原生 70%");
+
+        // 迁移后用户主动调回 50%，再次加载必须保持 50%。
+        let mut text = back.to_json();
+        let marker = "\"values\"";
+        let key_at = text.find(marker).expect("values");
+        let open = key_at + marker.len() + text[key_at + marker.len()..].find('[').expect("open") + 1;
+        let close = open + text[open..].find(']').expect("close");
+        let mut saved: Vec<i64> = text[open..close]
+            .split(',')
+            .map(|t| t.trim().parse().expect("int"))
+            .collect();
+        saved[SettingKey::S66.index()] = 50;
+        text = format!(
+            "{{\"schema\":1,\"version\":1,\"values\":[{}]}}",
+            saved.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
+        assert_eq!(parsed.get(SettingKey::S66), 50, "写过标记后尊重用户的 50%");
     }
 
     #[test]
