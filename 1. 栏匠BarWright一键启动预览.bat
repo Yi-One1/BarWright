@@ -62,5 +62,16 @@ echo.
 echo   Started. Closing the window only hides it to the tray;
 echo   use the tray menu to quit completely.
 echo.
-echo   Press any key to close this launcher window (the app keeps running).
+set "RUNTIME_LOG=%LOCALAPPDATA%\ShadeBar\barwright-runtime.log"
+if not exist "%RUNTIME_LOG%" if exist "%LOCALAPPDATA%\BarWright\barwright-runtime.log" set "RUNTIME_LOG=%LOCALAPPDATA%\BarWright\barwright-runtime.log"
+if not exist "%RUNTIME_LOG%" if exist "%~dp0target\x86_64-pc-windows-msvc\release\data\barwright-runtime.log" set "RUNTIME_LOG=%~dp0target\x86_64-pc-windows-msvc\release\data\barwright-runtime.log"
+for %%D in ("%RUNTIME_LOG%") do if not exist "%%~dpD" mkdir "%%~dpD" >nul 2>&1
+if not exist "%RUNTIME_LOG%" type nul > "%RUNTIME_LOG%"
+echo   Runtime log: %RUNTIME_LOG%
+echo   Streaming it live below. Keep this window open to watch operations;
+echo   close the window when done - the tray app keeps running.
+echo.
+powershell -NoProfile -Command "Get-Content -LiteralPath '%RUNTIME_LOG%' -Encoding UTF8 -Wait -Tail 20"
+echo.
+echo   Log stream ended. Press any key to close this launcher window.
 pause >nul
