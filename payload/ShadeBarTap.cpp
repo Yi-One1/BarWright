@@ -22,6 +22,7 @@
 #include <windows.ui.core.h>
 #include <windows.ui.xaml.h>
 #include <windows.ui.xaml.controls.h>
+#include <windows.ui.xaml.input.h>
 #include <windows.ui.xaml.media.h>
 #include <windows.foundation.collections.h>
 #include <winstring.h>
@@ -278,6 +279,8 @@ static bool SetBrushColorDirect(InstanceHandle brushH, unsigned argb);
 // 悬停属性监听（定义在下方）：Add/Remove 回调里要清理，先声明。
 static void DropBackgroundWatcher(InstanceHandle h);
 static void DropAllBackgroundWatchers();
+// 图标底色自有图层（定义在下方）：诊断会话重建/退出时要先摘掉，先声明。
+static void RemoveAllPlates();
 
 static std::wstring GuidToStr(REFIID r) {
     wchar_t b[64];
@@ -790,6 +793,11 @@ static std::map<InstanceHandle, InstanceHandle> g_ownPanelBg;   // IconPanel →
 // 也能仅凭句柄认出它是"悬停画刷"还是"通知画刷"，不会认错状态。
 static std::set<InstanceHandle> g_hoverBrushSet;
 static std::set<InstanceHandle> g_attentionBrushSet;
+// 悬停/通知检测改用"真实对象"：悬停靠按钮的 PointerEntered/Exited，
+// 通知靠 BackgroundElement 当前生效画刷的颜色分类（按对象地址记类别）。
+static std::map<InstanceHandle, bool> g_hoverButtons;      // TaskListButton → 指针是否在按钮上
+static std::set<const void*> g_attnBrushPtrs;              // 归类为"通知"的画刷对象
+static std::set<const void*> g_hoverBrushPtrs;             // 归类为"悬停"的画刷对象
 
 // ---------------------------------------------------------------- 悬停属性监听
 //
@@ -858,27 +866,7 @@ HRESULT STDMETHODCALLTYPE HoverBackgroundWatcher::Invoke(
     ABI::Windows::UI::Xaml::IDependencyProperty*) {
     if (!sender || !g_ipc) return S_OK;
     if (!(g_ipc->reserved[0] & kMaskHover)) return S_OK;
-    // 通知闪烁会周期性换上新画刷；在同一次回调里立刻染成配置色，
-    // 否则要等下一拍轮询，用户会看到闪一下系统强调色。
-    static bool inFastTint = false;
-    if (!inFastTint && ExtReady()) {
-        inFastTint = true;
-        std::vector<InstanceHandle> brushes;
-        BrushHandlesOfProp(h_, L"Background", &brushes);
-        for (InstanceHandle bh : brushes) {
-            unsigned c = 0;
-            if (!ReadColorOfBrush(bh, &c)) continue;
-            if ((c >> 24) == 0) continue;
-            const unsigned r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-            const bool gray = (r == g && g == b);
-            const unsigned want = gray ? g_ipc->reserved[4] : g_ipcExt->attentionBg;
-            if (!g_hoverBrushOrig.count(bh)) g_hoverBrushOrig[bh] = c;
-            (gray ? g_hoverBrushSet : g_attentionBrushSet).insert(bh);
-            if (c != want) SetBrushColorDirect(bh, want);
-        }
-        inFastTint = false;
-    }
-    // 再置脏：状态判定、目标色计算与还原统一走 ApplyColors，避免逻辑分叉。
+    // 只置脏：真正的重绘由 ApplyColors 在 UI 线程统一处理（改真实画刷/自有图层）。
     InterlockedExchange(&g_dirty, 1);
     InterlockedExchange(&g_urgent, 1);
     return S_OK;
@@ -935,6 +923,80 @@ static void DropAllBackgroundWatchers() {
     g_bgWatchDel.clear();
 }
 
+// ---------------------------------------------------------------- 按钮悬停事件
+//
+// 悬停高亮块由 Storyboard 驱动，属性链里读不到（真机扫描：hv 永远为 0）。
+// 这里直接监听 `Taskbar.TaskListButton` 的 PointerEntered / PointerExited，
+// 用真实指针事件判定悬停，和系统用哪支画刷、怎么做动画完全解耦。
+
+class HoverButtonHandler final
+    : public Microsoft::WRL::RuntimeClass<
+          Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::Delegate>,
+          ABI::Windows::UI::Xaml::Input::IPointerEventHandler,
+          IAgileObject> {
+public:
+    HoverButtonHandler(InstanceHandle btn, bool enter) : btn_(btn), enter_(enter) {}
+    HRESULT STDMETHODCALLTYPE Invoke(
+        IInspectable*, ABI::Windows::UI::Xaml::Input::IPointerRoutedEventArgs*) override {
+        if (enter_) g_hoverButtons[btn_] = true;
+        else g_hoverButtons.erase(btn_);
+        InterlockedExchange(&g_dirty, 1);
+        InterlockedExchange(&g_urgent, 1);
+        return S_OK;
+    }
+private:
+    InstanceHandle btn_;
+    bool enter_;
+};
+
+struct ButtonWatch {
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> ui;
+    EventRegistrationToken enter{};
+    EventRegistrationToken exit{};
+    Microsoft::WRL::ComPtr<HoverButtonHandler> enterDel;
+    Microsoft::WRL::ComPtr<HoverButtonHandler> exitDel;
+};
+static std::map<InstanceHandle, ButtonWatch> g_btnWatch;
+
+static void EnsureButtonWatch(InstanceHandle btn) {
+    if (!btn || !g_diag || g_btnWatch.count(btn)) return;
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(btn, &insp)) || !insp) return;
+    ButtonWatch w;
+    if (FAILED(insp.As(&w.ui)) || !w.ui) return;
+    w.enterDel = Microsoft::WRL::Make<HoverButtonHandler>(btn, true);
+    w.exitDel = Microsoft::WRL::Make<HoverButtonHandler>(btn, false);
+    if (!w.enterDel || !w.exitDel) return;
+    if (FAILED(w.ui->add_PointerEntered(w.enterDel.Get(), &w.enter))) return;
+    if (FAILED(w.ui->add_PointerExited(w.exitDel.Get(), &w.exit))) {
+        w.ui->remove_PointerEntered(w.enter);
+        return;
+    }
+    g_btnWatch.emplace(btn, std::move(w));
+}
+
+static void DropButtonWatch(InstanceHandle btn) {
+    auto it = g_btnWatch.find(btn);
+    if (it == g_btnWatch.end()) return;
+    if (it->second.ui) {
+        it->second.ui->remove_PointerEntered(it->second.enter);
+        it->second.ui->remove_PointerExited(it->second.exit);
+    }
+    g_btnWatch.erase(it);
+    g_hoverButtons.erase(btn);
+}
+
+static void DropAllButtonWatches() {
+    for (auto& kv : g_btnWatch) {
+        if (kv.second.ui) {
+            kv.second.ui->remove_PointerEntered(kv.second.enter);
+            kv.second.ui->remove_PointerExited(kv.second.exit);
+        }
+    }
+    g_btnWatch.clear();
+    g_hoverButtons.clear();
+}
+
 /// 还原所有被改过的悬停画刷；返回成功条数。
 static int RestoreHoverBrushes() {
     int n = 0;
@@ -949,6 +1011,11 @@ static int RestoreHoverBrushes() {
 /// 新连接重建快照后旧句柄全部作废，继续使用只会静默写失败。
 static void ResetTreeHandles() {
     ResetSharedBrush();
+    // 诊断会话重建：先摘掉我们插入的图层、还原系统高亮块，再丢句柄缓存。
+    RemoveAllPlates();
+    DropAllButtonWatches();
+    g_hoverBrushPtrs.clear();
+    g_attnBrushPtrs.clear();
     g_chevronHandle = 0;
     g_indSelState.clear();
     g_hoverActiveCache.clear();
@@ -1421,26 +1488,29 @@ static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
 static void ClassifyIconBg(InstanceHandle h, bool* hover, bool* attention) {
     if (hover) *hover = false;
     if (attention) *attention = false;
-    auto ownIt = g_ownBg.find(h);
-    const InstanceHandle own = (ownIt != g_ownBg.end()) ? ownIt->second : 0;
-    std::vector<InstanceHandle> brushes;
-    BrushHandlesOfProp(h, L"Background", &brushes);
-    for (InstanceHandle bh : brushes) {
-        if (bh == own) continue;
-        // 已登记过的画刷只认句柄：颜色可能已被我们改成配置色，不能再按颜色判。
-        if (g_attentionBrushSet.count(bh)) { if (attention) *attention = true; continue; }
-        if (g_hoverBrushSet.count(bh)) { if (hover) *hover = true; continue; }
-        unsigned c = 0;
-        if (!ReadColorOfBrush(bh, &c)) continue;
-        if ((c >> 24) == 0) continue;
-        const unsigned r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-        if (r != g || g != b) {
-            g_attentionBrushSet.insert(bh);
-            if (attention) *attention = true;
-        } else {
-            g_hoverBrushSet.insert(bh);
-            if (hover) *hover = true;
-        }
+    if (!g_diag) return;
+    // 悬停/通知高亮是 Storyboard 驱动的，属性链里读不到；
+    // 这里读元素**当前生效**的 Background 画刷（真实 WinRT 对象）。
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(h, &insp)) || !insp) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
+    if (FAILED(insp.As(&border)) || !border) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bg;
+    if (FAILED(border->get_Background(&bg)) || !bg) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> brush;
+    if (FAILED(bg.As(&brush)) || !brush) return;
+    ABI::Windows::UI::Color c{};
+    if (FAILED(brush->get_Color(&c))) return;
+    if (c.A == 0) return;
+    const void* key = brush.Get();
+    if (g_attnBrushPtrs.count(key)) { if (attention) *attention = true; return; }
+    if (g_hoverBrushPtrs.count(key)) { if (hover) *hover = true; return; }
+    if (c.R == c.G && c.G == c.B) {
+        g_hoverBrushPtrs.insert(key);
+        if (hover) *hover = true;
+    } else {
+        g_attnBrushPtrs.insert(key);
+        if (attention) *attention = true;
     }
 }
 
@@ -1485,156 +1555,230 @@ static void TintVisibleBgBrushes(InstanceHandle h, unsigned want,
     }
 }
 
-/// 背景元素上方的按钮背景层（Grid「IconPanel」）。
-static InstanceHandle IconPanelOf(InstanceHandle bg) {
-    auto p = g_parentMap.find(bg);
-    if (p == g_parentMap.end()) return 0;
-    InstanceHandle cur = p->second;
-    for (int depth = 0; depth < 6 && cur; ++depth) {
-        auto n = g_nameMap.find(cur);
-        if (n != g_nameMap.end() && n->second == L"IconPanel") return cur;
-        auto pp = g_parentMap.find(cur);
-        if (pp == g_parentMap.end()) return 0;
-        cur = pp->second;
-    }
-    return 0;
+// ---------------------------------------------------------------- 图标底色自有图层
+//
+// 为什么不再改系统元素：悬停/通知高亮由 Storyboard 持续写 BackgroundElement，
+// 优先级高于普通属性写入，改系统画刷也会被动画覆盖。实测只有"默认"能稳定生效。
+// 因此把系统高亮块整体隐藏，在它下面插一个有圆角的 Border 作为我们自己的底色层，
+// 四态颜色、边框、0% 透明都由这一层负责，系统动画再也盖不住。
+
+struct IconPlate {
+    InstanceHandle parent = 0;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> ui;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> sysUi;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> bg;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> stroke;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> sysBrush;
+    unsigned sysOrig = 0;
+};
+static std::map<InstanceHandle, IconPlate> g_plates;
+
+static ABI::Windows::UI::Color ToWinrtColor(unsigned argb) {
+    ABI::Windows::UI::Color c{};
+    c.A = (BYTE)(argb >> 24);
+    c.R = (BYTE)(argb >> 16);
+    c.G = (BYTE)(argb >> 8);
+    c.B = (BYTE)argb;
+    return c;
 }
 
-/// 让 IconPanel 背景层显示指定颜色；visible=false 时设为全透明，露出系统画刷。
-/// Grid 没有 VisualState 动画，写进去就稳定生效。
-static void SetPanelBg(InstanceHandle panel, unsigned want, bool visible) {
-    if (!panel) return;
-    if (!visible) want = 0x00000000u;
-    auto it = g_ownPanelBg.find(panel);
-    InstanceHandle own = (it != g_ownPanelBg.end()) ? it->second : 0;
-    if (own && !SetBrushColorDirect(own, want)) {
-        g_ownPanelBg.erase(it);
-        own = 0;
-    }
-    if (!own) {
-        own = NewSolidBrush(want);
-        if (!own) return;
-        g_ownPanelBg[panel] = own;
-    }
-    if (BrushHandleOfProp(panel, L"Background") != own) {
-        ClearPropByBrushHandle(panel, L"Background", own);
-        if (!SetBrushProp(panel, L"Background", own)) {
-            static int panelLog = 20;
-            if (panelLog > 0) {
-                --panelLog;
-                LogW(L"[PanelBg] 写入失败 panel=0x%llX own=0x%llX",
-                     (unsigned long long)panel, (unsigned long long)own);
+static bool NewWinrtBrush(unsigned argb,
+                          ABI::Windows::UI::Xaml::Media::ISolidColorBrush** out) {
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    Microsoft::WRL::Wrappers::HStringReference cls(L"Windows.UI.Xaml.Media.SolidColorBrush");
+    if (FAILED(RoActivateInstance(cls.Get(), &insp)) || !insp) return false;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> brush;
+    if (FAILED(insp.As(&brush)) || !brush) return false;
+    if (FAILED(brush->put_Color(ToWinrtColor(argb)))) return false;
+    *out = brush.Detach();
+    return true;
+}
+
+static void RemovePlate(InstanceHandle bgH) {
+    auto it = g_plates.find(bgH);
+    if (it == g_plates.end()) return;
+    IconPlate& p = it->second;
+    // 还原系统高亮块和它的画刷原色。
+    if (p.sysUi) p.sysUi->put_Opacity(1.0);
+    if (p.sysBrush) p.sysBrush->put_Color(ToWinrtColor(p.sysOrig));
+    // 从父面板里移除我们插进去的 Border。
+    if (p.parent && p.ui) {
+        Microsoft::WRL::ComPtr<IInspectable> pinsp;
+        if (SUCCEEDED(g_diag->GetIInspectableFromHandle(p.parent, &pinsp)) && pinsp) {
+            Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IPanel> panel;
+            if (SUCCEEDED(pinsp.As(&panel)) && panel) {
+                Microsoft::WRL::ComPtr<ABI::Windows::Foundation::Collections::
+                    __FIVector_1_Windows__CUI__CXaml__CUIElement_t> kids;
+                if (SUCCEEDED(panel->get_Children(&kids)) && kids) {
+                    unsigned index = 0;
+                    boolean found = FALSE;
+                    if (SUCCEEDED(kids->IndexOf(p.ui.Get(), &index, &found)) && found) {
+                        kids->RemoveAt(index);
+                    }
+                }
             }
         }
     }
+    g_plates.erase(it);
 }
 
-/// 直接改系统当前渲染的背景画刷颜色（悬停 / 按下 / 通知）。
-/// 这些是系统主题共享画刷，状态结束必须按记录的原色写回。
-static void ApplyIconBackgroundSystem(InstanceHandle h, unsigned want,
-                                      std::set<InstanceHandle>* seen, int* wrote) {
-    std::vector<InstanceHandle> brushes;
-    BrushHandlesOfProp(h, L"Background", &brushes);
-    for (InstanceHandle bh : brushes) {
-        unsigned c = 0;
-        if (!ReadColorOfBrush(bh, &c)) continue;
-        if ((c >> 24) == 0) {
-            // 可能是我们刚按 0% 配置把它改成了全透明；只要记录过原色，
-            // 仍要算作"当前可见层"，否则尾部会立刻把原色写回去造成闪烁。
-            if (!g_hoverBrushOrig.count(bh)) continue;
-        } else if (!g_hoverBrushOrig.count(bh)) {
-            g_hoverBrushOrig[bh] = c;
+static void RemoveAllPlates() {
+    std::vector<InstanceHandle> keys;
+    keys.reserve(g_plates.size());
+    for (const auto& kv : g_plates) keys.push_back(kv.first);
+    for (InstanceHandle h : keys) RemovePlate(h);
+}
+
+static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p) {
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    Microsoft::WRL::Wrappers::HStringReference cls(L"Windows.UI.Xaml.Controls.Border");
+    if (FAILED(RoActivateInstance(cls.Get(), &insp)) || !insp) return false;
+    if (FAILED(insp.As(&p->border)) || FAILED(insp.As(&p->ui))) return false;
+    if (!NewWinrtBrush(0, &p->bg) || !NewWinrtBrush(0, &p->stroke)) return false;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bgBrush, strokeBrush;
+    p->bg.As(&bgBrush);
+    p->stroke.As(&strokeBrush);
+    p->border->put_Background(bgBrush.Get());
+    p->border->put_BorderBrush(strokeBrush.Get());
+    p->border->put_BorderThickness(ABI::Windows::UI::Xaml::Thickness{0, 0, 0, 0});
+
+    // 复制系统高亮块的圆角与外边距，保证和图标完全对齐。
+    Microsoft::WRL::ComPtr<IInspectable> sysInsp;
+    if (SUCCEEDED(g_diag->GetIInspectableFromHandle(bgH, &sysInsp)) && sysInsp) {
+        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> sysBorder;
+        if (SUCCEEDED(sysInsp.As(&sysBorder)) && sysBorder) {
+            ABI::Windows::UI::Xaml::CornerRadius cr{};
+            if (SUCCEEDED(sysBorder->get_CornerRadius(&cr))) {
+                p->border->put_CornerRadius(cr);
+            }
         }
-        if (seen) seen->insert(bh);
-        if (c != want && SetBrushColorDirect(bh, want)) {
-            if (wrote) ++*wrote;
+        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> sysFe;
+        if (SUCCEEDED(sysInsp.As(&sysFe)) && sysFe) {
+            ABI::Windows::UI::Xaml::Thickness margin{};
+            if (SUCCEEDED(sysFe->get_Margin(&margin))) {
+                Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
+                if (SUCCEEDED(insp.As(&fe)) && fe) fe->put_Margin(margin);
+            }
+            // 复制 Grid 行列占位（标签显示时按钮是多行布局，不复制会错位）。
+            Microsoft::WRL::Wrappers::HStringReference gridCls(
+                L"Windows.UI.Xaml.Controls.Grid");
+            Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IGridStatics> grid;
+            Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> ourFe;
+            insp.As(&ourFe);
+            if (ourFe && SUCCEEDED(RoGetActivationFactory(gridCls.Get(), IID_PPV_ARGS(&grid))) && grid) {
+                INT32 value = 0;
+                if (SUCCEEDED(grid->GetRow(sysFe.Get(), &value))) grid->SetRow(ourFe.Get(), value);
+                if (SUCCEEDED(grid->GetRowSpan(sysFe.Get(), &value))) grid->SetRowSpan(ourFe.Get(), value);
+                if (SUCCEEDED(grid->GetColumn(sysFe.Get(), &value))) grid->SetColumn(ourFe.Get(), value);
+                if (SUCCEEDED(grid->GetColumnSpan(sysFe.Get(), &value))) grid->SetColumnSpan(ourFe.Get(), value);
+            }
+        }
+        sysInsp.As(&p->sysUi);
+    }
+
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
+    if (SUCCEEDED(insp.As(&fe)) && fe) {
+        fe->put_HorizontalAlignment(ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch);
+        fe->put_VerticalAlignment(ABI::Windows::UI::Xaml::VerticalAlignment_Stretch);
+    }
+    p->ui->put_IsHitTestVisible(FALSE);
+
+    Microsoft::WRL::ComPtr<IInspectable> pinsp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(parentH, &pinsp)) || !pinsp) return false;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IPanel> panel;
+    if (FAILED(pinsp.As(&panel)) || !panel) return false;
+    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::Collections::
+        __FIVector_1_Windows__CUI__CXaml__CUIElement_t> kids;
+    if (FAILED(panel->get_Children(&kids)) || !kids) return false;
+    if (FAILED(kids->InsertAt(0, p->ui.Get()))) return false;
+    p->parent = parentH;
+    // 隐藏系统高亮块（只影响这一块，不动图标）。
+    if (p->sysUi) p->sysUi->put_Opacity(0.0);
+    return true;
+}
+
+/// 悬停/通知这类系统正在动画的状态，顺手把系统画刷也染成配置色：
+/// 若动画作用在元素透明度上，这样能立刻得到正确颜色（双保险）。
+static void TintSystemBg(IconPlate* p, InstanceHandle bgH, unsigned want) {
+    if (!p) return;
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(bgH, &insp)) || !insp) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
+    if (FAILED(insp.As(&border)) || !border) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bg;
+    if (FAILED(border->get_Background(&bg)) || !bg) return;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> brush;
+    if (FAILED(bg.As(&brush)) || !brush) return;
+    if (p->sysBrush.Get() != brush.Get()) {
+        ABI::Windows::UI::Color c{};
+        if (SUCCEEDED(brush->get_Color(&c))) {
+            p->sysBrush = brush;
+            p->sysOrig = ((unsigned)c.A << 24) | ((unsigned)c.R << 16) |
+                         ((unsigned)c.G << 8) | c.B;
         }
     }
+    if (p->sysBrush) p->sysBrush->put_Color(ToWinrtColor(want));
 }
 
-/// 兜底：找不到 IconPanel 时，仍用 BackgroundElement 的元素专属画刷。
-static void ApplyIconBackgroundOwn(InstanceHandle h, unsigned want,
-                                   std::set<InstanceHandle>* seen, int* wrote) {
-    auto it = g_ownBg.find(h);
-    InstanceHandle own = (it != g_ownBg.end()) ? it->second : 0;
-    if (own && !SetBrushColorDirect(own, want)) {
-        g_ownBg.erase(it);
-        own = 0;
-    }
-    if (!own) {
-        own = NewSolidBrush(want);
-        if (!own) return;
-        g_ownBg[h] = own;
-    }
-    if (BrushHandleOfProp(h, L"Background") != own) {
-        ClearPropByBrushHandle(h, L"Background", own);
-        SetBrushProp(h, L"Background", own);
-    }
-    if (seen) seen->insert(own);
-    if (wrote) ++*wrote;
+static bool PlateAttached(IconPlate& p) {
+    if (!p.parent || !p.ui) return false;
+    Microsoft::WRL::ComPtr<IInspectable> pinsp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(p.parent, &pinsp)) || !pinsp) return false;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IPanel> panel;
+    if (FAILED(pinsp.As(&panel)) || !panel) return false;
+    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::Collections::
+        __FIVector_1_Windows__CUI__CXaml__CUIElement_t> kids;
+    if (FAILED(panel->get_Children(&kids)) || !kids) return false;
+    unsigned index = 0;
+    boolean found = FALSE;
+    return SUCCEEDED(kids->IndexOf(p.ui.Get(), &index, &found)) && found;
 }
 
-/// 给一个任务栏应用按钮的背景染色。
-///
-/// - 系统有可见画刷（悬停 / 按下 / 通知）：直接改那支画刷的颜色——它才是真正
-///   被渲染的；自己再写一层会被 VisualState 压住（这就是"只在离开时变色"的根因）。
-/// - 仅选中（无系统画刷）：画在 IconPanel 背景层。
-/// - 默认：仍用 BackgroundElement 的元素画刷（保留圆角，已验证可用）。
-static void ApplyIconBackground(InstanceHandle h, unsigned want, bool activeSystem,
-                                bool usePanel, std::set<InstanceHandle>* seen,
-                                int* wrote, std::set<InstanceHandle>* panelsSeen) {
-    if (!IsTaskListButtonDescendant(h)) return;
-    InstanceHandle panel = IconPanelOf(h);
-    if (panel && panelsSeen) panelsSeen->insert(panel);
+static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
+                        bool borderOn, bool active, bool bgOn) {
+    InstanceHandle parent = 0;
+    auto pit = g_parentMap.find(bgH);
+    if (pit != g_parentMap.end()) parent = pit->second;
+    if (!parent) return;
 
-    if (activeSystem) {
-        ApplyIconBackgroundSystem(h, want, seen, wrote);
-        // 系统画刷负责显示；把自绘层隐藏，避免两层叠加改变颜色。
-        if (panel) SetPanelBg(panel, want, /*visible=*/false);
-        // 旧的元素自建画刷撤掉，避免占槽。
-        auto it = g_ownBg.find(h);
-        if (it != g_ownBg.end()) {
-            ClearPropByBrushHandle(h, L"Background", it->second);
-            g_ownBg.erase(it);
+    auto it = g_plates.find(bgH);
+    if (it != g_plates.end() &&
+        (it->second.parent != parent || !PlateAttached(it->second))) {
+        RemovePlate(bgH);
+        it = g_plates.end();
+    }
+    if (it == g_plates.end()) {
+        IconPlate plate;
+        if (!CreatePlate(bgH, parent, &plate)) {
+            static int failLog = 16;
+            if (failLog > 0) {
+                --failLog;
+                LogW(L"[Plate] 创建失败 bg=0x%llX parent=0x%llX",
+                     (unsigned long long)bgH, (unsigned long long)parent);
+            }
+            // 兜底：至少让"默认背景"继续用元素自己的 Background 生效。
+            if (bgOn) SetColorProp(bgH, L"Background", want);
+            if (borderOn) SetColorProp(bgH, L"BorderBrush", strokeWant);
+            return;
         }
-        return;
+        it = g_plates.emplace(bgH, std::move(plate)).first;
     }
 
-    if (usePanel && panel) {
-        // 仅选中：系统没有可见画刷，由 IconPanel 自绘。
-        SetPanelBg(panel, want, /*visible=*/true);
-        auto it = g_ownBg.find(h);
-        if (it != g_ownBg.end()) {
-            ClearPropByBrushHandle(h, L"Background", it->second);
-            g_ownBg.erase(it);
-        }
-        return;
+    IconPlate& p = it->second;
+    if (p.bg) p.bg->put_Color(ToWinrtColor(want));
+    if (p.stroke) p.stroke->put_Color(ToWinrtColor(borderOn ? strokeWant : 0u));
+    if (p.border) {
+        p.border->put_BorderThickness(
+            borderOn ? ABI::Windows::UI::Xaml::Thickness{1, 1, 1, 1}
+                     : ABI::Windows::UI::Xaml::Thickness{0, 0, 0, 0});
     }
-
-    // 默认：元素画刷负责显示，同时把 IconPanel 隐藏。
-    if (panel) SetPanelBg(panel, want, /*visible=*/false);
-    ApplyIconBackgroundOwn(h, want, seen, wrote);
+    if (p.sysUi) p.sysUi->put_Opacity(0.0);
+    if (active) TintSystemBg(&p, bgH, want);
 }
 
-/// 给一个任务栏应用按钮的图标边框染色。
-///
-/// 直接改系统模板里的 BorderBrush（每个元素各自一支，不与托盘共享）。
-static void ApplyIconBorder(InstanceHandle h, unsigned want, bool active,
-                            std::set<InstanceHandle>* seen, int* wrote) {
-    if (!IsTaskListButtonDescendant(h)) return;
-    if (!active) return;          // 非激活态由尾部统一还原
-    // 只改属性链最上面那支（真正被渲染的）；每支边框画刷都是元素独立的，
-    // 不会像悬停背景那样串到托盘。
-    InstanceHandle bh = BrushHandleOfProp(h, L"BorderBrush");
-    if (!bh) return;
-    unsigned c = 0;
-    if (!ReadColorOfBrush(bh, &c)) return;
-    if (!g_borderOrig.count(bh)) g_borderOrig[bh] = c;
-    if (seen) seen->insert(bh);
-    if (c != want && SetBrushColorDirect(bh, want)) {
-        if (wrote) ++*wrote;
-    }
-}
+// 旧的"改系统画刷/自建画刷"实现已由上面的 IconPlate 自有图层取代：
+// 系统高亮块由 Storyboard 独占，任何普通属性写入都会被压掉。
 
 // ---------------------------------------------------------------- 取证轮只读诊断
 //
@@ -1833,9 +1977,11 @@ static void PollHoverState() {
         if (e.name != L"BackgroundElement") continue;
         if (!IsTaskListButtonDescendant(e.handle)) continue;
         InstanceHandle btn = TaskButtonOf(e.handle);
+        EnsureButtonWatch(btn);
         const bool sel = btn && selButtons.count(btn) > 0;
-        bool hv = false, at = false;
-        ClassifyIconBg(e.handle, &hv, &at);
+        const bool hv = btn && g_hoverButtons.count(btn) > 0;
+        bool at = false;
+        ClassifyIconBg(e.handle, nullptr, &at);
         const unsigned st = (at ? 4u : 0u) | (sel ? 2u : 0u) | (hv ? 1u : 0u);
         cur[e.handle] = true;
         auto sit = g_bgStateCache.find(e.handle);
@@ -1940,15 +2086,14 @@ static void ApplyColors() {
                  (long)g_chevronAdds, (long)g_chevronRemoves);
         }
     }
-    int nTime = 0, nDate = 0, nTray = 0, nInd = 0, nHover = 0, nUndo = 0, nShared = 0;
-    int nBorder = 0, nBorderUndo = 0, nHoverUndo = 0;
-    // 本轮仍生效的悬停画刷：用于识别"已经离开悬停"的画刷并写回原色。
+    int nTime = 0, nDate = 0, nTray = 0, nInd = 0, nUndo = 0, nShared = 0;
+    int nHoverUndo = 0;
+    // 本轮仍生效的悬停画刷：用于兼容旧版本残留的系统画刷染色。
     std::set<InstanceHandle> hoverSeen;
-    std::set<InstanceHandle> borderSeen;
-    // 本轮出现过的 BackgroundElement（用于回收已消失元素的自建画刷）。
+    // 本轮出现过的 BackgroundElement（用于回收已消失元素的图层）。
     std::set<InstanceHandle> bgElems;
-    // 本轮出现过的 IconPanel（自绘背景层，用于回收已消失按钮的画刷）。
-    std::set<InstanceHandle> panelsSeen;
+    // 本轮出现过的任务栏按钮（用于回收已消失按钮的悬停监听）。
+    std::set<InstanceHandle> btnSeen;
     g_bgTarget.clear();
     const bool extOk = ExtReady();
     ShadeBarIpcExt ext{};
@@ -2119,31 +2264,38 @@ static void ApplyColors() {
             if (IsTaskListButtonDescendant(e.handle)) bgElems.insert(e.handle);
 
             InstanceHandle btn = TaskButtonOf(e.handle);
+            if (btn) btnSeen.insert(btn);
+            EnsureButtonWatch(btn);
             const bool sel = btn && selectedButtons.count(btn) > 0;
-            bool hv = false, at = false;
-            ClassifyIconBg(e.handle, &hv, &at);
+            const bool hv = btn && g_hoverButtons.count(btn) > 0;
+            bool at = false;
+            ClassifyIconBg(e.handle, nullptr, &at);
 
 #if SHADEBAR_DIAG_BUILD
             // 取证构建：完整转储元素/属性链/四态画刷，不写任何颜色。
             DiagDumpOnce(e.handle);
             (void)sel; (void)hv; (void)at;
 #else
-            if (mask & kMaskHover) {
-                // 系统一换画刷就尽快重算（回调只置脏，不改颜色）。
-                EnsureBackgroundWatcher(e.handle);
+            const bool bgOn = (mask & kMaskHover) != 0;
+            const bool borderOn = extOk && (mask & kMaskBorder) && (ext.flags & 1u) &&
+                                  (hv || sel) && !at;
+            if (bgOn || borderOn) {
                 // 优先级：通知 > 选中 > 悬停 > 默认。四色都由宿主按图标区明暗算好。
-                unsigned want = cmd.reserved[4];
-                if (extOk) {
-                    want = at ? ext.attentionBg
-                         : sel ? ext.selectedBg
-                         : hv ? cmd.reserved[4]
-                              : ext.defaultBg;
+                unsigned want = 0;
+                if (bgOn) {
+                    want = cmd.reserved[4];
+                    if (extOk) {
+                        want = at ? ext.attentionBg
+                             : sel ? ext.selectedBg
+                             : hv ? cmd.reserved[4]
+                                  : ext.defaultBg;
+                    }
                 }
+                const unsigned strokeWant = !borderOn ? 0u
+                                         : sel ? ext.borderSelected
+                                               : ext.borderHover;
+                UpdatePlate(e.handle, want, strokeWant, borderOn, hv || at, bgOn);
                 g_bgTarget[e.handle] = want;
-                const bool activeSystem = extOk && (hv || at);
-                ApplyIconBackground(e.handle, want, activeSystem,
-                                    sel && !activeSystem,
-                                    &hoverSeen, &nHover, &panelsSeen);
 
                 // 验收辅助：四态变化时各打一行，便于对照"到底识别成了哪一态"。
                 static std::map<InstanceHandle, unsigned> lastState;
@@ -2154,103 +2306,62 @@ static void ApplyColors() {
                     lastState[e.handle] = st;
                     if (stateLogBudget > 0) {
                         --stateLogBudget;
-                        LogW(L"[BgState] h=0x%llX btn=0x%llX at=%d sel=%d hv=%d sys=%d want=%08X",
+                        LogW(L"[BgState] h=0x%llX btn=0x%llX at=%d sel=%d hv=%d border=%d want=%08X",
                              (unsigned long long)e.handle, (unsigned long long)btn,
-                             (int)at, (int)sel, (int)hv, (int)activeSystem, want);
+                             (int)at, (int)sel, (int)hv, (int)borderOn, want);
                     }
                 }
-            }
-
-            if (extOk && (mask & kMaskBorder) && (ext.flags & 1u)) {
-                // 通知态没有边框；选中优先于悬停。
-                const bool borderActive = (hv || sel) && !at;
-                const unsigned want = sel ? ext.borderSelected
-                                     : hv ? ext.borderHover : 0u;
-                ApplyIconBorder(e.handle, want, borderActive,
-                                &borderSeen, &nBorder);
+            } else {
+                RemovePlate(e.handle);
             }
 #endif
         }
     }
-    // 图标背景：mask 开着时，把本轮不再生效的画刷写回原色（状态已离开）；
-    // mask 刚关掉时一次性全部还原，并撤掉所有自建画刷。
-    if (mask & kMaskHover) {
-        g_lastHover = cmd.reserved[4];
-        for (auto it = g_hoverBrushOrig.begin(); it != g_hoverBrushOrig.end();) {
-            if (hoverSeen.count(it->first)) { ++it; continue; }
-            if (SetBrushColorDirect(it->first, it->second)) ++nHoverUndo;
-            it = g_hoverBrushOrig.erase(it);
+    // 图标底色/边框：清掉已消失按钮的自有图层；功能整体关闭时全部移除并还原系统层。
+    if (mask & (kMaskHover | kMaskBorder)) {
+        g_lastHover = (mask & kMaskHover) ? cmd.reserved[4] : 0;
+        std::vector<InstanceHandle> stale;
+        for (const auto& kv : g_plates) {
+            if (!bgElems.count(kv.first)) stale.push_back(kv.first);
         }
-        // 元素已不在树里：丢掉自建画刷记录（句柄本就失效，不必再还原）。
-        for (auto it = g_ownBg.begin(); it != g_ownBg.end();) {
-            if (!bgElems.count(it->first)) it = g_ownBg.erase(it); else ++it;
-        }
-        // 按钮已消失：撤掉 IconPanel 自绘背景层。
-        for (auto it = g_ownPanelBg.begin(); it != g_ownPanelBg.end();) {
-            if (!panelsSeen.count(it->first)) {
-                ClearPropByBrushHandle(it->first, L"Background", it->second);
-                it = g_ownPanelBg.erase(it);
-            } else {
-                ++it;
+        for (InstanceHandle h : stale) RemovePlate(h);
+        // 兼容旧版本可能残留的系统画刷染色记录。
+        if (mask & kMaskHover) {
+            for (auto it = g_hoverBrushOrig.begin(); it != g_hoverBrushOrig.end();) {
+                if (hoverSeen.count(it->first)) { ++it; continue; }
+                if (SetBrushColorDirect(it->first, it->second)) ++nHoverUndo;
+                it = g_hoverBrushOrig.erase(it);
             }
         }
-    } else if (g_activeMask & kMaskHover) {
+    } else if (g_activeMask & (kMaskHover | kMaskBorder)) {
+        RemoveAllPlates();
         nHoverUndo += RestoreHoverBrushes();
-        for (const auto& kv : g_ownBg) {
-            if (ClearColorProp(kv.first, L"Background")) ++nHoverUndo;
-        }
-        g_ownBg.clear();
-        for (const auto& kv : g_ownPanelBg) {
-            if (ClearPropByBrushHandle(kv.first, L"Background", kv.second)) ++nHoverUndo;
-        }
-        g_ownPanelBg.clear();
         g_bgTarget.clear();
         g_hoverBrushSet.clear();
         g_attentionBrushSet.clear();
+        g_hoverBrushPtrs.clear();
+        g_attnBrushPtrs.clear();
     }
-    if (!(mask & kMaskHover)) {
-        // 功能关闭时把目标色清空：监听回调还挂着也不会再乱染。
-        g_lastHover = 0;
-    }
+    if (!(mask & kMaskHover)) g_lastHover = 0;
     nUndo += nHoverUndo;
 
-    // 图标边框：开关打开时回收已离开状态的画刷；关闭或扩展失效时全部还原。
-    const bool borderActive = extOk && (mask & kMaskBorder) && (ext.flags & 1u);
-    if (borderActive) {
-        for (auto it = g_borderOrig.begin(); it != g_borderOrig.end();) {
-            if (borderSeen.count(it->first)) { ++it; continue; }
-            if (SetBrushColorDirect(it->first, it->second)) ++nBorderUndo;
-            it = g_borderOrig.erase(it);
+    // 按钮已从任务栏消失：注销它的指针监听，避免句柄复用后误判悬停。
+    {
+        std::vector<InstanceHandle> staleBtns;
+        for (const auto& kv : g_btnWatch) {
+            if (!btnSeen.count(kv.first)) staleBtns.push_back(kv.first);
         }
-        for (auto it = g_ownBorder.begin(); it != g_ownBorder.end();) {
-            if (!bgElems.count(it->first)) it = g_ownBorder.erase(it); else ++it;
-        }
-    } else if (g_activeMask & kMaskBorder) {
-        for (const auto& kv : g_borderOrig) {
-            if (SetBrushColorDirect(kv.first, kv.second)) ++nBorderUndo;
-        }
-        g_borderOrig.clear();
-        for (const auto& kv : g_ownBorder) {
-            if (ClearColorProp(kv.first, L"BorderBrush")) ++nBorderUndo;
-        }
-        g_ownBorder.clear();
+        for (InstanceHandle b : staleBtns) DropButtonWatch(b);
     }
-    nUndo += nBorderUndo;
 
-    if (mask & kMaskHover) {
-        static int lastHN = -1, lastHU = -1;
-        if (nHover != lastHN || nHoverUndo != lastHU) {
-            lastHN = nHover; lastHU = nHoverUndo;
-            LogW(L"[Bg] tinted=%d restored=%d brushes=%zu own=%zu want=%08X",
-                 nHover, nHoverUndo, g_hoverBrushOrig.size(), g_ownBg.size(), g_lastHover);
-        }
-    }
-    if (borderActive) {
-        static int lastBN = -1, lastBU = -1;
-        if (nBorder != lastBN || nBorderUndo != lastBU) {
-            lastBN = nBorder; lastBU = nBorderUndo;
-            LogW(L"[Border] tinted=%d restored=%d brushes=%zu own=%zu",
-                 nBorder, nBorderUndo, g_borderOrig.size(), g_ownBorder.size());
+    if (mask & (kMaskHover | kMaskBorder)) {
+        static size_t lastPlateN = (size_t)-1;
+        static int lastHU = -1;
+        if (g_plates.size() != lastPlateN || nHoverUndo != lastHU) {
+            lastPlateN = g_plates.size();
+            lastHU = nHoverUndo;
+            LogW(L"[Plate] layers=%zu restored=%d want=%08X",
+                 g_plates.size(), nHoverUndo, g_lastHover);
         }
     }
     // 图标区判定关闭时，正常态的 Fill 已被换回系统画刷，共享画刷随之失去引用。
@@ -2276,9 +2387,10 @@ static void ApplyColors() {
     }
 
     g_activeMask = mask;
-    if (nTime + nDate + nTray + nInd + nHover + nBorder > 0) InterlockedExchange(&g_touched, 1);
-    LogW(L"[Apply] seq=%ld mask=%X time=%d date=%d tray=%d ind=%d bg=%d border=%d undo=%d",
-         (long)cmd.seq, mask, nTime, nDate, nTray, nInd, nHover, nBorder, nUndo);
+    const int nLayers = (int)g_plates.size();
+    if (nTime + nDate + nTray + nInd + nLayers > 0) InterlockedExchange(&g_touched, 1);
+    LogW(L"[Apply] seq=%ld mask=%X time=%d date=%d tray=%d ind=%d layers=%d undo=%d",
+         (long)cmd.seq, mask, nTime, nDate, nTray, nInd, nLayers, nUndo);
     InterlockedExchange(&g_applied, cmd.seq);
     InterlockedExchange(&g_dirty, 0);
 }
@@ -2358,6 +2470,10 @@ static void RestoreAll() {
     }
     g_borderOrig.clear();
     g_bgTarget.clear();
+    RemoveAllPlates();
+    DropAllButtonWatches();
+    g_hoverBrushPtrs.clear();
+    g_attnBrushPtrs.clear();
     LogW(L"[Restore] restored=%d (cache t=%08X d=%08X g=%08X n=%08X s=%08X) "
          L"选中层=%d 正常层=%d 画刷表=%d/%d 悬停=%d 自建=%d 边框=%d",
          n, g_restore.time, g_restore.date, g_restore.tray,
