@@ -17,8 +17,9 @@
   GitHub 资产的 `digest` 与本地安装包哈希已逐一核对一致。
   **发布资产名必须是英文**（`BarWright_v1.11.0.exe` / `BarWright_v1.11.0_setup.exe` …）：
   自动更新器按 `<英文名>_v<版本>_setup.exe` **精确匹配**资产名，中文名会直接导致更新失败。
-- 测试基线：`cargo test --release --workspace` = **408 单元/集成 + 4 文档 = 412 passed /
-  0 failed / 1 ignored**；`payload/build.sh` 编译通过；两产品 release 构建 + 五项门禁通过。
+- 测试基线：`cargo test --release --workspace` = **416 passed / 0 failed / 1 ignored**；
+  `payload/build.sh` 编译通过；两产品 release 构建 + 五项门禁通过；
+  `tools/check_plate_box.py`、`check_hover_response.py`、`check_inject_retry.py` 全 PASS。
 - 环境：Windows 11 26H2 Build 26300.9974，PowerShell 7，NSIS（`makensis`），Node（前端构建）。
 - 发布方式：`build.ps1 -Product <shadebar|barwright>` 五项门禁 → `dist/` → `gh release create`。
 - 预览：`1. 栏匠BarWright一键启动预览.bat` / `2. 随影ShadeBar一键启动预览.bat`，
@@ -36,6 +37,16 @@
   我们这层没有子元素，`Auto` 会算成 0，背景直接消失；实测值必须在**折叠系统块之前**读
   （`Collapsed` 之后归零）。新增 `[Box]` 对照日志（前 20 条）与
   `tools/check_plate_box.py`（锁 11 项复制、禁止硬编码 Stretch、必须有实测兜底）。
+- **背景层按系统边框厚度内缩 1px**（2026-12-07 第 6 组返工，修"块仍然比系统大一圈"）：
+  盒模型整套抄过来之后，两边的布局矩形已经完全一致（`[Geom]` 里 `delta w/h/x/y` 全是 0），
+  但肉眼仍然偏大。逐像素量同一个按钮才找到真正原因：系统块的 `BorderThickness = 1`，
+  它的 `Background` 只涂在边框**内侧**，所以看得见的块比布局盒小 2px（系统 38 / 我们 40）。
+  自建层没有边框、底色铺满布局盒，就稳定地每边多 1px。
+  修法：`CopyBoxModel` 把 `BorderThickness` 折算进外边距（`margin = 系统 margin + 边框厚度`），
+  位置同步内移 1px，视觉面积与系统一致。
+  同时新增 `[Geom]` 对照日志（每个图标一次，打印 `sys` / `ours` / `delta` 三段），
+  `check_plate_box.py` 增加"边框厚度必须折算成外边距"的断言。
+  **教训：布局相同 ≠ 看起来相同；这类问题先读 `[Geom]`，不要靠截屏目测。**
 - **注入后不再空等 30 秒**（2026-12-07 第 5 组，修"隐藏标签要十几秒才生效"）：载荷被注入时
   任务栏 XAML 往往还没建好，`InitializeXamlDiagnosticsEx` 一直返回 `ERROR_NOT_FOUND`
   （`0x80070490`）。原来的实现会把 60 个连接槽位逐个试过去，每次失败 `Sleep(500)`，
