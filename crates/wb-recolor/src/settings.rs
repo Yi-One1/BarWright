@@ -430,7 +430,7 @@ pub struct ColorSettings {
     selected_alpha: i64,
     /// 图标背景·通知透明度（0–100%）。
     attention_alpha: i64,
-    /// 图标边框总开关（默认开，复用系统 1px 边框槽位）。
+    /// 图标边框总开关（默认关，复用系统 1px 边框槽位）。
     border_on: bool,
     /// 图标背景总开关（默认开）：关闭时四种背景全部停用。
     bg_on: bool,
@@ -447,7 +447,7 @@ impl Default for ColorSettings {
             default_alpha: BG_ALPHA_DEFAULT,
             selected_alpha: BG_ALPHA_DEFAULT,
             attention_alpha: BG_ALPHA_DEFAULT,
-            border_on: true,
+            border_on: false,
             bg_on: true,
         };
         for switch in ColorSwitch::ALL {

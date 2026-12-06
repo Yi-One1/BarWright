@@ -1238,7 +1238,7 @@ pub struct RuntimeCfg {
     pub region: RegionCfg,
     /// 元素开关掩码（S-30 ~ S-33）。
     pub mask: u32,
-    /// 图标边框总开关（复用系统 1px BorderBrush 槽位，默认开）。
+    /// 图标边框总开关（复用系统 1px BorderBrush 槽位，默认关）。
     pub border_on: bool,
     /// 图标背景总开关（默认开）：关闭时四种背景全部停用。
     pub bg_on: bool,
@@ -1264,7 +1264,7 @@ impl Default for RuntimeCfg {
             items: ItemColors::default(),
             region: RegionCfg::default(),
             mask: elem_mask::ALL,
-            border_on: true,
+            border_on: false,
             bg_on: true,
             hide_labels: false,
         }

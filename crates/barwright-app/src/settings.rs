@@ -11,7 +11,7 @@
 //! 本文件只负责"这些值怎么落盘"。
 //!
 //! 注意总开关**默认关闭**：功能装好不等于启用，用户显式打开才动系统。
-//! （着色项里只有总开关默认关，其余默认开，这样一打开总开关就是一套合理配置。）
+//! （着色项里总开关默认关，图标边框也默认关，其余默认开，这样一打开总开关就是一套合理配置。）
 
 use std::path::Path;
 
@@ -97,7 +97,7 @@ pub const ITEM_SELECTED_ALPHA: usize = ITEM_DEFAULT_ALPHA + 1;
 /// 「图标背景·通知透明度」的下标（追加，默认 0%）。
 pub const ITEM_ATTENTION_ALPHA: usize = ITEM_SELECTED_ALPHA + 1;
 
-/// 「图标边框开关」的下标（追加，默认开）。
+/// 「图标边框开关」的下标（追加，默认关）。
 pub const ITEM_BORDER_ON: usize = ITEM_ATTENTION_ALPHA + 1;
 
 /// 「图标背景总开关」的下标（追加，默认开）。
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(values[ITEM_DEFAULT_ALPHA], 0, "默认背景透明度默认 0%");
         assert_eq!(values[ITEM_SELECTED_ALPHA], 0, "选中背景透明度默认 0%");
         assert_eq!(values[ITEM_ATTENTION_ALPHA], 0, "通知背景透明度默认 0%");
-        assert_eq!(values[ITEM_BORDER_ON], 1, "图标边框默认开");
+        assert_eq!(values[ITEM_BORDER_ON], 0, "图标边框默认关");
         assert_eq!(values[ITEM_BG_ON], 1, "图标背景默认开");
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
         assert_eq!(values[ITEM_AUTOSTART], 1, "开机自启动默认开");
@@ -494,7 +494,7 @@ mod tests {
         values[ITEM_HOVER_ALPHA] = 70;
         let parsed = Settings::from_values(&values);
         assert_eq!(parsed.color.number("color.bg-hover-alpha"), Some(70));
-        assert!(parsed.color.border_on(), "旧配置没有边框开关，取默认开");
+        assert!(!parsed.color.border_on(), "旧配置没有边框开关，取默认关");
         assert!(parsed.color.bg_on(), "旧配置没有背景总开关，取默认开");
         assert_eq!(parsed.color.number("color.bg-default-alpha"), Some(0));
         assert_eq!(
