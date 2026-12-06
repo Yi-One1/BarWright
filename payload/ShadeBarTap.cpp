@@ -35,6 +35,7 @@
 #include <string>
 #include <map>
 #include <set>
+#include <cmath>
 
 #include "ShadeBarIpc.h"
 
@@ -281,6 +282,8 @@ static void DropBackgroundWatcher(InstanceHandle h);
 static void DropAllBackgroundWatchers();
 // 图标底色自有图层（定义在下方）：诊断会话重建/退出时要先摘掉，先声明。
 static void RemoveAllPlates();
+// 事件回调里立即重绘单个按钮（定义在图层代码之后），先声明。
+static void UpdateButtonNow(InstanceHandle btn);
 
 static std::wstring GuidToStr(REFIID r) {
     wchar_t b[64];
@@ -798,6 +801,14 @@ static std::set<InstanceHandle> g_attentionBrushSet;
 static std::map<InstanceHandle, bool> g_hoverButtons;      // TaskListButton → 指针是否在按钮上
 static std::set<const void*> g_attnBrushPtrs;              // 归类为"通知"的画刷对象
 static std::set<const void*> g_hoverBrushPtrs;             // 归类为"悬停"的画刷对象
+// 事件驱动重绘所需索引（全量扫描时刷新，指针/尺寸事件到来时立即使用）。
+static std::map<InstanceHandle, InstanceHandle> g_btnBg;   // TaskListButton → BackgroundElement
+static std::set<InstanceHandle> g_appButtons;              // TaskbarFrameRepeater 下的应用按钮
+static std::set<InstanceHandle> g_selButtons;              // 当前选中按钮（指示条宽度 >= 10）
+static std::set<InstanceHandle> g_pulsing;                 // 正在按通知节奏闪烁的底色层
+static std::map<InstanceHandle, double> g_lastPulseA;     // 上一帧读到/用到的透明度
+static std::set<InstanceHandle> g_nativeDyn;              // 系统 alpha 确实在变化的层
+static volatile LONG g_pulseActive = 0;
 
 // ---------------------------------------------------------------- 悬停属性监听
 //
@@ -814,6 +825,7 @@ static std::map<InstanceHandle, INT64> g_bgWatchToken;
 // 前向声明：监听回调在定义处之前就要用这几个工具函数。
 static bool ReadColorOfBrush(InstanceHandle brushH, unsigned* outArgb);
 static bool TaskButtonState(InstanceHandle bg, bool* hover, bool* active, bool* attention);
+static InstanceHandle TaskButtonOf(InstanceHandle h);
 static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
                                std::vector<InstanceHandle>* out);
 static unsigned DesiredIconBg(InstanceHandle h, bool* haveState);
@@ -865,10 +877,11 @@ HRESULT STDMETHODCALLTYPE HoverBackgroundWatcher::Invoke(
     ABI::Windows::UI::Xaml::IDependencyObject* sender,
     ABI::Windows::UI::Xaml::IDependencyProperty*) {
     if (!sender || !g_ipc) return S_OK;
-    if (!(g_ipc->reserved[0] & kMaskHover)) return S_OK;
-    // 只置脏：真正的重绘由 ApplyColors 在 UI 线程统一处理（改真实画刷/自有图层）。
+    if (!(g_ipc->reserved[0] & (kMaskHover | kMaskBorder))) return S_OK;
+    // 全量扫描仍置脏；同时立刻重绘这个按钮（通知态就是靠 Background 换画刷触发的）。
+    InstanceHandle btn = TaskButtonOf(h_);
+    if (btn) UpdateButtonNow(btn);
     InterlockedExchange(&g_dirty, 1);
-    InterlockedExchange(&g_urgent, 1);
     return S_OK;
 }
 
@@ -940,8 +953,10 @@ public:
         IInspectable*, ABI::Windows::UI::Xaml::Input::IPointerRoutedEventArgs*) override {
         if (enter_) g_hoverButtons[btn_] = true;
         else g_hoverButtons.erase(btn_);
+        // 指针事件在 UI 线程上，直接重绘这个按钮：悬停要像系统一样跟手。
+        UpdateButtonNow(btn_);
         InterlockedExchange(&g_dirty, 1);
-        InterlockedExchange(&g_urgent, 1);
+        // 不再置 urgent：避免每次移动鼠标都触发全量扫描，事件路径已经完成重绘。
         return S_OK;
     }
 private:
@@ -960,6 +975,8 @@ static std::map<InstanceHandle, ButtonWatch> g_btnWatch;
 
 static void EnsureButtonWatch(InstanceHandle btn) {
     if (!btn || !g_diag || g_btnWatch.count(btn)) return;
+    // 只监听真正的应用按钮；托盘/^/开始等一律不挂，避免误染。
+    if (!g_appButtons.count(btn)) return;
     Microsoft::WRL::ComPtr<IInspectable> insp;
     if (FAILED(g_diag->GetIInspectableFromHandle(btn, &insp)) || !insp) return;
     ButtonWatch w;
@@ -997,6 +1014,69 @@ static void DropAllButtonWatches() {
     g_hoverButtons.clear();
 }
 
+// ---------------------------------------------------------------- 选中态尺寸事件
+//
+// RunningIndicator 的宽度从 4 动画到 16；轮询 250 ms 会明显慢半拍。
+// 直接监听 SizeChanged，在宽度越过阈值的那一帧立即重绘。
+
+class IndicatorSizeHandler final
+    : public Microsoft::WRL::RuntimeClass<
+          Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::Delegate>,
+          ABI::Windows::UI::Xaml::ISizeChangedEventHandler,
+          IAgileObject> {
+public:
+    IndicatorSizeHandler(InstanceHandle btn) : btn_(btn) {}
+    HRESULT STDMETHODCALLTYPE Invoke(
+        IInspectable* sender, ABI::Windows::UI::Xaml::ISizeChangedEventArgs*) override {
+        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
+        double w = 0.0;
+        if (sender) {
+            sender->QueryInterface(IID_PPV_ARGS(&fe));
+            if (fe) fe->get_ActualWidth(&w);
+        }
+        if (w >= 10.0) g_selButtons.insert(btn_);
+        else g_selButtons.erase(btn_);
+        UpdateButtonNow(btn_);
+        InterlockedExchange(&g_dirty, 1);
+        return S_OK;
+    }
+private:
+    InstanceHandle btn_;
+};
+
+struct IndicatorWatch {
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
+    EventRegistrationToken token{};
+    Microsoft::WRL::ComPtr<IndicatorSizeHandler> handler;
+};
+static std::map<InstanceHandle, IndicatorWatch> g_indWatch;
+
+static void EnsureIndicatorWatch(InstanceHandle ind, InstanceHandle btn) {
+    if (!ind || !btn || !g_diag || g_indWatch.count(ind)) return;
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(ind, &insp)) || !insp) return;
+    IndicatorWatch w;
+    if (FAILED(insp.As(&w.fe)) || !w.fe) return;
+    w.handler = Microsoft::WRL::Make<IndicatorSizeHandler>(btn);
+    if (!w.handler) return;
+    if (FAILED(w.fe->add_SizeChanged(w.handler.Get(), &w.token))) return;
+    g_indWatch.emplace(ind, std::move(w));
+}
+
+static void DropIndicatorWatch(InstanceHandle ind) {
+    auto it = g_indWatch.find(ind);
+    if (it == g_indWatch.end()) return;
+    if (it->second.fe) it->second.fe->remove_SizeChanged(it->second.token);
+    g_indWatch.erase(it);
+}
+
+static void DropAllIndicatorWatches() {
+    for (auto& kv : g_indWatch) {
+        if (kv.second.fe) kv.second.fe->remove_SizeChanged(kv.second.token);
+    }
+    g_indWatch.clear();
+}
+
 /// 还原所有被改过的悬停画刷；返回成功条数。
 static int RestoreHoverBrushes() {
     int n = 0;
@@ -1014,6 +1094,14 @@ static void ResetTreeHandles() {
     // 诊断会话重建：先摘掉我们插入的图层、还原系统高亮块，再丢句柄缓存。
     RemoveAllPlates();
     DropAllButtonWatches();
+    DropAllIndicatorWatches();
+    g_pulsing.clear();
+    g_lastPulseA.clear();
+    g_nativeDyn.clear();
+    InterlockedExchange(&g_pulseActive, 0);
+    g_btnBg.clear();
+    g_appButtons.clear();
+    g_selButtons.clear();
     g_hoverBrushPtrs.clear();
     g_attnBrushPtrs.clear();
     g_chevronHandle = 0;
@@ -1600,7 +1688,10 @@ static void RemovePlate(InstanceHandle bgH) {
     if (it == g_plates.end()) return;
     IconPlate& p = it->second;
     // 还原系统高亮块和它的画刷原色。
-    if (p.sysUi) p.sysUi->put_Opacity(1.0);
+    if (p.sysUi) {
+        p.sysUi->put_Visibility(ABI::Windows::UI::Xaml::Visibility_Visible);
+        p.sysUi->put_Opacity(1.0);
+    }
     if (p.sysBrush) p.sysBrush->put_Color(ToWinrtColor(p.sysOrig));
     // 从父面板里移除我们插进去的 Border。
     if (p.parent && p.ui) {
@@ -1694,32 +1785,14 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
     if (FAILED(kids->InsertAt(0, p->ui.Get()))) return false;
     p->parent = parentH;
     // 隐藏系统高亮块（只影响这一块，不动图标）。
-    if (p->sysUi) p->sysUi->put_Opacity(0.0);
+    // 用 Visibility 而不是 Opacity：通知闪烁动画可能就作用在 Opacity 上，
+    // 直接写 0 会与动画互相覆盖，Collapsed 不参与动画也不会被系统写回。
+    if (p->sysUi) p->sysUi->put_Visibility(ABI::Windows::UI::Xaml::Visibility_Collapsed);
     return true;
 }
 
-/// 悬停/通知这类系统正在动画的状态，顺手把系统画刷也染成配置色：
-/// 若动画作用在元素透明度上，这样能立刻得到正确颜色（双保险）。
-static void TintSystemBg(IconPlate* p, InstanceHandle bgH, unsigned want) {
-    if (!p) return;
-    Microsoft::WRL::ComPtr<IInspectable> insp;
-    if (FAILED(g_diag->GetIInspectableFromHandle(bgH, &insp)) || !insp) return;
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
-    if (FAILED(insp.As(&border)) || !border) return;
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bg;
-    if (FAILED(border->get_Background(&bg)) || !bg) return;
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> brush;
-    if (FAILED(bg.As(&brush)) || !brush) return;
-    if (p->sysBrush.Get() != brush.Get()) {
-        ABI::Windows::UI::Color c{};
-        if (SUCCEEDED(brush->get_Color(&c))) {
-            p->sysBrush = brush;
-            p->sysOrig = ((unsigned)c.A << 24) | ((unsigned)c.R << 16) |
-                         ((unsigned)c.G << 8) | c.B;
-        }
-    }
-    if (p->sysBrush) p->sysBrush->put_Color(ToWinrtColor(want));
-}
+// 注意：绝不修改系统画刷（哪怕只是瞬时染色）。系统悬停画刷与托盘共享，
+// 一旦染色残留就会串到托盘图标上（上一轮验收的第 2 条）。
 
 static bool PlateAttached(IconPlate& p) {
     if (!p.parent || !p.ui) return false;
@@ -1773,8 +1846,114 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
             borderOn ? ABI::Windows::UI::Xaml::Thickness{1, 1, 1, 1}
                      : ABI::Windows::UI::Xaml::Thickness{0, 0, 0, 0});
     }
-    if (p.sysUi) p.sysUi->put_Opacity(0.0);
-    if (active) TintSystemBg(&p, bgH, want);
+    if (p.sysUi) p.sysUi->put_Visibility(ABI::Windows::UI::Xaml::Visibility_Collapsed);
+}
+
+/// 真正的应用按钮：必须挂在 TaskbarFrameRepeater 下。
+/// 托盘、^（显示隐藏图标）、开始/搜索等都不在重复器里，避免误染。
+static bool IsAppButton(InstanceHandle btn) {
+    for (int depth = 0; depth < 40 && btn; ++depth) {
+        auto it = g_nameMap.find(btn);
+        if (it != g_nameMap.end() && it->second == L"TaskbarFrameRepeater") return true;
+        auto p = g_parentMap.find(btn);
+        if (p == g_parentMap.end()) break;
+        btn = p->second;
+    }
+    return false;
+}
+
+/// 通知闪烁节奏：系统原生的透明端约为 0x48/0xFF ≈ 0.282，周期约 1 s。
+static double PulseOpacity() {
+    const double phase = (double)(GetTickCount64() % 1000ULL) / 1000.0;
+    const double wave = 0.5 - 0.5 * cos(phase * 6.28318530717958647692);
+    return 0.282 + (1.0 - 0.282) * wave;
+}
+
+/// 把某个按钮的底色层纳入/移出闪烁集合。
+static void SyncPulse(InstanceHandle bgH, bool at) {
+    if (at) {
+        g_pulsing.insert(bgH);
+    } else {
+        g_pulsing.erase(bgH);
+        g_lastPulseA.erase(bgH);
+        g_nativeDyn.erase(bgH);
+        auto it = g_plates.find(bgH);
+        if (it != g_plates.end() && it->second.ui) it->second.ui->put_Opacity(1.0);
+    }
+    InterlockedExchange(&g_pulseActive, g_pulsing.empty() ? 0 : 1);
+}
+
+/// 在事件回调（UI 线程）里立即重绘一个按钮，不走 250 ms 全量扫描。
+static void UpdateButtonNow(InstanceHandle btn) {
+    if (!btn || !g_ipc || !g_appButtons.count(btn)) return;
+    auto it = g_btnBg.find(btn);
+    if (it == g_btnBg.end()) return;
+    const InstanceHandle bgH = it->second;
+    if (!ExtReady()) return;
+    const ShadeBarIpc cmd = *g_ipc;
+    const ShadeBarIpcExt ext = *g_ipcExt;
+    const unsigned mask = cmd.reserved[0];
+    const bool hv = g_hoverButtons.count(btn) > 0;
+    const bool sel = g_selButtons.count(btn) > 0;
+    bool at = false;
+    ClassifyIconBg(bgH, nullptr, &at);
+    const bool bgOn = (mask & kMaskHover) != 0;
+    const bool borderOn = (mask & kMaskBorder) && (ext.flags & 1u) && (hv || sel) && !at;
+    if (!bgOn && !borderOn) {
+        RemovePlate(bgH);
+        SyncPulse(bgH, false);
+        return;
+    }
+    unsigned want = 0;
+    if (bgOn) {
+        want = at ? ext.attentionBg
+             : sel ? ext.selectedBg
+             : hv ? cmd.reserved[4]
+                  : ext.defaultBg;
+    }
+    const unsigned strokeWant = !borderOn ? 0u
+                             : sel ? ext.borderSelected
+                                   : ext.borderHover;
+    UpdatePlate(bgH, want, strokeWant, borderOn, false, bgOn);
+    g_bgTarget[bgH] = want;
+    SyncPulse(bgH, at);
+}
+
+/// 直接读系统底色画刷当前的 alpha（0~1）；读不到返回 -1。
+/// 系统通知闪烁动画作用在这支画刷的 Color.A 上，读它就能复刻原生节奏。
+static double ReadSystemBgAlpha(InstanceHandle bgH) {
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (!g_diag || FAILED(g_diag->GetIInspectableFromHandle(bgH, &insp)) || !insp) return -1.0;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
+    if (FAILED(insp.As(&border)) || !border) return -1.0;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bg;
+    if (FAILED(border->get_Background(&bg)) || !bg) return -1.0;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> brush;
+    if (FAILED(bg.As(&brush)) || !brush) return -1.0;
+    ABI::Windows::UI::Color c{};
+    if (FAILED(brush->get_Color(&c))) return -1.0;
+    return (double)c.A / 255.0;
+}
+
+/// 通知闪烁帧：只改自有图层透明度，不做全量扫描。
+static void UiPulseProc() {
+    if (!InterlockedCompareExchange(&g_pulseActive, 0, 0)) return;
+    const double fallback = PulseOpacity();
+    for (InstanceHandle h : g_pulsing) {
+        double a = ReadSystemBgAlpha(h);
+        if (a >= 0.0) {
+            auto last = g_lastPulseA.find(h);
+            if (last != g_lastPulseA.end() && fabs(a - last->second) > 0.004)
+                g_nativeDyn.insert(h);
+            g_lastPulseA[h] = a;
+            // 系统 alpha 确实在脉动时用它的节奏；否则退回复刻节奏。
+            if (!g_nativeDyn.count(h)) a = -1.0;
+        }
+        if (a < 0.0) a = fallback;
+        if (a > 1.0) a = 1.0;
+        auto it = g_plates.find(h);
+        if (it != g_plates.end() && it->second.ui) it->second.ui->put_Opacity(a);
+    }
 }
 
 // 旧的"改系统画刷/自建画刷"实现已由上面的 IconPlate 自有图层取代：
@@ -2057,12 +2236,22 @@ static void ApplyColors() {
     // 选中态判定：每个任务栏按钮下若有宽度 >= 10 的状态条，就算选中。
     // 一次应用只读一遍，避免在背景元素循环里反复做属性链查询。
     std::set<InstanceHandle> selectedButtons;
+    std::set<InstanceHandle> indSeen;
+    std::set<InstanceHandle> appByIndicator;   // 有状态条的按钮才算应用按钮
+    g_selButtons.clear();
     for (const auto& e : v) {
         if (e.name != L"RunningIndicator") continue;
         double w = 0.0;
-        if (ReadNumber(e.handle, L"ActualWidth", &w) && w >= 10.0) {
-            InstanceHandle b = TaskButtonOf(e.handle);
-            if (b) selectedButtons.insert(b);
+        const bool haveW = ReadNumber(e.handle, L"ActualWidth", &w);
+        InstanceHandle b = TaskButtonOf(e.handle);
+        if (!b) continue;
+        indSeen.insert(e.handle);
+        appByIndicator.insert(b);
+        // 所有指示条都挂尺寸监听：宽度越过 10 的那一帧立即重绘选中底色。
+        EnsureIndicatorWatch(e.handle, b);
+        if (haveW && w >= 10.0) {
+            selectedButtons.insert(b);
+            g_selButtons.insert(b);
         }
     }
 
@@ -2094,6 +2283,9 @@ static void ApplyColors() {
     std::set<InstanceHandle> bgElems;
     // 本轮出现过的任务栏按钮（用于回收已消失按钮的悬停监听）。
     std::set<InstanceHandle> btnSeen;
+    // 事件回调用的索引：每轮全量扫描重建。
+    g_appButtons.clear();
+    g_btnBg.clear();
     g_bgTarget.clear();
     const bool extOk = ExtReady();
     ShadeBarIpcExt ext{};
@@ -2261,11 +2453,22 @@ static void ApplyColors() {
                 indRestored = true;
             }
         } else if (e.name == L"BackgroundElement") {
-            if (IsTaskListButtonDescendant(e.handle)) bgElems.insert(e.handle);
-
             InstanceHandle btn = TaskButtonOf(e.handle);
-            if (btn) btnSeen.insert(btn);
-            EnsureButtonWatch(btn);
+            // 只处理 TaskbarFrameRepeater 下的应用按钮：托盘、^、开始/搜索都不碰。
+            const bool app = btn && appByIndicator.count(btn) && IsAppButton(btn);
+            if (app) {
+                bgElems.insert(e.handle);
+                btnSeen.insert(btn);
+                g_appButtons.insert(btn);
+                g_btnBg[btn] = e.handle;
+                EnsureButtonWatch(btn);
+                // 通知态靠 Background 依赖属性变化触发，尽快重绘（不等全量轮询）。
+                EnsureBackgroundWatcher(e.handle);
+            } else {
+                RemovePlate(e.handle);
+                SyncPulse(e.handle, false);
+                continue;
+            }
             const bool sel = btn && selectedButtons.count(btn) > 0;
             const bool hv = btn && g_hoverButtons.count(btn) > 0;
             bool at = false;
@@ -2294,8 +2497,10 @@ static void ApplyColors() {
                 const unsigned strokeWant = !borderOn ? 0u
                                          : sel ? ext.borderSelected
                                                : ext.borderHover;
-                UpdatePlate(e.handle, want, strokeWant, borderOn, hv || at, bgOn);
+                // active 传 false：不再改系统共享画刷，避免串色到托盘。
+                UpdatePlate(e.handle, want, strokeWant, borderOn, false, bgOn);
                 g_bgTarget[e.handle] = want;
+                SyncPulse(e.handle, at);
 
                 // 验收辅助：四态变化时各打一行，便于对照"到底识别成了哪一态"。
                 static std::map<InstanceHandle, unsigned> lastState;
@@ -2313,6 +2518,7 @@ static void ApplyColors() {
                 }
             } else {
                 RemovePlate(e.handle);
+                SyncPulse(e.handle, false);
             }
 #endif
         }
@@ -2324,7 +2530,8 @@ static void ApplyColors() {
         for (const auto& kv : g_plates) {
             if (!bgElems.count(kv.first)) stale.push_back(kv.first);
         }
-        for (InstanceHandle h : stale) RemovePlate(h);
+        for (InstanceHandle h : stale) { RemovePlate(h); g_pulsing.erase(h); }
+        InterlockedExchange(&g_pulseActive, g_pulsing.empty() ? 0 : 1);
         // 兼容旧版本可能残留的系统画刷染色记录。
         if (mask & kMaskHover) {
             for (auto it = g_hoverBrushOrig.begin(); it != g_hoverBrushOrig.end();) {
@@ -2341,6 +2548,12 @@ static void ApplyColors() {
         g_attentionBrushSet.clear();
         g_hoverBrushPtrs.clear();
         g_attnBrushPtrs.clear();
+        g_pulsing.clear();
+        InterlockedExchange(&g_pulseActive, 0);
+        g_appButtons.clear();
+        g_btnBg.clear();
+        g_selButtons.clear();
+        DropAllIndicatorWatches();
     }
     if (!(mask & kMaskHover)) g_lastHover = 0;
     nUndo += nHoverUndo;
@@ -2352,6 +2565,11 @@ static void ApplyColors() {
             if (!btnSeen.count(kv.first)) staleBtns.push_back(kv.first);
         }
         for (InstanceHandle b : staleBtns) DropButtonWatch(b);
+        std::vector<InstanceHandle> staleInd;
+        for (const auto& kv : g_indWatch) {
+            if (!indSeen.count(kv.first)) staleInd.push_back(kv.first);
+        }
+        for (InstanceHandle h : staleInd) DropIndicatorWatch(h);
     }
 
     if (mask & (kMaskHover | kMaskBorder)) {
@@ -2472,6 +2690,14 @@ static void RestoreAll() {
     g_bgTarget.clear();
     RemoveAllPlates();
     DropAllButtonWatches();
+    DropAllIndicatorWatches();
+    g_pulsing.clear();
+    g_lastPulseA.clear();
+    g_nativeDyn.clear();
+    InterlockedExchange(&g_pulseActive, 0);
+    g_btnBg.clear();
+    g_appButtons.clear();
+    g_selButtons.clear();
     g_hoverBrushPtrs.clear();
     g_attnBrushPtrs.clear();
     LogW(L"[Restore] restored=%d (cache t=%08X d=%08X g=%08X n=%08X s=%08X) "
@@ -2754,7 +2980,7 @@ static void UiLabelsProc() {
 /// UI 线程上要执行的动作。原来只有 apply/restore 两态，退位退订是第三态；
 /// 用 bool 已经表达不清，改枚举。poll 只读状态、发现变化才让主循环应用。
 /// probe 是冷开机取证的只读探针，默认不触发。labels 只写 Visibility。
-enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5 };
+enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5, UiPulse = 6 };
 
 class DispatchedHandler final : public ABI::Windows::UI::Core::IDispatchedHandler {
 public:
@@ -2784,6 +3010,7 @@ public:
         case UiPoll:     UiPollProc();     break;
         case UiProbe:    UiProbeProc();    break;
         case UiLabels:   UiLabelsProc();   break;
+        case UiPulse:    UiPulseProc();    break;
         case UiApply:
         default:         UiApplyProc();    break;
         }
@@ -3206,11 +3433,20 @@ static DWORD WINAPI Worker(LPVOID) {
             }
 
             const bool urgent = InterlockedExchange(&g_urgent, 0) != 0;
+            bool appliedNow = false;
             if (seq != g_applied || urgent || (g_dirty && nowTick - lastApplyTick >= 250)) {
                 if (SUCCEEDED(PostToUi(UiApply)) && g_uiDoneEvent) {
                     WaitForSingleObject(g_uiDoneEvent, 3000);
                 }
                 lastApplyTick = GetTickCount64();
+                appliedNow = true;
+            }
+            // 通知闪烁：帧率只更新自有图层透明度，不做全量扫描。
+            static ULONGLONG lastPulseTick = 0;
+            const bool pulseActive = InterlockedCompareExchange(&g_pulseActive, 0, 0) != 0;
+            if (pulseActive && !appliedNow && nowTick - lastPulseTick >= 40) {
+                PostToUi(UiPulse);
+                lastPulseTick = nowTick;
             }
             wasEnabled = true;
         } else if (wasEnabled || g_applied != 0) {
@@ -3258,7 +3494,7 @@ static DWORD WINAPI Worker(LPVOID) {
             staleLoops = 0;
         }
 
-        Sleep(120);
+        Sleep(InterlockedCompareExchange(&g_pulseActive, 0, 0) ? 40 : 120);
     }
 
     LogW(L"==== ShadeBar 载荷退出 ====");
