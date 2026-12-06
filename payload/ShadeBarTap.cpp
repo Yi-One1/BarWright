@@ -24,6 +24,7 @@
 #include <windows.ui.xaml.controls.h>
 #include <windows.ui.xaml.input.h>
 #include <windows.ui.xaml.media.h>
+#include <windows.ui.xaml.media.animation.h>
 #include <windows.foundation.collections.h>
 #include <winstring.h>
 #include <roapi.h>
@@ -827,6 +828,7 @@ static std::map<InstanceHandle, INT64> g_bgWatchToken;
 static bool ReadColorOfBrush(InstanceHandle brushH, unsigned* outArgb);
 static bool TaskButtonState(InstanceHandle bg, bool* hover, bool* active, bool* attention);
 static InstanceHandle TaskButtonOf(InstanceHandle h);
+static void YieldOtherFades(InstanceHandle keepBg);
 static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
                                std::vector<InstanceHandle>* out);
 static unsigned DesiredIconBg(InstanceHandle h, bool* haveState);
@@ -969,6 +971,9 @@ public:
                 }
             }
             g_hoverButtons[btn_] = true;
+            // 快速扫过时只留这一个：别的图层还在淡出的一律 25 ms 收干净。
+            auto bit = g_btnBg.find(btn_);
+            YieldOtherFades(bit == g_btnBg.end() ? 0 : bit->second);
         } else {
             g_hoverButtons.erase(btn_);
         }
@@ -1760,9 +1765,15 @@ struct IconPlate {
     Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> stroke;
     Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> sysBrush;
     unsigned sysOrig = 0;
-    // 屏幕上"现在"是什么颜色（含 alpha）。过渡从这里起步，也用它判断"目标有没有变"。
+    // 屏幕上"现在"是什么颜色（含 alpha）。用它判断"目标有没有变"。
     unsigned shownBg = 0;
     unsigned shownStroke = 0;
+    // 悬停/选中的过渡：颜色一次设好，只动 Opacity（XAML 独立动画，动画线程插值）。
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::Animation::IStoryboard> fadeSb;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::Animation::IDoubleAnimation> fadeAnim;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::Animation::ITimeline> fadeTimeline;
+    // 已经下达的 Opacity 目标；-1 表示"没在过渡"（刚被通知脉动接管或刚停）。
+    double targetOp = 0.0;
 };
 static std::map<InstanceHandle, IconPlate> g_plates;
 
@@ -1787,19 +1798,24 @@ static bool NewWinrtBrush(unsigned argb,
     return true;
 }
 
-// ---------------------------------------------------------------- 悬停落色
+// ---------------------------------------------------------------- 悬停过渡（XAML 原生动效）
 //
-// 曾经试过"软件补间"：主循环每 16 ms 投一帧，逐帧插值画刷颜色，做 70/55 ms 的
-// 渐入渐出。实测**必须放弃**（2026-12-07 验收：仍然卡顿）：
+// 走过两条弯路，都记在这里，别再回头：
+//   ① 软件补间 110/140 ms —— 验收"太慢"；
+//   ② 软件补间 70/55 ms + 抢占 + 可唤醒等待 —— 验收"还是卡顿"。
+// 根因不是参数：每帧一次跨 ABI 的 `put_Color` 会触发依赖属性变更与重绘，帧还要走
+// "主循环线程 → PostToUi → UI 线程"两跳，任务栏一忙就掉帧；explorer 按 vsync 出帧，
+// 手写补间也对不齐。系统原版顺滑，是因为它的过渡由 XAML 动画线程插值。
 //
-//   * 每帧都要跨 ABI 写一次 `put_Color`（触发依赖属性变更 + 重绘），背景与边框
-//     各一次，等于每帧两次属性系统往返；
-//   * 帧还要走"主循环线程 → PostToUi → UI 线程"两跳，任务栏一忙就掉帧；
-//   * explorer 按 vsync 出帧，软件补间很难与它对齐，看着就是"抖"。
+// 现在的做法与系统同源：**颜色一次设到位，过渡只动 `Opacity`**。
+// `DoubleAnimation` 动 Opacity 属于**独立动画**，在动画线程上插值，不占 UI 线程、
+// 不产生逐帧属性写。UI 线程只在状态变化时 `Begin()` 一次。
 //
-// 系统原版为什么顺？它的过渡是 XAML 动画（动画/合成线程驱动），不是逐帧写属性。
-// 这条链路做不到同等效果，于是改为**瞬时落色**：指针事件在 UI 线程到达时一次写完，
-// 零延迟、零逐帧开销，视觉上就是"立刻跟手"。
+// 与通知脉动的分工：两者都写 Opacity，不能同时动。进通知先 `Stop()` 交出控制权，
+// 退出通知后由过渡从"当前值"接着走（`From` 传 null，故中途反向也不会跳）。
+static const INT64 kFadeInTicks = 80 * 10000;   // 80 ms：进入
+static const INT64 kFadeOutTicks = 60 * 10000;  // 60 ms：离开（比进入快，扫过不拖尾）
+static const INT64 kFadeYieldTicks = 25 * 10000; // 25 ms：被新图标抢占时的收尾
 
 /// 写一层颜色，并记住"屏幕上现在是什么颜色"（下一拍比较是否需要重写）。
 static void ApplyPlateColors(IconPlate& p, unsigned bg, unsigned stroke) {
@@ -1809,10 +1825,137 @@ static void ApplyPlateColors(IconPlate& p, unsigned bg, unsigned stroke) {
     p.shownStroke = stroke;
 }
 
+/// double → IReference<double>：WinRT 的 DoubleAnimation.From/To 只收引用类型。
+static bool MakeDoubleRef(double v, ABI::Windows::Foundation::IReference<double>** out) {
+    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IPropertyValueStatics> pv;
+    if (FAILED(RoGetActivationFactory(
+            Microsoft::WRL::Wrappers::HStringReference(
+                L"Windows.Foundation.PropertyValue").Get(),
+            IID_PPV_ARGS(&pv))) ||
+        !pv) {
+        return false;
+    }
+    // 这个 SDK 的 CreateDouble 出参是 IInspectable**，再 QI 成 IReference<double>。
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(pv->CreateDouble(v, &insp)) || !insp) return false;
+    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IReference<double>> ref;
+    if (FAILED(insp.As(&ref)) || !ref) return false;
+    *out = ref.Detach();
+    return true;
+}
+
+/// 懒创建"只动 Opacity"的 Storyboard。失败返回 false，调用方回退成直落。
+static bool EnsureFadeObjects(IconPlate& p) {
+    if (p.fadeSb && p.fadeAnim && p.fadeTimeline) return true;
+    if (!p.ui) return false;
+    using Microsoft::WRL::Wrappers::HStringReference;
+    namespace Anim = ABI::Windows::UI::Xaml::Media::Animation;
+
+    HStringReference sbCls(L"Windows.UI.Xaml.Media.Animation.Storyboard");
+    HStringReference animCls(L"Windows.UI.Xaml.Media.Animation.DoubleAnimation");
+    Microsoft::WRL::ComPtr<IInspectable> sbInsp, animInsp;
+    if (FAILED(RoActivateInstance(sbCls.Get(), &sbInsp)) || !sbInsp) return false;
+    if (FAILED(RoActivateInstance(animCls.Get(), &animInsp)) || !animInsp) return false;
+    if (FAILED(sbInsp.As(&p.fadeSb)) || FAILED(animInsp.As(&p.fadeAnim))) return false;
+    // Duration / EasingFunction 挂在 ITimeline 上，不在 IDoubleAnimation 上。
+    if (FAILED(animInsp.As(&p.fadeTimeline)) || !p.fadeTimeline) return false;
+
+    // SetTarget 吃 ITimeline，Storyboard.Children 吃 Timeline（运行时类），两个都要。
+    Microsoft::WRL::ComPtr<Anim::ITimeline> animItl;
+    if (FAILED(animInsp.As(&animItl))) return false;
+    Microsoft::WRL::ComPtr<Anim::IStoryboardStatics> statics;
+    if (FAILED(RoGetActivationFactory(sbCls.Get(), IID_PPV_ARGS(&statics))) || !statics) {
+        return false;
+    }
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IDependencyObject> target;
+    if (FAILED(p.ui.As(&target)) || !target) return false;
+    if (FAILED(statics->SetTarget(animItl.Get(), target.Get()))) return false;
+    if (FAILED(statics->SetTargetProperty(animItl.Get(),
+                                          HStringReference(L"Opacity").Get()))) {
+        return false;
+    }
+
+    // 缓出二次曲线：起步快、收尾软，和系统观感一致。
+    Microsoft::WRL::ComPtr<IInspectable> easeInsp;
+    if (SUCCEEDED(RoActivateInstance(
+            HStringReference(L"Windows.UI.Xaml.Media.Animation.QuadraticEase").Get(),
+            &easeInsp)) &&
+        easeInsp) {
+        Microsoft::WRL::ComPtr<Anim::IEasingFunctionBase> easeBase;
+        if (SUCCEEDED(easeInsp.As(&easeBase)) && easeBase) {
+            easeBase->put_EasingMode(Anim::EasingMode_EaseOut);
+            p.fadeAnim->put_EasingFunction(easeBase.Get());
+        }
+    }
+
+    Microsoft::WRL::ComPtr<
+        ABI::Windows::Foundation::Collections::IVector<Anim::Timeline*>> kids;
+    if (FAILED(p.fadeSb->get_Children(&kids)) || !kids) return false;
+    // 特化后的 Append 参数被 AggregateType 映射成 ITimeline*。
+    if (FAILED(kids->Append(animItl.Get()))) return false;
+    return true;
+}
+
+/// 把这一层的 Opacity 过渡到 `target`（0~1）。`durTicks` 为 0 时按进入/离开默认时长。
+static void FadePlateTo(IconPlate& p, double target, INT64 durTicks = 0) {
+    if (!p.ui || target == p.targetOp) return;
+    if (!EnsureFadeObjects(p)) {
+        // 兜底：动画对象建不出来就直落，至少颜色与状态是对的。
+        p.ui->put_Opacity(target);
+        p.targetOp = target;
+        return;
+    }
+    // From 传 null：从"当前实际值"接着走，快速扫过时反向也不会跳。
+    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IReference<double>> toRef;
+    if (!MakeDoubleRef(target, &toRef)) {
+        p.ui->put_Opacity(target);
+        p.targetOp = target;
+        return;
+    }
+    p.fadeAnim->put_From(nullptr);
+    p.fadeAnim->put_To(toRef.Get());
+    ABI::Windows::UI::Xaml::Duration dur{};
+    dur.TimeSpan.Duration = durTicks ? durTicks
+                           : (target > 0.0 ? kFadeInTicks : kFadeOutTicks);
+    dur.Type = ABI::Windows::UI::Xaml::DurationType_TimeSpan;
+    p.fadeTimeline->put_Duration(dur);
+    p.fadeSb->Begin();
+    // 保险：Begin 之后再写一次本地值。动画正常时它被动画值覆盖（视觉仍是渐变）；
+    // 万一动画没跑（元素未渲染 / 被系统策略禁用），本地值保证状态正确，不会"看不见"。
+    p.ui->put_Opacity(target);
+    p.targetOp = target;
+}
+
+/// 交还 Opacity 控制权（通知脉动要用）。动画值优先于本地值，必须先停。
+static void StopPlateFade(IconPlate& p) {
+    // 先把本地值顶到 1：Stop 会让 Opacity 回到本地值，原来是 0 的话会闪一下再被脉动写回。
+    if (p.ui) p.ui->put_Opacity(1.0);
+    if (p.fadeSb) p.fadeSb->Stop();
+    p.targetOp = -1.0;
+}
+
+/// 快速扫过时只留"最后进入的那个"：别的图层还在淡出的一律压到 25 ms 收干净。
+static void YieldOtherFades(InstanceHandle keepBg) {
+    int yielded = 0;
+    for (auto& kv : g_plates) {
+        if (kv.first == keepBg || kv.second.targetOp <= 0.0) continue;
+        FadePlateTo(kv.second, 0.0, kFadeYieldTicks);
+        ++yielded;
+    }
+    if (yielded) {
+        static int yieldLog = 12;
+        if (yieldLog > 0) {
+            --yieldLog;
+            LogW(L"[Fade] 抢占：%d 个残影 25ms 收尾", yielded);
+        }
+    }
+}
+
 static void RemovePlate(InstanceHandle bgH) {
     auto it = g_plates.find(bgH);
     if (it == g_plates.end()) return;
     IconPlate& p = it->second;
+    StopPlateFade(p);
     // 还原系统高亮块和它的画刷原色。
     if (p.sysUi) {
         p.sysUi->put_Visibility(ABI::Windows::UI::Xaml::Visibility_Visible);
@@ -1899,7 +2042,10 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
         fe->put_HorizontalAlignment(ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch);
         fe->put_VerticalAlignment(ABI::Windows::UI::Xaml::VerticalAlignment_Stretch);
     }
+    // 初始不可见：进入悬停时由过渡淡入（首次就是悬停态也不会"先亮一下再消失"）。
     p->ui->put_IsHitTestVisible(FALSE);
+    p->ui->put_Opacity(0.0);
+    p->targetOp = 0.0;
 
     Microsoft::WRL::ComPtr<IInspectable> pinsp;
     if (FAILED(g_diag->GetIInspectableFromHandle(parentH, &pinsp)) || !pinsp) return false;
@@ -1945,7 +2091,7 @@ static bool PlateAttached(IconPlate& p) {
 }
 
 static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
-                        bool borderOn, bool active, bool bgOn) {
+                        bool borderOn, bool pulsing, bool bgOn) {
     InstanceHandle parent = 0;
     auto pit = g_parentMap.find(bgH);
     if (pit != g_parentMap.end()) parent = pit->second;
@@ -1976,10 +2122,23 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
 
     IconPlate& p = it->second;
     const unsigned stroke = borderOn ? strokeWant : 0u;
-    // 直接落到目标色：一次 put_Color，零逐帧开销。
-    // 只在"屏幕上确实不一样"时才写，避免每 250 ms 的全量扫描反复触发重绘。
-    if (want != p.shownBg || stroke != p.shownStroke) {
+    // 颜色一次设到位（不插值）：过渡只动 Opacity，避免逐帧写画刷。
+    // **只在目标态可见时才改颜色**——离开时若先把画刷设成全透明，Opacity 再淡出
+    // 就等于"瞬灭"，看不见过渡。不可见时保留旧色，靠 Opacity 归零藏起来。
+    const bool visible = ((want >> 24) & 0xFFu) > 0 || ((stroke >> 24) & 0xFFu) > 0;
+    if (visible && (want != p.shownBg || stroke != p.shownStroke)) {
         ApplyPlateColors(p, want, stroke);
+    }
+    // 通知态：Opacity 归脉动管，过渡不许插手。
+    if (pulsing) {
+        // 图层可能是刚建的（初始 Opacity=0）或刚被过渡让出来：先抬到 1 交给脉动，
+        // 否则第一拍会"看不见"，等下一个 40 ms 脉动帧才亮。
+        if (p.targetOp >= 0.0) {
+            if (p.ui) p.ui->put_Opacity(1.0);
+            p.targetOp = -1.0;
+        }
+    } else {
+        FadePlateTo(p, visible ? 1.0 : 0.0);
     }
     if (p.border) {
         p.border->put_BorderThickness(
@@ -2017,13 +2176,15 @@ static double PulseOpacity() {
 /// 把某个按钮的底色层纳入/移出闪烁集合。
 static void SyncPulse(InstanceHandle bgH, bool at) {
     if (at) {
+        // 动画值优先于本地值：不停掉我们的过渡，脉动写的 Opacity 会被压回去。
+        auto it = g_plates.find(bgH);
+        if (it != g_plates.end()) StopPlateFade(it->second);
         g_pulsing.insert(bgH);
     } else {
         g_pulsing.erase(bgH);
         g_lastPulseA.erase(bgH);
         g_nativeDyn.erase(bgH);
-        auto it = g_plates.find(bgH);
-        if (it != g_plates.end() && it->second.ui) it->second.ui->put_Opacity(1.0);
+        // 不写 Opacity：退出通知后由 UpdatePlate 的过渡从当前值接着走。
     }
     InterlockedExchange(&g_pulseActive, g_pulsing.empty() ? 0 : 1);
 }
@@ -2060,10 +2221,10 @@ static void UpdateButtonNow(InstanceHandle btn) {
     const unsigned strokeWant = !borderOn ? 0u
                              : sel ? ext.borderSelected
                                    : ext.borderHover;
-    // 通知态直接落色（闪烁不该被平滑糊掉），其余四态走短暂过渡。
-    UpdatePlate(bgH, want, strokeWant, borderOn, false, bgOn);
     g_bgTarget[bgH] = want;
+    // 先交接 Opacity 归谁管（通知脉动 / 过渡），再决定颜色与过渡目标。
     SyncPulse(bgH, bgOn && at);
+    UpdatePlate(bgH, want, strokeWant, borderOn, bgOn && at, bgOn);
 }
 
 /// 直接读系统底色当前的"闪烁强度"（0~1）；读不到返回 -1。
@@ -2650,10 +2811,9 @@ static void ApplyColors() {
                 const unsigned strokeWant = !borderOn ? 0u
                                          : sel ? ext.borderSelected
                                                : ext.borderHover;
-                // active 传 false：不再改系统共享画刷，避免串色到托盘。
-                UpdatePlate(e.handle, want, strokeWant, borderOn, false, bgOn);
                 g_bgTarget[e.handle] = want;
                 SyncPulse(e.handle, bgOn && at);
+                UpdatePlate(e.handle, want, strokeWant, borderOn, bgOn && at, bgOn);
 
                 // 验收辅助：四态变化时各打一行，便于对照"到底识别成了哪一态"。
                 static std::map<InstanceHandle, unsigned> lastState;
