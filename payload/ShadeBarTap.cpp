@@ -1784,6 +1784,8 @@ struct IconPlate {
     double targetOp = 0.0;
     // 上次校验"图层还在不在面板里"的时间：这个校验要遍历 children，不能每次悬停都做。
     ULONGLONG checkedAt = 0;
+    // 已下发的动画时长（100ns）：相同就不重复写属性。
+    INT64 lastDurTicks = -1;
 };
 static std::map<InstanceHandle, IconPlate> g_plates;
 
@@ -1823,8 +1825,8 @@ static bool NewWinrtBrush(unsigned argb,
 //
 // 与通知脉动的分工：两者都写 Opacity，不能同时动。进通知先 `Stop()` 交出控制权，
 // 退出通知后由过渡从"当前值"接着走（`From` 传 null，故中途反向也不会跳）。
-static const INT64 kFadeInTicks = 80 * 10000;   // 80 ms：进入
-static const INT64 kFadeOutTicks = 60 * 10000;  // 60 ms：离开（比进入快，扫过不拖尾）
+static const INT64 kFadeInTicks = 70 * 10000;   // 70 ms：进入
+static const INT64 kFadeOutTicks = 50 * 10000;  // 50 ms：离开（比进入快，扫过不拖尾）
 static const INT64 kFadeYieldTicks = 25 * 10000; // 25 ms：被新图标抢占时的收尾
 
 /// 写一层颜色，并记住"屏幕上现在是什么颜色"（下一拍比较是否需要重写）。
@@ -1836,22 +1838,25 @@ static void ApplyPlateColors(IconPlate& p, unsigned bg, unsigned stroke) {
 }
 
 /// double → IReference<double>：WinRT 的 DoubleAnimation.From/To 只收引用类型。
-static bool MakeDoubleRef(double v, ABI::Windows::Foundation::IReference<double>** out) {
-    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IPropertyValueStatics> pv;
-    if (FAILED(RoGetActivationFactory(
-            Microsoft::WRL::Wrappers::HStringReference(
-                L"Windows.Foundation.PropertyValue").Get(),
-            IID_PPV_ARGS(&pv))) ||
-        !pv) {
-        return false;
+static ABI::Windows::Foundation::IReference<double>* DoubleRef(double v) {
+    static Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IPropertyValueStatics> pv;
+    static Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IReference<double>> ref0, ref1;
+    if (!pv) {
+        if (FAILED(RoGetActivationFactory(
+                Microsoft::WRL::Wrappers::HStringReference(
+                    L"Windows.Foundation.PropertyValue").Get(),
+                IID_PPV_ARGS(&pv))) ||
+            !pv) {
+            return nullptr;
+        }
+        // 这个 SDK 的 CreateDouble 出参是 IInspectable**，再 QI 成 IReference<double>。
+        Microsoft::WRL::ComPtr<IInspectable> i0, i1;
+        if (FAILED(pv->CreateDouble(0.0, &i0)) || FAILED(pv->CreateDouble(1.0, &i1))) {
+            return nullptr;
+        }
+        if (FAILED(i0.As(&ref0)) || FAILED(i1.As(&ref1))) return nullptr;
     }
-    // 这个 SDK 的 CreateDouble 出参是 IInspectable**，再 QI 成 IReference<double>。
-    Microsoft::WRL::ComPtr<IInspectable> insp;
-    if (FAILED(pv->CreateDouble(v, &insp)) || !insp) return false;
-    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IReference<double>> ref;
-    if (FAILED(insp.As(&ref)) || !ref) return false;
-    *out = ref.Detach();
-    return true;
+    return v >= 1.0 ? ref1.Get() : ref0.Get();
 }
 
 /// 懒创建"只动 Opacity"的 Storyboard。失败返回 false，调用方回退成直落。
@@ -1885,10 +1890,11 @@ static bool EnsureFadeObjects(IconPlate& p) {
         return false;
     }
 
-    // 缓出二次曲线：起步快、收尾软，和系统观感一致。
+    // 缓出三次曲线：前段比二次更急（20 ms 就到一半亮度），尾段更软。
+    // 用户反馈"轻微不跟手"，加速前段是最直接的改法，又不至于变成硬切。
     Microsoft::WRL::ComPtr<IInspectable> easeInsp;
     if (SUCCEEDED(RoActivateInstance(
-            HStringReference(L"Windows.UI.Xaml.Media.Animation.QuadraticEase").Get(),
+            HStringReference(L"Windows.UI.Xaml.Media.Animation.CubicEase").Get(),
             &easeInsp)) &&
         easeInsp) {
         Microsoft::WRL::ComPtr<Anim::IEasingFunctionBase> easeBase;
@@ -1897,6 +1903,10 @@ static bool EnsureFadeObjects(IconPlate& p) {
             p.fadeAnim->put_EasingFunction(easeBase.Get());
         }
     }
+
+    // From 保持 null：动画从"当前实际值"接着走，快速扫过时反向也不会跳。
+    // 只设一次——它是持续属性，不需要每次过渡都重写。
+    p.fadeAnim->put_From(nullptr);
 
     Microsoft::WRL::ComPtr<
         ABI::Windows::Foundation::Collections::IVector<Anim::Timeline*>> kids;
@@ -1916,20 +1926,23 @@ static void FadePlateTo(IconPlate& p, double target, INT64 durTicks = 0) {
         p.targetOp = target;
         return;
     }
-    // From 传 null：从"当前实际值"接着走，快速扫过时反向也不会跳。
-    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IReference<double>> toRef;
-    if (!MakeDoubleRef(target, &toRef)) {
+    auto* toRef = DoubleRef(target);
+    if (!toRef) {
         p.ui->put_Opacity(target);
         p.targetOp = target;
         return;
     }
-    p.fadeAnim->put_From(nullptr);
-    p.fadeAnim->put_To(toRef.Get());
-    ABI::Windows::UI::Xaml::Duration dur{};
-    dur.TimeSpan.Duration = durTicks ? durTicks
-                           : (target > 0.0 ? kFadeInTicks : kFadeOutTicks);
-    dur.Type = ABI::Windows::UI::Xaml::DurationType_TimeSpan;
-    p.fadeTimeline->put_Duration(dur);
+    const INT64 wantDur = durTicks ? durTicks
+                         : (target > 0.0 ? kFadeInTicks : kFadeOutTicks);
+    p.fadeAnim->put_To(toRef);
+    // 时长只在变化时写：属性写也是跨 ABI 调用，扫过时每次都写就是白给的开销。
+    if (wantDur != p.lastDurTicks) {
+        ABI::Windows::UI::Xaml::Duration dur{};
+        dur.TimeSpan.Duration = wantDur;
+        dur.Type = ABI::Windows::UI::Xaml::DurationType_TimeSpan;
+        p.fadeTimeline->put_Duration(dur);
+        p.lastDurTicks = wantDur;
+    }
     p.fadeSb->Begin();
     // 保险：Begin 之后再写一次本地值。动画正常时它被动画值覆盖（视觉仍是渐变）；
     // 万一动画没跑（元素未渲染 / 被系统策略禁用），本地值保证状态正确，不会"看不见"。
@@ -2194,10 +2207,14 @@ static double PulseOpacity() {
 /// 把某个按钮的底色层纳入/移出闪烁集合。
 static void SyncPulse(InstanceHandle bgH, bool at) {
     if (at) {
-        // 动画值优先于本地值：不停掉我们的过渡，脉动写的 Opacity 会被压回去。
-        auto it = g_plates.find(bgH);
-        if (it != g_plates.end()) StopPlateFade(it->second);
-        g_pulsing.insert(bgH);
+        // **只接管一次**。早先每次都调 StopPlateFade（内部 put_Opacity(1.0) + Stop），
+        // 于是鼠标每划过通知图标一次，闪烁就被拉回满不透明一次——扫过去看着就是"卡住"。
+        if (!g_pulsing.count(bgH)) {
+            // 动画值优先于本地值：不停掉我们的过渡，脉动写的 Opacity 会被压回去。
+            auto it = g_plates.find(bgH);
+            if (it != g_plates.end()) StopPlateFade(it->second);
+            g_pulsing.insert(bgH);
+        }
     } else {
         g_pulsing.erase(bgH);
         g_lastPulseA.erase(bgH);
@@ -2727,14 +2744,22 @@ static void ApplyColors() {
                 bool wroteElem = false;
                 bool wroteBrush = false;
                 if (!selected && shared) {
-                    wroteElem = SetBrushProp(e.handle, L"Fill", shared);
-                    if (!wroteElem) {
-                        // 缓存的句柄可能在上一轮"关闭图标区"的还原后失效：
-                        // 丢弃重建一次再试，否则正常态会一直停在系统色，
-                        // 直到一次视觉状态切换触发整树重建才恢复。
-                        ResetSharedBrush();
-                        shared = EnsureSharedBrush(cmd.indicatorNormalColor);
-                        if (shared) wroteElem = SetBrushProp(e.handle, L"Fill", shared);
+                    // 已经是这个共享画刷就跳过写。SetProperty 幂等，但每条每次都写会拖慢
+                    // 一次全量扫描（实测 14 条各 4~6 ms），连带把悬停/通知的帧挤掉。
+                    // 共享画刷换色时元素自动跟着变，不需要重写。
+                    const InstanceHandle curFill = BrushHandleOfProp(e.handle, L"Fill");
+                    if (curFill && curFill == shared) {
+                        wroteElem = false;
+                    } else {
+                        wroteElem = SetBrushProp(e.handle, L"Fill", shared);
+                        if (!wroteElem) {
+                            // 缓存的句柄可能在上一轮"关闭图标区"的还原后失效：
+                            // 丢弃重建一次再试，否则正常态会一直停在系统色，
+                            // 直到一次视觉状态切换触发整树重建才恢复。
+                            ResetSharedBrush();
+                            shared = EnsureSharedBrush(cmd.indicatorNormalColor);
+                            if (shared) wroteElem = SetBrushProp(e.handle, L"Fill", shared);
+                        }
                     }
                     if (wroteElem) ++nShared;
                 } else {

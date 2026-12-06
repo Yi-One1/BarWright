@@ -72,9 +72,9 @@ def check_storyboard(text: str) -> list[str]:
         errs.append("缺少 FadePlateTo 过渡入口")
     if "put_From(nullptr)" not in text:
         errs.append("From 没有传 null（快速扫过时会跳变）")
-    # 缓动必须是缓出二次
-    if "QuadraticEase" not in text or "EasingMode_EaseOut" not in text:
-        errs.append("缺少缓出二次缓动")
+    # 缓动必须是缓出三次（前段更急，用户反馈"轻微不跟手"后从二次换的）
+    if "CubicEase" not in text or "EasingMode_EaseOut" not in text:
+        errs.append("缺少缓出三次缓动（CubicEase + EaseOut）")
     return errs
 
 
@@ -94,8 +94,13 @@ def check_semantics(text: str) -> list[str]:
         errs.append("找不到 SyncPulse")
     elif "StopPlateFade" not in m.group(1):
         errs.append("通知接管前没有停掉过渡动画（脉动会被动画值压回去）")
-    elif "put_Opacity(1.0)" in m.group(1).split("} else")[0]:
+    elif "->put_Opacity(1.0);" in m.group(1).split("} else")[0]:
+        # 只有真正的属性写才算（注释里提到 put_Opacity(1.0) 是说明文字）
         errs.append("通知接管时直接写 Opacity 而不停动画，会被覆盖")
+    # 脉动接管必须只做一次：每次指针事件都 StopPlateFade 会把闪烁拉回满不透明。
+    if "if (!g_pulsing.count(bgH))" not in flat:
+        errs.append("SyncPulse 每次都接管脉动（扫过通知图标时闪烁会被拉平）")
+
     # 抢占必须是 O(1)：只收上一个悬停图层。
     # 遍历全部图层的版本既慢，又会把选中/通知按下去（"选中闪一下"）。
     if "static void YieldPrevHover(" not in text:
