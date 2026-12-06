@@ -1785,6 +1785,17 @@ struct IconPlate {
     INT64 lastDurTicks = -1;
     // 这轮闪烁的起始时刻（0 = 没在闪）。用来在"闪够次数"后收尾。
     ULONGLONG pulseStart = 0;
+    // 布局取证（见 LogPlateGeom）：系统块的矩形必须在折叠它之前量，我们层的矩形
+    // 只能等布局跑完再量，所以分两处填、最后一次性打出来。
+    bool geomLogged = false;
+    bool geomValid = false;
+    int  geomTries = 0;
+    double geomSysX = 0, geomSysY = 0, geomSysW = 0, geomSysH = 0;   // 相对父容器
+    double geomParentW = 0, geomParentH = 0;
+    double geomSysMargin[4] = {0, 0, 0, 0};   // 左 上 右 下
+    double geomSysPad[4] = {0, 0, 0, 0};
+    double geomCorner = 0;
+    int    geomSysAlignH = -1, geomSysAlignV = -1;
 };
 static std::map<InstanceHandle, IconPlate> g_plates;
 
@@ -2029,6 +2040,57 @@ static void FmtLen(double v, wchar_t* out, size_t n) {
     }
 }
 
+/// 量一个元素相对参照元素的实际布局矩形（必须在 UI 线程调用）。
+///
+/// `ActualWidth/Height` 只说"元素多大"，说不出"它落在父容器的哪个位置"。两边的
+/// 尺寸一样、位置偏一格，视觉上同样是"错位"。所以取证要用 TransformToVisual 把
+/// 矩形换算到同一个坐标系里再比。
+static bool BoundsInParent(ABI::Windows::UI::Xaml::IFrameworkElement* e,
+                          ABI::Windows::UI::Xaml::IFrameworkElement* rel,
+                          ABI::Windows::Foundation::Rect* out) {
+    if (!e || !rel || !out) return false;
+    double w = 0.0, h = 0.0;
+    if (FAILED(e->get_ActualWidth(&w)) || FAILED(e->get_ActualHeight(&h))) return false;
+    // ABI 里 IFrameworkElement 与 IUIElement 之间没有继承关系（运行时才支持查询），
+    // 所以要做一次 QueryInterface 才能调 TransformToVisual。
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> self, other;
+    if (FAILED(e->QueryInterface(IID_PPV_ARGS(&self))) || !self) return false;
+    if (FAILED(rel->QueryInterface(IID_PPV_ARGS(&other))) || !other) return false;
+    ABI::Windows::Foundation::Rect local{};
+    local.Width = (FLOAT)w;
+    local.Height = (FLOAT)h;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IGeneralTransform> tr;
+    if (FAILED(self->TransformToVisual(other.Get(), &tr)) || !tr) return false;
+    return SUCCEEDED(tr->TransformBounds(local, out));
+}
+
+/// 把"系统块 vs 自建层"的布局矩形打成一行（每个图标一次）。
+static void LogPlateGeom(IconPlate& p, InstanceHandle bgH, double ourX, double ourY,
+                         double ourW, double ourH, double ourMargin[4], int ourAlignH,
+                         int ourAlignV) {
+    if (p.geomLogged) return;
+    p.geomLogged = true;
+    static int budget = 24;
+    if (budget <= 0) return;
+    --budget;
+    auto tn = g_typeMap.find(p.parent);
+    const wchar_t* pt = (tn != g_typeMap.end()) ? tn->second.c_str() : L"?";
+    auto nn = g_nameMap.find(p.parent);
+    const wchar_t* pn = (nn != g_nameMap.end()) ? nn->second.c_str() : L"";
+    LogW(L"[Geom] bg=0x%llX parent=%s/%s %.0fx%.0f", (unsigned long long)bgH, pt, pn,
+         p.geomParentW, p.geomParentH);
+    LogW(L"[Geom]   sys  rect=(%.1f,%.1f) %.1fx%.1f margin=%.1f,%.1f,%.1f,%.1f pad=%.1f,%.1f,%.1f,%.1f corner=%.1f align=%d/%d",
+         p.geomSysX, p.geomSysY, p.geomSysW, p.geomSysH, p.geomSysMargin[0],
+         p.geomSysMargin[1], p.geomSysMargin[2], p.geomSysMargin[3], p.geomSysPad[0],
+         p.geomSysPad[1], p.geomSysPad[2], p.geomSysPad[3], p.geomCorner,
+         p.geomSysAlignH, p.geomSysAlignV);
+    LogW(L"[Geom]   ours rect=(%.1f,%.1f) %.1fx%.1f margin=%.1f,%.1f,%.1f,%.1f align=%d/%d",
+         ourX, ourY, ourW, ourH, ourMargin[0], ourMargin[1], ourMargin[2], ourMargin[3],
+         ourAlignH, ourAlignV);
+    LogW(L"[Geom]   delta w=%+.1f h=%+.1f x=%+.1f y=%+.1f",
+         ourW - p.geomSysW, ourH - p.geomSysH, ourX - p.geomSysX, ourY - p.geomSysY);
+}
+
 /// 把系统高亮块的盒模型**整套**抄给自建层。
 ///
 /// 只抄 `Margin` + 强制 `Stretch` 是不够的（v1.11 及以前就是这么做的）：系统块如果是
@@ -2059,6 +2121,22 @@ static void CopyBoxModel(ABI::Windows::UI::Xaml::IFrameworkElement* src,
     if (SUCCEEDED(src->get_Margin(&t))) dst->put_Margin(t);
 
     if (srcBorder && dstBorder) {
+        // **视觉面积对齐（2026-12-07 验收）**：系统背景块的 BorderThickness 是 1px，
+        // 它的 Background 只画边框内侧，所以肉眼看到的块比布局盒小 2px；
+        // 我们这一层没有边框，背景会铺满整个布局盒，于是"总是比系统大一圈"。
+        // 像素实测：同一按钮、同一状态，系统 38px 高、我们 40px 高，四边各差 1px。
+        // 把这份边框厚度折算成外边距，视觉面积才和系统一致。
+        ABI::Windows::UI::Xaml::Thickness bt{};
+        if (SUCCEEDED(srcBorder->get_BorderThickness(&bt))) {
+            ABI::Windows::UI::Xaml::Thickness m{};
+            if (SUCCEEDED(dst->get_Margin(&m))) {
+                m.Left += bt.Left;
+                m.Top += bt.Top;
+                m.Right += bt.Right;
+                m.Bottom += bt.Bottom;
+                dst->put_Margin(m);
+            }
+        }
         // Border 的 Padding 对外层尺寸没有直接影响，但会影响我们画的内描边位置，
         // 一起抄保证圆角/描边落在与系统相同的像素上。
         if (SUCCEEDED(srcBorder->get_Padding(&t))) dstBorder->put_Padding(t);
@@ -2155,6 +2233,101 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
                 CopyBoxModel(sysFe.Get(), ourFe.Get(), sysAsBorder.Get(), p->border.Get());
             }
             LogBoxModel(bgH, sysFe.Get());
+            // ---- 布局取证（只读，不改任何布局）：趁系统块还没被折叠，把它相对父容器
+            // 的矩形、外边距、内边距、圆角全存下来，等我们层布局完再一起对比。
+            {
+                Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> parEl;
+                Microsoft::WRL::ComPtr<IInspectable> parInsp;
+                if (SUCCEEDED(g_diag->GetIInspectableFromHandle(parentH, &parInsp)) && parInsp) {
+                    parInsp.As(&parEl);
+                }
+                if (sysFe && parEl) {
+                    ABI::Windows::Foundation::Rect sr{};
+                    if (BoundsInParent(sysFe.Get(), parEl.Get(), &sr)) {
+                        p->geomValid = true;
+                        p->geomSysX = sr.X;
+                        p->geomSysY = sr.Y;
+                        p->geomSysW = sr.Width;
+                        p->geomSysH = sr.Height;
+                    }
+                    (void)parEl->get_ActualWidth(&p->geomParentW);
+                    (void)parEl->get_ActualHeight(&p->geomParentH);
+                }
+                ABI::Windows::UI::Xaml::Thickness mt{};
+                if (SUCCEEDED(sysFe->get_Margin(&mt))) {
+                    p->geomSysMargin[0] = mt.Left;
+                    p->geomSysMargin[1] = mt.Top;
+                    p->geomSysMargin[2] = mt.Right;
+                    p->geomSysMargin[3] = mt.Bottom;
+                }
+                ABI::Windows::UI::Xaml::HorizontalAlignment ha2 =
+                    ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch;
+                ABI::Windows::UI::Xaml::VerticalAlignment va2 =
+                    ABI::Windows::UI::Xaml::VerticalAlignment_Stretch;
+                (void)sysFe->get_HorizontalAlignment(&ha2);
+                (void)sysFe->get_VerticalAlignment(&va2);
+                p->geomSysAlignH = (int)ha2;
+                p->geomSysAlignV = (int)va2;
+                if (sysAsBorder) {
+                    ABI::Windows::UI::Xaml::Thickness pd{};
+                    if (SUCCEEDED(sysAsBorder->get_Padding(&pd))) {
+                        p->geomSysPad[0] = pd.Left;
+                        p->geomSysPad[1] = pd.Top;
+                        p->geomSysPad[2] = pd.Right;
+                        p->geomSysPad[3] = pd.Bottom;
+                    }
+                    ABI::Windows::UI::Xaml::CornerRadius cr2{};
+                    if (SUCCEEDED(sysAsBorder->get_CornerRadius(&cr2))) p->geomCorner = cr2.TopLeft;
+
+                    // 布局一样、看得见的色块却不一样大：那只可能是"渲染层"的属性在起作用。
+                    // 边框厚度会把背景挤到内圈（Border 的背景默认铺到边框外沿，但有些模板
+                    // 用厚边框 + 内缩来做出"留白"），裁剪会直接把超出部分切掉，缩放变换
+                    // 会让绘制结果小于布局尺寸。这三样都读出来。
+                    ABI::Windows::UI::Xaml::Thickness bt{};
+                    (void)sysAsBorder->get_BorderThickness(&bt);
+                    wchar_t clipText[48];
+                    wcscpy_s(clipText, L"none");
+                    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> sysEl2;
+                    if (SUCCEEDED(sysInsp.As(&sysEl2)) && sysEl2) {
+                        // 系统 XAML 的 Clip 只有矩形一种（这里按矩形取）。
+                        Microsoft::WRL::ComPtr<
+                            ABI::Windows::UI::Xaml::Media::IRectangleGeometry> rg;
+                        if (SUCCEEDED(sysEl2->get_Clip(&rg)) && rg) {
+                            ABI::Windows::Foundation::Rect ccr{};
+                            if (SUCCEEDED(rg->get_Rect(&ccr))) {
+                                swprintf_s(clipText, L"rect %.0fx%.0f@%.0f,%.0f",
+                                           ccr.Width, ccr.Height, ccr.X, ccr.Y);
+                            } else {
+                                wcscpy_s(clipText, L"other");
+                            }
+                        }
+                        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ITransform> rt;
+                        double sx = 1.0, sy = 1.0;
+                        if (SUCCEEDED(sysEl2->get_RenderTransform(&rt)) && rt) {
+                            Microsoft::WRL::ComPtr<
+                                ABI::Windows::UI::Xaml::Media::IScaleTransform> st;
+                            if (SUCCEEDED(rt.As(&st)) && st) {
+                                (void)st->get_ScaleX(&sx);
+                                (void)st->get_ScaleY(&sy);
+                            }
+                        }
+                        unsigned bgColor = 0;
+                        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bb;
+                        if (SUCCEEDED(sysAsBorder->get_Background(&bb)) && bb) {
+                            Microsoft::WRL::ComPtr<
+                                ABI::Windows::UI::Xaml::Media::ISolidColorBrush> sb;
+                            ABI::Windows::UI::Color cc{};
+                            if (SUCCEEDED(bb.As(&sb)) && sb && SUCCEEDED(sb->get_Color(&cc))) {
+                                bgColor = ((unsigned)cc.A << 24) | ((unsigned)cc.R << 16) |
+                                          ((unsigned)cc.G << 8) | (unsigned)cc.B;
+                            }
+                        }
+                        LogW(L"[GeomSrc] bg=0x%llX borderThk=%.1f,%.1f,%.1f,%.1f clip=%s scale=%.2f,%.2f bgColor=%08X",
+                             (unsigned long long)bgH, bt.Left, bt.Top, bt.Right, bt.Bottom,
+                             clipText, sx, sy, bgColor);
+                    }
+                }
+            }
             // 复制 Grid 行列占位（标签显示时按钮是多行布局，不复制会错位）。
             Microsoft::WRL::Wrappers::HStringReference gridCls(
                 L"Windows.UI.Xaml.Controls.Grid");
@@ -2228,6 +2401,7 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
                         bool borderOn, bool pulsing, bool bgOn) {
     // 取证期间全局冻结：系统块必须保持可见，否则它的动画不会跑（见"通知节奏实测"）。
     if (TraceFreeze()) return;
+
     InstanceHandle parent = 0;
     auto pit = g_parentMap.find(bgH);
     if (pit != g_parentMap.end()) parent = pit->second;
@@ -2265,6 +2439,51 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
     }
 
     IconPlate& p = it->second;
+    // ---- 布局取证：我们的层刚插进去时还没布局（Actual 是 0），等下一次进来再量。
+    // 只量一次；没布局好就等下一次（最多 40 次），成功就打一行对比日志。
+    if (!p.geomLogged && p.ui && p.geomTries < 40) {
+        ++p.geomTries;
+        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> ourFe;
+        p.ui.As(&ourFe);
+        double aw = 0.0, ah = 0.0;
+        if (ourFe) {
+            (void)ourFe->get_ActualWidth(&aw);
+            (void)ourFe->get_ActualHeight(&ah);
+        }
+        if (aw > 0.0 && ah > 0.0) {
+            Microsoft::WRL::ComPtr<IInspectable> parInsp;
+            Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> parEl;
+            if (SUCCEEDED(g_diag->GetIInspectableFromHandle(parent, &parInsp)) && parInsp) {
+                parInsp.As(&parEl);
+            }
+            double ox = 0.0, oy = 0.0;
+            ABI::Windows::Foundation::Rect orc{};
+            if (parEl && BoundsInParent(ourFe.Get(), parEl.Get(), &orc)) {
+                ox = orc.X;
+                oy = orc.Y;
+            }
+            double om[4] = {0, 0, 0, 0};
+            int oh = -1, ov = -1;
+            if (ourFe) {
+                ABI::Windows::UI::Xaml::Thickness mt{};
+                if (SUCCEEDED(ourFe->get_Margin(&mt))) {
+                    om[0] = mt.Left;
+                    om[1] = mt.Top;
+                    om[2] = mt.Right;
+                    om[3] = mt.Bottom;
+                }
+                ABI::Windows::UI::Xaml::HorizontalAlignment h =
+                    ABI::Windows::UI::Xaml::HorizontalAlignment_Stretch;
+                ABI::Windows::UI::Xaml::VerticalAlignment v =
+                    ABI::Windows::UI::Xaml::VerticalAlignment_Stretch;
+                (void)ourFe->get_HorizontalAlignment(&h);
+                (void)ourFe->get_VerticalAlignment(&v);
+                oh = (int)h;
+                ov = (int)v;
+            }
+            LogPlateGeom(p, bgH, ox, oy, aw, ah, om, oh, ov);
+        }
+    }
     const unsigned stroke = borderOn ? strokeWant : 0u;
     // 颜色一次设到位（不插值）：过渡只动 Opacity，避免逐帧写画刷。
     // **只在目标态可见时才改颜色**——离开时若先把画刷设成全透明，Opacity 再淡出

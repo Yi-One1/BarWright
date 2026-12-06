@@ -9,7 +9,12 @@
 2. 代码里**不许再出现**把对齐硬编码成 Stretch 的写法（那正是"大一圈"的来源）；
 3. 系统块不是 Stretch 时，要用它的**实测尺寸**兜底——我们这层没有子元素，
    Auto 会算成 0，背景会直接消失；
-4. 保留一条 `[Box]` 对照日志，方便验收时核对。
+4. **边框厚度要折算成外边距**（2026-12-07 第二次验收）：系统的背景块
+   `BorderThickness=1`，它的 Background 只画边框内侧，所以肉眼看到的块比布局盒
+   小 2px；我们这层没有边框，背景铺满布局盒，就会"总是比系统大一圈"。
+   像素实测同一按钮：系统 38px、我们 40px，四边各差 1px。这条必须锁死，
+   否则改动一次排版就可能悄悄退回去；
+5. 保留一条 `[Box]` 对照日志，方便验收时核对。
 
 只看源码文本。用法：python tools/check_plate_box.py
 """
@@ -36,6 +41,7 @@ REQUIRED_GETTERS = [
     "get_Margin",
     "get_Padding",
     "get_CornerRadius",
+    "get_BorderThickness",
 ]
 
 
@@ -71,6 +77,10 @@ def main() -> int:
     if "put_Width(actualW)" not in body or "put_Height(actualH)" not in body:
         FAILS.append("实测尺寸读到了但没有写回去")
 
+    # 边框厚度折算成外边距：背景只画边框内侧，不折算就会比系统大 2px
+    if not re.search(r"m\.Left\s*\+=\s*bt\.Left", body):
+        FAILS.append("没有把系统 BorderThickness 折算成外边距（背景会比系统大一圈）")
+
     # 对照日志
     if 'L"[Box]' not in text:
         FAILS.append("缺少 [Box] 对照日志")
@@ -83,6 +93,7 @@ def main() -> int:
     print("[PASS] 宽/高/最小/最大/对齐/内外边距/圆角 全部从系统块复制")
     print("[PASS] 没有硬编码 Stretch 对齐")
     print("[PASS] 非 Stretch 时用系统实测尺寸兜底")
+    print("[PASS] 边框厚度已折算成外边距（视觉面积与系统一致）")
     print("[PASS] 保留 [Box] 对照日志")
     print("RESULT: PASS")
     return 0
