@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-06（v1.10.0 收尾中）。
+> 最后更新：2026-12-06（v1.10.0 已发布）。
 > 本文件只保留“新开对话需要立刻知道”的内容；历史细节看 `CHANGELOG.md` 与 `git log`，
 > 需求基线看 `docs/01-requirements.md`，架构看 `docs/02-architecture.md`，改色机制看
 > `docs/03-recolor-mechanism.md`。
@@ -11,6 +11,9 @@
   同一个 Release。
 - 版本：**1.10.0**（上一版 v1.9.0，2026-12-02）。两产品一起出包，共 8 个发布资产
   （2 个便携 exe + 2 个安装器 + 4 个 SHA256）。
+- 发布：tag `v1.10.0`（commit `0a31353`）→
+  [Release v1.10.0](https://github.com/Yi-One1/BarWright/releases/tag/v1.10.0)，
+  8 个资产已上传；GitHub 页面显示时滤掉文件名中的中文，属正常现象。
 - 测试基线：`cargo test --release --workspace` = **394 passed / 0 failed / 1 ignored**
   （另 1 个文档测试）；`payload/build.sh` 编译通过；`barwright-app` release 构建通过。
 - 环境：Windows 11 26H2 Build 26300.9974，PowerShell 7，NSIS（`makensis`）。
@@ -76,8 +79,8 @@
 
 ## 4. 未完成的待办 / 已知限制
 
-- **发布收尾**：v1.10.0 的打包、tag、GitHub Release 与资产上传（本轮正在做）；
-  发布后把 README 顶部版本号/链接/体积替换为实际值。
+- **v1.10.0 发布已完成**：两产品打包（体积随影 3732480 B / 栏匠 3743744 B）、
+  打 tag `v1.10.0`、创建 GitHub Release 并上传 8 个资产；README 体积已替换为实测值。
 - **旧载荷热替换**：未实现；换载荷必须重启 explorer（预览脚本已自动化这一步）。
 - **隐藏标签 + 图标背景**：栏匠“隐藏标签”与任务按钮背景仍冲突，未改。
 - **托盘溢出面板**：`^` 弹出面板不接管，保持系统原样（有意为之）。
