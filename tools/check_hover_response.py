@@ -96,9 +96,23 @@ def check_semantics(text: str) -> list[str]:
         errs.append("通知接管前没有停掉过渡动画（脉动会被动画值压回去）")
     elif "put_Opacity(1.0)" in m.group(1).split("} else")[0]:
         errs.append("通知接管时直接写 Opacity 而不停动画，会被覆盖")
-    # 抢占：快速扫过只留一个
-    if "static void YieldOtherFades(" not in text:
-        errs.append("缺少抢占收尾")
+    # 抢占必须是 O(1)：只收上一个悬停图层。
+    # 遍历全部图层的版本既慢，又会把选中/通知按下去（"选中闪一下"）。
+    if "static void YieldPrevHover(" not in text:
+        errs.append("缺少抢占收尾（YieldPrevHover）")
+    if "for (auto& kv : g_plates)" in re.sub(r"\s+", " ", text):
+        # 允许出现在别处，但抢占函数体内不能有整表遍历
+        m = re.search(r"static void YieldPrevHover\(InstanceHandle newBg\)\s*\{(.*?)\n\}",
+                      text, re.S)
+        if m and "g_plates" in m.group(1) and "for (" in m.group(1):
+            errs.append("抢占函数在遍历全部图层（O(n) 且会误伤选中/通知）")
+    # 事件路径不许置 dirty：主循环会因此补一次全量扫描，把动画帧挤掉。
+    btn = re.search(r"class HoverButtonHandler.*?private:", text, re.S)
+    if btn and "InterlockedExchange(&g_dirty, 1)" in btn.group(0):
+        errs.append("指针回调仍在置 g_dirty（会触发全量扫描，扫过就卡）")
+    # 通知分类要走缓存，不在事件里反复读系统画刷
+    if "g_atCache" not in text:
+        errs.append("通知态没有缓存（指针事件每次都读系统画刷）")
     return errs
 
 

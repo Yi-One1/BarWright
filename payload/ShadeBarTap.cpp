@@ -801,6 +801,11 @@ static std::set<InstanceHandle> g_attentionBrushSet;
 // 悬停/通知检测改用"真实对象"：悬停靠按钮的 PointerEntered/Exited，
 // 通知靠 BackgroundElement 当前生效画刷的颜色分类（按对象地址记类别）。
 static std::map<InstanceHandle, bool> g_hoverButtons;      // TaskListButton → 指针是否在按钮上
+// 通知态缓存：分类要读系统画刷（多次 COM），指针事件里每次都读就是 1~3 ms 的固定开销。
+// 全量扫描负责刷新；事件路径直接读缓存。
+static std::map<InstanceHandle, bool> g_atCache;
+// 上一个悬停的背景元素：抢占用它定位，O(1)。
+static InstanceHandle g_lastHoverBg = 0;
 // 事件驱动重绘所需索引（全量扫描时刷新，指针/尺寸事件到来时立即使用）。
 static std::map<InstanceHandle, InstanceHandle> g_btnBg;   // TaskListButton → BackgroundElement
 static std::set<InstanceHandle> g_appButtons;              // TaskbarFrameRepeater 下的应用按钮
@@ -828,7 +833,7 @@ static std::map<InstanceHandle, INT64> g_bgWatchToken;
 static bool ReadColorOfBrush(InstanceHandle brushH, unsigned* outArgb);
 static bool TaskButtonState(InstanceHandle bg, bool* hover, bool* active, bool* attention);
 static InstanceHandle TaskButtonOf(InstanceHandle h);
-static void YieldOtherFades(InstanceHandle keepBg);
+static void YieldPrevHover(InstanceHandle newBg);
 static void BrushHandlesOfProp(InstanceHandle elem, const wchar_t* propName,
                                std::vector<InstanceHandle>* out);
 static unsigned DesiredIconBg(InstanceHandle h, bool* haveState);
@@ -973,7 +978,7 @@ public:
             g_hoverButtons[btn_] = true;
             // 快速扫过时只留这一个：别的图层还在淡出的一律 25 ms 收干净。
             auto bit = g_btnBg.find(btn_);
-            YieldOtherFades(bit == g_btnBg.end() ? 0 : bit->second);
+            YieldPrevHover(bit == g_btnBg.end() ? 0 : bit->second);
         } else {
             g_hoverButtons.erase(btn_);
         }
@@ -997,8 +1002,9 @@ public:
                 LogW(L"[Hover] 重绘耗时 %d us（>=3000 us 会看得出延迟）", us);
             }
         }
-        InterlockedExchange(&g_dirty, 1);
-        // 不再置 urgent：避免每次移动鼠标都触发全量扫描，事件路径已经完成重绘。
+        // 不置 g_dirty：主循环看到 dirty 会在 250 ms 内补一次全量扫描，
+        // 而一次全扫光"指示条"就要 30 ms 以上，悬停/通知的帧会被整段挤掉。
+        // 事件路径已经把该按钮重绘完了，不需要再扫。
         return S_OK;
     }
 private:
@@ -1145,6 +1151,8 @@ static void ResetTreeHandles() {
     g_appButtons.clear();
     g_selButtons.clear();
     g_attnSeenTick.clear();
+    g_atCache.clear();
+    g_lastHoverBg = 0;
     g_chevronHandle = 0;
     g_indSelState.clear();
     g_hoverActiveCache.clear();
@@ -1774,6 +1782,8 @@ struct IconPlate {
     Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::Animation::ITimeline> fadeTimeline;
     // 已经下达的 Opacity 目标；-1 表示"没在过渡"（刚被通知脉动接管或刚停）。
     double targetOp = 0.0;
+    // 上次校验"图层还在不在面板里"的时间：这个校验要遍历 children，不能每次悬停都做。
+    ULONGLONG checkedAt = 0;
 };
 static std::map<InstanceHandle, IconPlate> g_plates;
 
@@ -1898,7 +1908,8 @@ static bool EnsureFadeObjects(IconPlate& p) {
 
 /// 把这一层的 Opacity 过渡到 `target`（0~1）。`durTicks` 为 0 时按进入/离开默认时长。
 static void FadePlateTo(IconPlate& p, double target, INT64 durTicks = 0) {
-    if (!p.ui || target == p.targetOp) return;
+    // 抢占会传一个更短的时长，此时即使目标相同也要重新 Begin。
+    if (!p.ui || (target == p.targetOp && durTicks == 0)) return;
     if (!EnsureFadeObjects(p)) {
         // 兜底：动画对象建不出来就直落，至少颜色与状态是对的。
         p.ui->put_Opacity(target);
@@ -1934,21 +1945,20 @@ static void StopPlateFade(IconPlate& p) {
     p.targetOp = -1.0;
 }
 
-/// 快速扫过时只留"最后进入的那个"：别的图层还在淡出的一律压到 25 ms 收干净。
-static void YieldOtherFades(InstanceHandle keepBg) {
-    int yielded = 0;
-    for (auto& kv : g_plates) {
-        if (kv.first == keepBg || kv.second.targetOp <= 0.0) continue;
-        FadePlateTo(kv.second, 0.0, kFadeYieldTicks);
-        ++yielded;
-    }
-    if (yielded) {
-        static int yieldLog = 12;
-        if (yieldLog > 0) {
-            --yieldLog;
-            LogW(L"[Fade] 抢占：%d 个残影 25ms 收尾", yielded);
+/// 快速扫过时只让"最后进入的那个"亮：上一个悬停图层若正在淡出，压到 25 ms 收干净。
+///
+/// 只处理这一个（O(1)）。早先是遍历全部图层，两个毛病：① 每进一个图标就要对十几个图层
+/// 发 XAML 调用，扫过去就是几百次，肉眼可见地卡；② 会把**选中/通知**的图层也按下去
+/// （它们的 targetOp 不是 0，被强行淡出后要等下一次全量扫描才亮回来，表现为"选中闪一下"）。
+static void YieldPrevHover(InstanceHandle newBg) {
+    if (g_lastHoverBg && g_lastHoverBg != newBg) {
+        auto it = g_plates.find(g_lastHoverBg);
+        // targetOp == 0：它已经在往"不可见"走，可以安全地加速；选中/通知不会命中。
+        if (it != g_plates.end() && it->second.targetOp == 0.0) {
+            FadePlateTo(it->second, 0.0, kFadeYieldTicks);
         }
     }
+    g_lastHoverBg = newBg;
 }
 
 static void RemovePlate(InstanceHandle bgH) {
@@ -2098,10 +2108,18 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
     if (!parent) return;
 
     auto it = g_plates.find(bgH);
-    if (it != g_plates.end() &&
-        (it->second.parent != parent || !PlateAttached(it->second))) {
-        RemovePlate(bgH);
-        it = g_plates.end();
+    if (it != g_plates.end()) {
+        const ULONGLONG nowTick = GetTickCount64();
+        const bool parentChanged = it->second.parent != parent;
+        // PlateAttached 要取 children 再 IndexOf，每次悬停都做是白给的开销；
+        // 父级没变时 2 秒校验一次足够发现"图层被系统清掉"。
+        if (parentChanged || nowTick - it->second.checkedAt > 2000) {
+            it->second.checkedAt = nowTick;
+            if (parentChanged || !PlateAttached(it->second)) {
+                RemovePlate(bgH);
+                it = g_plates.end();
+            }
+        }
     }
     if (it == g_plates.end()) {
         IconPlate plate;
@@ -2202,7 +2220,14 @@ static void UpdateButtonNow(InstanceHandle btn) {
     const bool hv = g_hoverButtons.count(btn) > 0;
     const bool sel = g_selButtons.count(btn) > 0;
     bool at = false;
-    ClassifyIconBg(bgH, nullptr, &at);
+    auto atIt = g_atCache.find(bgH);
+    if (atIt != g_atCache.end()) {
+        at = atIt->second;
+    } else {
+        // 第一次见这个背景：分类一次并记住，之后靠全量扫描刷新。
+        ClassifyIconBg(bgH, nullptr, &at);
+        g_atCache[bgH] = at;
+    }
     const bool bgGate = (ext.flags & 2u) != 0;
     const bool bgOn = (mask & kMaskHover) != 0 && bgGate;
     const bool borderOn = (mask & kMaskBorder) && (ext.flags & 1u) && (hv || sel) && !at;
@@ -2786,6 +2811,7 @@ static void ApplyColors() {
             const bool hv = btn && g_hoverButtons.count(btn) > 0;
             bool at = false;
             ClassifyIconBg(e.handle, nullptr, &at);
+            g_atCache[e.handle] = at;
 
 #if SHADEBAR_DIAG_BUILD
             // 取证构建：完整转储元素/属性链/四态画刷，不写任何颜色。
@@ -3013,6 +3039,8 @@ static void RestoreAll() {
     g_appButtons.clear();
     g_selButtons.clear();
     g_attnSeenTick.clear();
+    g_atCache.clear();
+    g_lastHoverBg = 0;
     LogW(L"[Restore] restored=%d (cache t=%08X d=%08X g=%08X n=%08X s=%08X) "
          L"选中层=%d 正常层=%d 画刷表=%d/%d 悬停=%d 自建=%d 边框=%d",
          n, g_restore.time, g_restore.date, g_restore.tray,
