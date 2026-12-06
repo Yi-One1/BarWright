@@ -1,0 +1,146 @@
+<#
+Preview launcher: start the tray app inside a kill-on-close job and stream its runtime log.
+
+Closing the console window (or stopping this script) closes the job handle, which
+terminates the app. This makes "close the cmd window" also exit the app.
+
+The app writes its data next to the exe in portable/preview mode, or under
+LOCALAPPDATA when installed, so the newest existing runtime log is followed.
+
+Pure ASCII on purpose: Windows PowerShell 5.1 mis-decodes non-ASCII without a BOM.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$Exe,
+    [Parameter(Mandatory = $true)][string]$LogName
+)
+
+$ErrorActionPreference = 'Stop'
+
+$exeDir = Split-Path -Parent $Exe
+$candidates = @(
+    (Join-Path $exeDir ('data\' + $LogName)),
+    (Join-Path $env:LOCALAPPDATA ('ShadeBar\' + $LogName)),
+    (Join-Path $env:LOCALAPPDATA ('BarWright\' + $LogName))
+)
+$existing = @($candidates | Where-Object { Test-Path -LiteralPath $_ })
+if ($existing.Count -gt 0) {
+    $log = @($existing | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending)[0]
+} else {
+    $log = $candidates[0]
+}
+$logDir = Split-Path -Parent $log
+if (-not (Test-Path -LiteralPath $logDir)) {
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+}
+if (-not (Test-Path -LiteralPath $log)) {
+    New-Item -ItemType File -Force -Path $log | Out-Null
+}
+
+# Kill-on-job-close: when this PowerShell process dies (console closed, Ctrl+C),
+# the OS closes the job handle and terminates every process assigned to it.
+Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class PreviewJob
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+    private const int JobObjectExtendedLimitInformation = 9;
+
+    public static IntPtr CreateKillOnClose()
+    {
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) { throw new Win32Exception(); }
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        int length = Marshal.SizeOf(info);
+        IntPtr buffer = Marshal.AllocHGlobal(length);
+        try
+        {
+            Marshal.StructureToPtr(info, buffer, false);
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, buffer, (uint)length))
+            {
+                throw new Win32Exception();
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+        return job;
+    }
+
+    public static void Assign(IntPtr job, IntPtr process)
+    {
+        if (!AssignProcessToJobObject(job, process)) { throw new Win32Exception(); }
+    }
+}
+"@
+
+$job = [PreviewJob]::CreateKillOnClose()
+$app = Start-Process -FilePath $Exe -ArgumentList '--main' -PassThru
+if (-not $app.HasExited) {
+    [PreviewJob]::Assign($job, $app.Handle)
+}
+
+Write-Host ''
+Write-Host "Runtime log: $log"
+Write-Host "Started PID $($app.Id). Close this window to stop the app."
+Write-Host '---- live runtime log ----'
+Write-Host ''
+
+try {
+    Get-Content -LiteralPath $log -Encoding UTF8 -Wait -Tail 20
+}
+finally {
+    if (-not $app.HasExited) {
+        try { $app.Kill() } catch { }
+    }
+}
