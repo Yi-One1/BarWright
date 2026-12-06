@@ -57,6 +57,19 @@
   ⑥ **过渡路径去固定开销**——`0.0`/`1.0` 两个 `IReference<double>` 预建并缓存（原来每次
     `RoGetActivationFactory` + 建对象）；`From` 只在创建时设一次；`Duration` 只在变化时写。
   ⑦ 时长与曲线微调：进入 80→70 ms、离开 60→50 ms，缓动 `QuadraticEase`→`CubicEase`。
+- **第三轮追加（同日）**：验收仍报"扫过时通知变卡、悬停轻微不跟手"，继续收缩 UI 线程负载：
+  ⑧ **通知闪烁改成 XAML 往复动画**（`AutoReverse` + `RepeatBehavior.Forever`，单程 500 ms、
+    低端 0.3）。原做法每 40 ms 采样系统 alpha 再写 `Opacity`：只有 25 fps，且每帧读系统画刷
+    要 5~6 次 COM、全在 UI 线程上，鼠标扫过时这些帧被挤掉 —— 这才是"扫过时通知明显更卡"的
+    根因。现在 `UiPulseProc` / `ReadSystemBgAlpha` / `g_pulseActive` / `UiPulse` 全部删除，
+    主循环统一 `Sleep(120)`，不再为脉动每 40 ms 醒一次。
+  ⑨ 悬停与通知共用同一条 Storyboard：靠 `Stop()` + 改 `AutoReverse`/`RepeatBehavior` 在
+    "一次性过渡"与"往复闪烁"之间切换，不额外占资源。
+- **关于"能否直接改系统原生背景色"的结论（2026-12-07 取证）**：不行。`payload.log` 里同一
+  背景元素悬停时 `argb=B3FFFFFF`、离开时 `80FFFFFF` —— 系统每次状态变化都把**整个 Color**
+  （白 + 不同 alpha）重写一遍，动画值优先于本地值，我们写进去的 RGB 会被立刻覆盖；而且那
+  个画刷对象跨元素共享（托盘、`^` 都在用），改一次会连它们一起变色。自建层是唯一同时满足
+  "可自定义颜色"和"不串色"的做法。
 
 ### 2.1 v1.11.0（本版）
 

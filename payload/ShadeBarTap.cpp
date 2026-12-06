@@ -811,9 +811,6 @@ static std::map<InstanceHandle, InstanceHandle> g_btnBg;   // TaskListButton →
 static std::set<InstanceHandle> g_appButtons;              // TaskbarFrameRepeater 下的应用按钮
 static std::set<InstanceHandle> g_selButtons;              // 当前选中按钮（指示条宽度 >= 10）
 static std::set<InstanceHandle> g_pulsing;                 // 正在按通知节奏闪烁的底色层
-static std::map<InstanceHandle, double> g_lastPulseA;     // 上一帧读到/用到的透明度
-static std::set<InstanceHandle> g_nativeDyn;              // 系统 alpha 确实在变化的层
-static volatile LONG g_pulseActive = 0;
 // 最近一次看到"通知暖红底色"的时间：系统换画刷的短暂空档里继续算通知。
 static std::map<InstanceHandle, ULONGLONG> g_attnSeenTick;
 
@@ -1144,9 +1141,6 @@ static void ResetTreeHandles() {
     DropAllButtonWatches();
     DropAllIndicatorWatches();
     g_pulsing.clear();
-    g_lastPulseA.clear();
-    g_nativeDyn.clear();
-    InterlockedExchange(&g_pulseActive, 0);
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
@@ -1840,7 +1834,7 @@ static void ApplyPlateColors(IconPlate& p, unsigned bg, unsigned stroke) {
 /// double → IReference<double>：WinRT 的 DoubleAnimation.From/To 只收引用类型。
 static ABI::Windows::Foundation::IReference<double>* DoubleRef(double v) {
     static Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IPropertyValueStatics> pv;
-    static Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IReference<double>> ref0, ref1;
+    static Microsoft::WRL::ComPtr<ABI::Windows::Foundation::IReference<double>> ref0, refLow, ref1;
     if (!pv) {
         if (FAILED(RoGetActivationFactory(
                 Microsoft::WRL::Wrappers::HStringReference(
@@ -1850,13 +1844,19 @@ static ABI::Windows::Foundation::IReference<double>* DoubleRef(double v) {
             return nullptr;
         }
         // 这个 SDK 的 CreateDouble 出参是 IInspectable**，再 QI 成 IReference<double>。
-        Microsoft::WRL::ComPtr<IInspectable> i0, i1;
-        if (FAILED(pv->CreateDouble(0.0, &i0)) || FAILED(pv->CreateDouble(1.0, &i1))) {
+        // 过渡只用 0/1；通知闪烁的低端用 0.3。三个值预建，事件路径上不再创建对象。
+        Microsoft::WRL::ComPtr<IInspectable> i0, iLow, i1;
+        if (FAILED(pv->CreateDouble(0.0, &i0)) || FAILED(pv->CreateDouble(0.3, &iLow)) ||
+            FAILED(pv->CreateDouble(1.0, &i1))) {
             return nullptr;
         }
-        if (FAILED(i0.As(&ref0)) || FAILED(i1.As(&ref1))) return nullptr;
+        if (FAILED(i0.As(&ref0)) || FAILED(iLow.As(&refLow)) || FAILED(i1.As(&ref1))) {
+            return nullptr;
+        }
     }
-    return v >= 1.0 ? ref1.Get() : ref0.Get();
+    if (v >= 1.0) return ref1.Get();
+    if (v <= 0.0) return ref0.Get();
+    return refLow.Get();
 }
 
 /// 懒创建"只动 Opacity"的 Storyboard。失败返回 false，调用方回退成直落。
@@ -2197,31 +2197,67 @@ static bool IsAppButton(InstanceHandle btn) {
     return false;
 }
 
-/// 通知闪烁节奏：系统原生的透明端约为 0x48/0xFF ≈ 0.282，周期约 1 s。
-static double PulseOpacity() {
-    const double phase = (double)(GetTickCount64() % 1000ULL) / 1000.0;
-    const double wave = 0.5 - 0.5 * cos(phase * 6.28318530717958647692);
-    return 0.282 + (1.0 - 0.282) * wave;
+// 通知闪烁：交给 XAML 往复动画（动画线程 60 fps），**不再逐帧读系统 alpha 再写回**。
+//
+// 原来的做法是每 40 ms 采样一次系统画刷 alpha 写自身 Opacity，两个毛病：
+//   ① 只有 25 fps，本身就有"阶跃感"；
+//   ② 每帧要读系统画刷（5~6 次 COM）+ 写 Opacity，全在 UI 线程上。鼠标扫过图标时
+//      这些帧会被事件挤掉，看起来就是"通知变得明显更卡"。
+static const double kPulseLow = 0.3;                  // 系统原生透明端约 0.282
+static const INT64 kPulseHalfTicks = 500 * 10000;     // 单程 500 ms → 整周期 1 s
+
+/// 开始闪烁：复用同一个 Storyboard，改成"往复 + 永远重复"。
+static void StartPulse(IconPlate& p) {
+    if (!EnsureFadeObjects(p)) {
+        if (p.ui) p.ui->put_Opacity(1.0);
+        p.targetOp = -1.0;
+        return;
+    }
+    p.fadeSb->Stop();
+    p.fadeAnim->put_From(DoubleRef(kPulseLow));
+    p.fadeAnim->put_To(DoubleRef(1.0));
+    p.fadeTimeline->put_AutoReverse(TRUE);
+    ABI::Windows::UI::Xaml::Media::Animation::RepeatBehavior rb{};
+    rb.Count = 0.0;
+    rb.Type = ABI::Windows::UI::Xaml::Media::Animation::RepeatBehaviorType_Forever;
+    p.fadeTimeline->put_RepeatBehavior(rb);
+    ABI::Windows::UI::Xaml::Duration dur{};
+    dur.TimeSpan.Duration = kPulseHalfTicks;
+    dur.Type = ABI::Windows::UI::Xaml::DurationType_TimeSpan;
+    p.fadeTimeline->put_Duration(dur);
+    p.fadeSb->Begin();
+    if (p.ui) p.ui->put_Opacity(1.0);   // 保险：动画没跑起来时至少是可见的
+    p.targetOp = -1.0;
 }
 
-/// 把某个按钮的底色层纳入/移出闪烁集合。
+/// 停止闪烁：把 Storyboard 改回"一次性过渡"的形态，交给 UpdatePlate 继续。
+static void StopPulse(IconPlate& p) {
+    if (p.fadeSb) p.fadeSb->Stop();
+    p.fadeAnim->put_From(nullptr);
+    p.fadeTimeline->put_AutoReverse(FALSE);
+    ABI::Windows::UI::Xaml::Media::Animation::RepeatBehavior rb{};
+    rb.Count = 1.0;
+    rb.Type = ABI::Windows::UI::Xaml::Media::Animation::RepeatBehaviorType_Count;
+    p.fadeTimeline->put_RepeatBehavior(rb);
+    p.lastDurTicks = -1;                // 强制下次重设时长
+    if (p.ui) p.ui->put_Opacity(1.0);
+    p.targetOp = -1.0;
+}
+
+/// 把某个按钮的底色层纳入/移出闪烁集合。只做一次，重复调用不碰 Opacity。
 static void SyncPulse(InstanceHandle bgH, bool at) {
     if (at) {
-        // **只接管一次**。早先每次都调 StopPlateFade（内部 put_Opacity(1.0) + Stop），
-        // 于是鼠标每划过通知图标一次，闪烁就被拉回满不透明一次——扫过去看着就是"卡住"。
         if (!g_pulsing.count(bgH)) {
-            // 动画值优先于本地值：不停掉我们的过渡，脉动写的 Opacity 会被压回去。
             auto it = g_plates.find(bgH);
-            if (it != g_plates.end()) StopPlateFade(it->second);
+            if (it != g_plates.end()) StartPulse(it->second);
             g_pulsing.insert(bgH);
         }
     } else {
-        g_pulsing.erase(bgH);
-        g_lastPulseA.erase(bgH);
-        g_nativeDyn.erase(bgH);
-        // 不写 Opacity：退出通知后由 UpdatePlate 的过渡从当前值接着走。
+        if (g_pulsing.erase(bgH)) {
+            auto it = g_plates.find(bgH);
+            if (it != g_plates.end()) StopPulse(it->second);
+        }
     }
-    InterlockedExchange(&g_pulseActive, g_pulsing.empty() ? 0 : 1);
 }
 
 /// 在事件回调（UI 线程）里立即重绘一个按钮，不走 250 ms 全量扫描。
@@ -2267,49 +2303,6 @@ static void UpdateButtonNow(InstanceHandle btn) {
     // 先交接 Opacity 归谁管（通知脉动 / 过渡），再决定颜色与过渡目标。
     SyncPulse(bgH, bgOn && at);
     UpdatePlate(bgH, want, strokeWant, borderOn, bgOn && at, bgOn);
-}
-
-/// 直接读系统底色当前的"闪烁强度"（0~1）；读不到返回 -1。
-/// 系统可能把通知动画做在画刷 Color.A 上，也可能做在元素 Opacity 上，两者都读。
-static double ReadSystemBgAlpha(InstanceHandle bgH) {
-    Microsoft::WRL::ComPtr<IInspectable> insp;
-    if (!g_diag || FAILED(g_diag->GetIInspectableFromHandle(bgH, &insp)) || !insp) return -1.0;
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Controls::IBorder> border;
-    if (FAILED(insp.As(&border)) || !border) return -1.0;
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::IBrush> bg;
-    if (FAILED(border->get_Background(&bg)) || !bg) return -1.0;
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::Media::ISolidColorBrush> brush;
-    if (FAILED(bg.As(&brush)) || !brush) return -1.0;
-    ABI::Windows::UI::Color c{};
-    if (FAILED(brush->get_Color(&c))) return -1.0;
-    double a = (double)c.A / 255.0;
-    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IUIElement> ui;
-    if (SUCCEEDED(insp.As(&ui)) && ui) {
-        double op = 1.0;
-        if (SUCCEEDED(ui->get_Opacity(&op))) a *= op;
-    }
-    return a;
-}
-
-/// 通知闪烁帧：只改自有图层透明度，不做全量扫描。
-static void UiPulseProc() {
-    if (!InterlockedCompareExchange(&g_pulseActive, 0, 0)) return;
-    const double fallback = PulseOpacity();
-    for (InstanceHandle h : g_pulsing) {
-        double a = ReadSystemBgAlpha(h);
-        if (a >= 0.0) {
-            auto last = g_lastPulseA.find(h);
-            if (last != g_lastPulseA.end() && fabs(a - last->second) > 0.004)
-                g_nativeDyn.insert(h);
-            g_lastPulseA[h] = a;
-            // 系统 alpha 确实在脉动时用它的节奏；否则退回复刻节奏。
-            if (!g_nativeDyn.count(h)) a = -1.0;
-        }
-        if (a < 0.0) a = fallback;
-        if (a > 1.0) a = 1.0;
-        auto it = g_plates.find(h);
-        if (it != g_plates.end() && it->second.ui) it->second.ui->put_Opacity(a);
-    }
 }
 
 // 旧的"改系统画刷/自建画刷"实现已由上面的 IconPlate 自有图层取代：
@@ -2895,7 +2888,6 @@ static void ApplyColors() {
             if (!bgElems.count(kv.first)) stale.push_back(kv.first);
         }
         for (InstanceHandle h : stale) { RemovePlate(h); g_pulsing.erase(h); }
-        InterlockedExchange(&g_pulseActive, g_pulsing.empty() ? 0 : 1);
         // 兼容旧版本可能残留的系统画刷染色记录。
         if (mask & kMaskHover) {
             for (auto it = g_hoverBrushOrig.begin(); it != g_hoverBrushOrig.end();) {
@@ -2911,10 +2903,7 @@ static void ApplyColors() {
         g_hoverBrushSet.clear();
         g_attentionBrushSet.clear();
         g_pulsing.clear();
-        g_lastPulseA.clear();
-        g_nativeDyn.clear();
         g_attnSeenTick.clear();
-        InterlockedExchange(&g_pulseActive, 0);
         g_appButtons.clear();
         g_btnBg.clear();
         g_selButtons.clear();
@@ -3057,9 +3046,6 @@ static void RestoreAll() {
     DropAllButtonWatches();
     DropAllIndicatorWatches();
     g_pulsing.clear();
-    g_lastPulseA.clear();
-    g_nativeDyn.clear();
-    InterlockedExchange(&g_pulseActive, 0);
     g_btnBg.clear();
     g_appButtons.clear();
     g_selButtons.clear();
@@ -3346,7 +3332,7 @@ static void UiLabelsProc() {
 /// UI 线程上要执行的动作。原来只有 apply/restore 两态，退位退订是第三态；
 /// 用 bool 已经表达不清，改枚举。poll 只读状态、发现变化才让主循环应用。
 /// probe 是冷开机取证的只读探针，默认不触发。labels 只写 Visibility。
-enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5, UiPulse = 6 };
+enum UiOp { UiApply = 0, UiRestore = 1, UiUnadvise = 2, UiPoll = 3, UiProbe = 4, UiLabels = 5 };
 
 class DispatchedHandler final : public ABI::Windows::UI::Core::IDispatchedHandler {
 public:
@@ -3376,7 +3362,6 @@ public:
         case UiPoll:     UiPollProc();     break;
         case UiProbe:    UiProbeProc();    break;
         case UiLabels:   UiLabelsProc();   break;
-        case UiPulse:    UiPulseProc();    break;
         case UiApply:
         default:         UiApplyProc();    break;
         }
@@ -3807,13 +3792,6 @@ static DWORD WINAPI Worker(LPVOID) {
                 lastApplyTick = GetTickCount64();
                 appliedNow = true;
             }
-            // 通知闪烁：帧率只更新自有图层透明度，不做全量扫描。
-            static ULONGLONG lastPulseTick = 0;
-            const bool pulseActive = InterlockedCompareExchange(&g_pulseActive, 0, 0) != 0;
-            if (pulseActive && !appliedNow && nowTick - lastPulseTick >= 40) {
-                PostToUi(UiPulse);
-                lastPulseTick = nowTick;
-            }
             wasEnabled = true;
         } else if (wasEnabled || g_applied != 0) {
             if (SUCCEEDED(PostToUi(UiRestore)) && g_uiDoneEvent) {
@@ -3862,7 +3840,7 @@ static DWORD WINAPI Worker(LPVOID) {
 
         // 空闲时不空转：通知闪烁 40 ms 一拍，其余 120 ms。
         // 悬停已改为事件里瞬时落色，不再需要为补间叫醒主循环。
-        Sleep(InterlockedCompareExchange(&g_pulseActive, 0, 0) ? 40 : 120);
+        Sleep(120);
     }
 
     LogW(L"==== ShadeBar 载荷退出 ====");

@@ -92,11 +92,16 @@ def check_semantics(text: str) -> list[str]:
     m = re.search(r"static void SyncPulse\(InstanceHandle bgH, bool at\)\s*\{(.*?)\n\}", text, re.S)
     if not m:
         errs.append("找不到 SyncPulse")
-    elif "StopPlateFade" not in m.group(1):
-        errs.append("通知接管前没有停掉过渡动画（脉动会被动画值压回去）")
-    elif "->put_Opacity(1.0);" in m.group(1).split("} else")[0]:
-        # 只有真正的属性写才算（注释里提到 put_Opacity(1.0) 是说明文字）
-        errs.append("通知接管时直接写 Opacity 而不停动画，会被覆盖")
+    elif "StartPulse" not in m.group(1) or "StopPulse" not in m.group(1):
+        errs.append("SyncPulse 没有走 StartPulse/StopPulse")
+    elif "->put_Opacity(1.0);" in m.group(1):
+        errs.append("通知接管时直接写 Opacity（应由 StartPulse 统一处理）")
+    # 闪烁必须是 XAML 往复动画：AutoReverse + Forever
+    if "put_AutoReverse(TRUE)" not in text or "RepeatBehaviorType_Forever" not in text:
+        errs.append("通知闪烁没有用往复动画（AutoReverse + Forever）")
+    # 不许再有逐帧采样系统 alpha 的逻辑
+    if "ReadSystemBgAlpha" in text:
+        errs.append("仍在逐帧读系统 alpha（会占 UI 线程，扫过时通知会卡）")
     # 脉动接管必须只做一次：每次指针事件都 StopPlateFade 会把闪烁拉回满不透明。
     if "if (!g_pulsing.count(bgH))" not in flat:
         errs.append("SyncPulse 每次都接管脉动（扫过通知图标时闪烁会被拉平）")
