@@ -3743,6 +3743,16 @@ static bool InitTap() {
             LogW(L"[Init] 端点 %s hr=0x%08X", ctx.name, (unsigned)lastHr);
         }
         if (lastHr == E_ACCESSDENIED) { LogW(L"[Init] 席位被拒 (E_ACCESSDENIED)"); return false; }
+        // ERROR_NOT_FOUND = XAML 诊断端点还不存在（explorer 刚重启、任务栏 XAML 没建好）。
+        // 这时 60 个槽位**全都会**返回同一个错，扫完只是白等 30 秒（60 × Sleep(500)）。
+        // 立刻交回外层：外层以 300 ms 的快轮询重试，端点一出现就能连上。
+        if (lastHr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
+            static int notFoundLog = 0;
+            if (++notFoundLog <= 3 || (notFoundLog % 20) == 0) {
+                LogW(L"[Init] XAML 未就绪（ERROR_NOT_FOUND，第 %d 次），跳过其余槽位", notFoundLog);
+            }
+            return false;
+        }
         Sleep(500);
     }
     if (!connected) { LogW(L"[Init] 60 次尝试均失败"); return false; }
@@ -3926,8 +3936,9 @@ static DWORD WINAPI Worker(LPVOID) {
             // 后续注入命中已加载模块、DllMain 不再执行 → 永久失效，只能重启 explorer。
             // 现在改为无限重试（后段退避），让"旧副本释放 / 任务栏重建"之后能自愈。
             ++initAttempts;
-            if (initAttempts == 60) {
-                LogW(L"[Loop] 初始化连续失败 60 次，转为每 10 s 重试（不再永久放弃）");
+            if (initAttempts == 150) {
+                // 与下面的退避档位一致：150 次之后才退到 10 s。前 100 次是 300 ms 快轮询。
+                LogW(L"[Loop] 初始化连续失败 150 次（约 2 分钟），转为每 10 s 重试（不再永久放弃）");
             }
             ready = InitTap();
             if (ready) {
@@ -3935,7 +3946,13 @@ static DWORD WINAPI Worker(LPVOID) {
                 initAttempts = 0;
             } else {
                 g_ipc->status = SHADEBAR_STATUS_FAILED;
-                Sleep(initAttempts >= 60 ? 10000 : 2000);
+                // explorer 重启后任务栏 XAML 要几十秒才就绪（实测 30~33 秒）。前 100 次
+                // 用 300 ms 快轮询，覆盖约 31 秒——`InitTap` 遇到 ERROR_NOT_FOUND 会立刻
+                // 返回，每次尝试只有几十毫秒，代价很小；端点一出现就能在 0.3 s 内连上。
+                // 之后退到 2 s，连续失败 150 次（约 2 分钟）再退到 10 s。
+                const DWORD gap =
+                    initAttempts >= 150 ? 10000 : (initAttempts <= 100 ? 300 : 2000);
+                Sleep(gap);
             }
             continue;
         }
