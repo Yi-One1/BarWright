@@ -23,6 +23,8 @@
 #include <windows.ui.xaml.h>
 #include <windows.ui.xaml.controls.h>
 #include <windows.ui.xaml.media.h>
+#include <windows.foundation.collections.h>
+#include <winstring.h>
 #include <roapi.h>
 #include <wrl.h>
 #include <wrl/wrappers/corewrappers.h>
@@ -435,6 +437,10 @@ public:
                              (unsigned long long)relation.Parent,
                              element.NumChildren, T.c_str(), N.c_str());
                     if ((seen % 256) == 0) fflush(g_dumpFile);
+#if SHADEBAR_DIAG_BUILD
+                    // 取证构建：逐条落盘，避免进程常驻时文件一直为空。
+                    fflush(g_dumpFile);
+#endif
                     if (seen == 8000) {
                         fflush(g_dumpFile);
                         fclose(g_dumpFile);
@@ -1526,7 +1532,42 @@ static std::wstring BrushDigest(InstanceHandle elem, const wchar_t* propName) {
     return s;
 }
 
-/// 打一行元素的完整状态：类型/名字/四态/边框厚度/背景与边框画刷。
+/// 读取元素当前的 VisualStateGroup=CurrentState 名称，例如 "CommonStates=PointerOver"。
+/// 这是官方 API，比猜属性名可靠：悬停 / 选中 / 通知很可能都体现在状态名里。
+static std::wstring VisualStateNames(InstanceHandle h) {
+    if (!g_diag || !h) return L"-";
+    Microsoft::WRL::ComPtr<IInspectable> insp;
+    if (FAILED(g_diag->GetIInspectableFromHandle(h, &insp)) || !insp) return L"-";
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
+    if (FAILED(insp.As(&fe)) || !fe) return L"-";
+    static Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IVisualStateManagerStatics> vsm;
+    if (!vsm) {
+        Microsoft::WRL::Wrappers::HStringReference cls(L"Windows.UI.Xaml.VisualStateManager");
+        if (FAILED(RoGetActivationFactory(cls.Get(), IID_PPV_ARGS(&vsm))) || !vsm) return L"-";
+    }
+    Microsoft::WRL::ComPtr<ABI::Windows::Foundation::Collections::IVector<ABI::Windows::UI::Xaml::VisualStateGroup*>> groups;
+    if (FAILED(vsm->GetVisualStateGroups(fe.Get(), groups.GetAddressOf())) || !groups) return L"-";
+    unsigned int n = 0;
+    groups->get_Size(&n);
+    std::wstring out;
+    for (unsigned int i = 0; i < n && i < 12; ++i) {
+        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IVisualStateGroup> grp;
+        if (FAILED(groups->GetAt(i, grp.GetAddressOf())) || !grp) continue;
+        HSTRING gn = nullptr;
+        grp->get_Name(&gn);
+        Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IVisualState> cs;
+        grp->get_CurrentState(cs.GetAddressOf());
+        HSTRING sn = nullptr;
+        if (cs) cs->get_Name(&sn);
+        if (!out.empty()) out += L",";
+        out += gn ? WindowsGetStringRawBuffer(gn, nullptr) : L"?";
+        out += L"=";
+        out += sn ? WindowsGetStringRawBuffer(sn, nullptr) : L"-";
+        if (gn) WindowsDeleteString(gn);
+        if (sn) WindowsDeleteString(sn);
+    }
+    return out.empty() ? L"-" : out;
+}
 static void DumpElementLine(InstanceHandle h, const wchar_t* tag) {
     auto t = g_typeMap.find(h);
     auto n = g_nameMap.find(h);
@@ -1536,12 +1577,13 @@ static void DumpElementLine(InstanceHandle h, const wchar_t* tag) {
     ReadPropText(h, L"BorderThickness", &th);
     const std::wstring bg = BrushDigest(h, L"Background");
     const std::wstring bb = BrushDigest(h, L"BorderBrush");
-    LogW(L"[DiagEl] %s h=0x%llX type=\"%s\" name=\"%s\" desc=%d haveState=%d hv=%d ac=%d at=%d BT=%s BG=[%s] BB=[%s]",
+    const std::wstring vs = VisualStateNames(h);
+    LogW(L"[DiagEl] %s h=0x%llX type=\"%s\" name=\"%s\" desc=%d haveState=%d hv=%d ac=%d at=%d BT=%s BG=[%s] BB=[%s] VS=[%s]",
          tag, (unsigned long long)h,
          t != g_typeMap.end() ? t->second.c_str() : L"?",
          n != g_nameMap.end() ? n->second.c_str() : L"?",
          (int)IsTaskListButtonDescendant(h), (int)have, (int)hv, (int)ac, (int)at,
-         th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str());
+         th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str(), vs.c_str());
     // 祖先链：类型 + 名字，确认 BackgroundElement 到底挂在哪个控件下。
     InstanceHandle cur = h;
     for (int depth = 0; depth < 14 && cur; ++depth) {
@@ -1671,18 +1713,23 @@ static void PollHoverState() {
             const std::wstring bb = BrushDigest(e.handle, L"BorderBrush");
             InstanceHandle btn = AncestorOfType(e.handle, L"Taskbar.TaskListButton");
             const bool sel = btn && selButtons.count(btn);
+            const std::wstring vs = VisualStateNames(e.handle);
+            const std::wstring bvs = btn ? VisualStateNames(btn) : L"-";
             std::wstring sig = bg;
             sig += L"|BB="; sig += bb;
             sig += L"|BT="; sig += th;
             sig += sel ? L"|SEL=1" : L"|SEL=0";
+            sig += L"|VS="; sig += vs;
+            sig += L"|BVS="; sig += bvs;
             auto dit = g_diagDigestCache.find(e.handle);
             if (dit == g_diagDigestCache.end() || dit->second != sig) {
                 g_diagDigestCache[e.handle] = sig;
                 if (g_diagProbeBudget > 0) {
                     --g_diagProbeBudget;
-                    LogW(L"[ProbeBg] h=0x%llX btn=0x%llX sel=%d BT=%s BG=[%s] BB=[%s]",
+                    LogW(L"[ProbeBg] h=0x%llX btn=0x%llX sel=%d BT=%s BG=[%s] BB=[%s] VS=[%s] BVS=[%s]",
                          (unsigned long long)e.handle, (unsigned long long)btn, (int)sel,
-                         th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str());
+                         th.empty() ? L"<null>" : th.c_str(), bg.c_str(), bb.c_str(),
+                         vs.c_str(), bvs.c_str());
                 }
             }
         }
