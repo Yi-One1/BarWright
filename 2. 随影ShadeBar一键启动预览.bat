@@ -6,12 +6,12 @@ cd /d "%~dp0"
 rem Preview launcher: build the latest target code and open the main window.
 rem It does not use build.ps1, so the dist release archives are left untouched.
 
-echo [1/4] Stopping running BarWright / ShadeBar ...
+echo [1/5] Stopping running BarWright / ShadeBar ...
 rem Both products share the same taskbar XAML. Stop them before building:
 rem a live process keeps the exe locked, and two payloads would fight each other.
 powershell -NoProfile -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'barwright-app' -or $_.ProcessName -eq 'shadebar-app' -or $_.ProcessName -like '*BarWright*' -or $_.ProcessName -like '*ShadeBar*' } | Stop-Process -Force -ErrorAction SilentlyContinue"
 
-echo [2/4] Checking payload DLL ...
+echo [2/5] Checking payload DLL ...
 if not exist "payload\build\ShadeBarTap.dll" (
     echo.
     echo   payload\build\ShadeBarTap.dll is missing.
@@ -22,7 +22,7 @@ if not exist "payload\build\ShadeBarTap.dll" (
     exit /b 1
 )
 
-echo [3/4] Building latest code (release) ...
+echo [3/5] Building latest code (release) ...
 cargo build --release --bin shadebar-app
 if errorlevel 1 (
     echo.
@@ -33,7 +33,27 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [4/4] Starting ...
+echo [4/5] Restarting Explorer if the payload changed ...
+rem The payload DLL is injected into Explorer. An already-loaded old payload
+rem keeps running and the new one is skipped, so a changed DLL needs an
+rem Explorer restart. UI-only changes leave the DLL untouched and skip this.
+set "STAMP=payload\build\.explorer-payload-hash"
+set "NEWHASH="
+set "OLDHASH="
+for /f %%H in ('powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 'payload\build\ShadeBarTap.dll').Hash"') do set "NEWHASH=%%H"
+if exist "%STAMP%" set /p OLDHASH=<"%STAMP%"
+if /I "%NEWHASH%"=="%OLDHASH%" (
+    echo   Payload unchanged - no Explorer restart.
+) else (
+    echo   Payload changed - restarting Explorer ...
+    taskkill /f /im explorer.exe >nul 2>&1
+    timeout /t 1 >nul
+    start "" explorer.exe
+    timeout /t 2 >nul
+    >"%STAMP%" echo %NEWHASH%
+)
+
+echo [5/5] Starting ...
 rem Old instances were stopped before the build: the single-instance mutex
 rem will not make this new process exit at once.
 start "" "%~dp0target\x86_64-pc-windows-msvc\release\shadebar-app.exe" --main

@@ -97,11 +97,14 @@ pub const ITEM_SELECTED_ALPHA: usize = ITEM_DEFAULT_ALPHA + 1;
 /// 「图标背景·通知透明度」的下标（追加，默认 0%）。
 pub const ITEM_ATTENTION_ALPHA: usize = ITEM_SELECTED_ALPHA + 1;
 
-/// 「图标边框开关」的下标（追加，默认关）。
+/// 「图标边框开关」的下标（追加，默认开）。
 pub const ITEM_BORDER_ON: usize = ITEM_ATTENTION_ALPHA + 1;
 
+/// 「图标背景总开关」的下标（追加，默认开）。
+pub const ITEM_BG_ON: usize = ITEM_BORDER_ON + 1;
+
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_BORDER_ON + 1;
+pub const ITEM_COUNT: usize = ITEM_BG_ON + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -206,9 +209,12 @@ impl Settings {
                 let _ = color.set_number(key, *value);
             }
         }
-        // 边框开关：缺项取默认（关）。
+        // 边框与背景总开关：缺项取默认（开）。
         if let Some(value) = values.get(ITEM_BORDER_ON) {
             let _ = color.set_border_on(*value != 0);
+        }
+        if let Some(value) = values.get(ITEM_BG_ON) {
+            let _ = color.set_bg_on(*value != 0);
         }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
@@ -280,6 +286,7 @@ impl Settings {
         values.push(number_at("color.bg-selected-alpha"));
         values.push(number_at("color.bg-attention-alpha"));
         values.push(i64::from(self.color.border_on()));
+        values.push(i64::from(self.color.bg_on()));
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -417,7 +424,8 @@ mod tests {
         assert_eq!(values[ITEM_DEFAULT_ALPHA], 0, "默认背景透明度默认 0%");
         assert_eq!(values[ITEM_SELECTED_ALPHA], 0, "选中背景透明度默认 0%");
         assert_eq!(values[ITEM_ATTENTION_ALPHA], 0, "通知背景透明度默认 0%");
-        assert_eq!(values[ITEM_BORDER_ON], 0, "图标边框默认关");
+        assert_eq!(values[ITEM_BORDER_ON], 1, "图标边框默认开");
+        assert_eq!(values[ITEM_BG_ON], 1, "图标背景默认开");
         assert_eq!(values[ITEM_ACCENT], DEFAULT_ACCENT, "主题色默认橙");
         assert_eq!(values[ITEM_AUTOSTART], 1, "开机自启动默认开");
         assert_eq!(values[ITEM_CLOSE_ACTION], 0, "关窗行为默认隐藏到托盘");
@@ -486,7 +494,8 @@ mod tests {
         values[ITEM_HOVER_ALPHA] = 70;
         let parsed = Settings::from_values(&values);
         assert_eq!(parsed.color.number("color.bg-hover-alpha"), Some(70));
-        assert!(!parsed.color.border_on(), "旧配置没有边框开关，取默认关");
+        assert!(parsed.color.border_on(), "旧配置没有边框开关，取默认开");
+        assert!(parsed.color.bg_on(), "旧配置没有背景总开关，取默认开");
         assert_eq!(parsed.color.number("color.bg-default-alpha"), Some(0));
         assert_eq!(
             parsed.color.color("color.bg-default-on-dark"),

@@ -74,7 +74,7 @@ struct ShadeBarIpcExt {
     unsigned int attentionBg;        /* 16  图标背景·通知 */
     unsigned int borderHover;        /* 20  图标边框 · 悬停 */
     unsigned int borderSelected;     /* 24  图标边框 · 选中 */
-    unsigned int flags;              /* 28  bit0 = 图标边框开关 */
+    unsigned int flags;              /* 28  bit0 = 图标边框开关；bit1 = 图标背景总开关 */
     unsigned int reserved[8];        /* 32..63 */
 };
 #pragma pack(pop)

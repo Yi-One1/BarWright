@@ -96,6 +96,8 @@ pub enum Key {
     StartMinimized,
     /// 图标边框总开关（追加项，不在 [`ColorSwitch`] 里）。
     Border,
+    /// 图标背景总开关（追加项，不在 [`ColorSwitch`] 里）。
+    Background,
     /// 着色功能的一个布尔开关。
     Color(ColorSwitch),
 }
@@ -110,6 +112,7 @@ impl Key {
             Self::Autostart => AUTOSTART_KEY,
             Self::StartMinimized => START_MINIMIZED_KEY,
             Self::Border => "color.border-on",
+            Self::Background => "color.bg-on",
             Self::Color(switch) => switch.key(),
         }
     }
@@ -123,6 +126,7 @@ impl Key {
             AUTOSTART_KEY => Some(Self::Autostart),
             START_MINIMIZED_KEY => Some(Self::StartMinimized),
             "color.border-on" => Some(Self::Border),
+            "color.bg-on" => Some(Self::Background),
             other => ColorSwitch::from_key(other).map(Self::Color),
         }
     }
@@ -233,6 +237,12 @@ impl Runtime {
             Key::Border => {
                 if self.settings.color.set_border_on(on) {
                     self.persist("图标边框", on);
+                    self.apply_color();
+                }
+            }
+            Key::Background => {
+                if self.settings.color.set_bg_on(on) {
+                    self.persist("图标背景", on);
                     self.apply_color();
                 }
             }
@@ -490,6 +500,7 @@ impl Runtime {
             Key::Autostart => "开机自启动",
             Key::StartMinimized => "启动时最小化",
             Key::Border => "图标边框",
+            Key::Background => "图标背景",
             Key::Color(switch) => switch.label(),
         };
         self.persist(label, on);
@@ -665,6 +676,8 @@ fn apply_to_settings(
         Key::StartMinimized => return None,
         // 「图标边框」由 `set_key` 自己处理（它有自己的 getter/setter）。
         Key::Border => return None,
+        // 「图标背景」同样由 `set_key` 自己处理。
+        Key::Background => return None,
         Key::Color(switch) => {
             if !next.color.set(switch, on) {
                 return None;
@@ -905,19 +918,33 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     let palette = Group::new("color-palette", "配色", {
         let mut rows = Vec::new();
         for (id, label, dark, light, alpha) in COLOR_PAIRS {
+            // 四种背景只在「图标背景」总开关打开时可编辑。
+            let bg_row = id.starts_with("bg-");
             // 两条边框颜色只在「图标边框」开关打开时可编辑。
             let border_row = id == "border-hover" || id == "border-selected";
             let mut dark_field = color_field(rt, dark).enabled_when("color.enabled");
             let mut light_field = color_field(rt, light).enabled_when("color.enabled");
+            if bg_row {
+                dark_field = dark_field.enabled_when("color.bg-on");
+                light_field = light_field.enabled_when("color.bg-on");
+            }
             if border_row {
                 dark_field = dark_field.enabled_when("color.border-on");
                 light_field = light_field.enabled_when("color.border-on");
             }
             let mut pair = ColorPair::new(id, label, dark_field, light_field);
             if let Some(key) = alpha {
-                pair = pair.with_alpha(slider(rt, key).enabled_when("color.enabled"));
+                let mut alpha_field = slider(rt, key).enabled_when("color.enabled");
+                if bg_row {
+                    alpha_field = alpha_field.enabled_when("color.bg-on");
+                }
+                pair = pair.with_alpha(alpha_field);
             }
-            // 开关放在两条边框颜色**上面**。
+            // 背景总开关放在四种背景的最上方（默认背景那行之前）。
+            if id == "bg-default" {
+                rows.push(Row::Toggle(bg_toggle(rt).enabled_when("color.enabled")));
+            }
+            // 边框开关放在两条边框颜色**上面**。
             if id == "border-hover" {
                 rows.push(Row::Toggle(border_toggle(rt).enabled_when("color.enabled")));
             }
@@ -1093,6 +1120,12 @@ fn choice(rt: &Runtime, key: &str) -> Field {
     Field::choice(ItemId::new(key), title, current, options)
 }
 
+/// 图标背景总开关（追加项，不属于 [`ColorSwitch`]，避免旧配置下标漂移）。
+fn bg_toggle(rt: &Runtime) -> Toggle {
+    Toggle::new(ItemId::new("color.bg-on"), "图标背景", rt.settings.color.bg_on())
+        .with_hint("控制图标背景·默认/悬停/选中/通知四种底色；关闭时完全使用系统原样。")
+}
+
 /// 图标边框总开关（追加项，不属于 [`ColorSwitch`]，避免旧配置下标漂移）。
 fn border_toggle(rt: &Runtime) -> Toggle {
     Toggle::new(
@@ -1185,8 +1218,8 @@ mod tests {
         // 但 `Key` 仍认它们（旧配置文件里还在），所以这里是"至少"。
         assert_eq!(
             seen,
-            2 + 1 + 3 + 1 + 1 + 1,
-            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区 + 开机自启动 + 启动时最小化 + 图标边框"
+            2 + 1 + 3 + 1 + 1 + 1 + 1,
+            "开关数量 = 2 个任务栏项 + 颜色总开关 + 3 个判定区 + 开机自启动 + 启动时最小化 + 图标边框 + 图标背景"
         );
     }
 
@@ -1326,6 +1359,7 @@ mod tests {
         let mut labels = Vec::new();
         let mut alphas: Vec<(&str, Option<&str>)> = Vec::new();
         let mut border_on_at = None;
+        let mut bg_on_at = None;
         for (index, row) in group.rows.iter().enumerate() {
             match row {
                 Row::Colors(pair) => {
@@ -1340,7 +1374,33 @@ mod tests {
                     alphas.push((pair.id.as_str(), pair.alpha.as_ref().map(|a| a.id.as_str())));
                 }
                 Row::Toggle(t) if t.id.as_str() == "color.border-on" => border_on_at = Some(index),
+                Row::Toggle(t) if t.id.as_str() == "color.bg-on" => bg_on_at = Some(index),
                 _ => {}
+            }
+        }
+        assert_eq!(bg_on_at, Some(0), "图标背景开关必须在四种背景的最上方");
+        assert_eq!(border_on_at, Some(5), "边框开关必须在两条边框颜色上面");
+        for row in &group.rows {
+            let Row::Colors(pair) = row else { continue };
+            if !pair.id.as_str().starts_with("bg-") {
+                continue;
+            }
+            for field in [&pair.dark, &pair.light] {
+                assert!(
+                    field
+                        .enabled_when
+                        .iter()
+                        .any(|d| d.as_str() == "color.bg-on"),
+                    "{} 必须在图标背景关闭时禁用",
+                    field.id
+                );
+            }
+            if let Some(alpha) = &pair.alpha {
+                assert!(
+                    alpha.enabled_when.iter().any(|d| d.as_str() == "color.bg-on"),
+                    "{} 必须在图标背景关闭时禁用",
+                    alpha.id
+                );
             }
         }
         assert_eq!(
@@ -1375,7 +1435,6 @@ mod tests {
             ],
             "四种背景与正常态指示条的透明度必须挂在各自颜色行内"
         );
-        assert_eq!(border_on_at, Some(4), "边框开关必须在两条边框颜色之前");
     }
 
     /// 每张卡片都要有子标题。

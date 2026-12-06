@@ -283,6 +283,8 @@ pub struct ColorPlan {
     pub border_selected: u32,
     /// 图标边框总开关。
     pub border_on: bool,
+    /// 图标背景总开关：关闭时四种背景全部停用。
+    pub bg_on: bool,
     /// 本次要应用的 [`elem_mask`] 位集合。
     pub mask: u32,
 }
@@ -303,6 +305,7 @@ impl ColorPlan {
         border_hover: 0,
         border_selected: 0,
         border_on: false,
+        bg_on: true,
         mask: 0,
     };
 
@@ -327,6 +330,7 @@ impl ColorPlan {
             border_hover: argb,
             border_selected: argb,
             border_on: false,
+            bg_on: true,
             mask: elem_mask::ALL,
         }
     }
@@ -679,7 +683,7 @@ impl Ipc {
             (*e).attention_bg = plan.attention_bg;
             (*e).border_hover = plan.border_hover;
             (*e).border_selected = plan.border_selected;
-            (*e).flags = u32::from(plan.border_on);
+            (*e).flags = u32::from(plan.border_on) | (u32::from(plan.bg_on) << 1);
             (*p).reserved[PROTOCOL_INDEX] = IPC_PROTOCOL_V2;
             (*p).enabled = 1;
             (*p).seq = (*p).seq.wrapping_add(1);
@@ -1234,8 +1238,10 @@ pub struct RuntimeCfg {
     pub region: RegionCfg,
     /// 元素开关掩码（S-30 ~ S-33）。
     pub mask: u32,
-    /// 图标边框总开关（复用系统 1px BorderBrush 槽位，默认关）。
+    /// 图标边框总开关（复用系统 1px BorderBrush 槽位，默认开）。
     pub border_on: bool,
+    /// 图标背景总开关（默认开）：关闭时四种背景全部停用。
+    pub bg_on: bool,
     /// 隐藏任务栏标签（栏匠的开关，随影恒 `false`）。
     ///
     /// 为什么放在这份配置里：隐藏标签与着色**必须共用同一个载荷**。同一 explorer
@@ -1258,7 +1264,8 @@ impl Default for RuntimeCfg {
             items: ItemColors::default(),
             region: RegionCfg::default(),
             mask: elem_mask::ALL,
-            border_on: false,
+            border_on: true,
+            bg_on: true,
             hide_labels: false,
         }
     }
@@ -1559,6 +1566,7 @@ fn run_loop(
             border_hover: to_u32(c_border_hover),
             border_selected: to_u32(c_border_selected),
             border_on: cfg.border_on,
+            bg_on: cfg.bg_on,
             mask: cfg.mask,
         };
 

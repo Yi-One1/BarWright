@@ -1815,7 +1815,17 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
     Microsoft::WRL::ComPtr<ABI::Windows::Foundation::Collections::
         __FIVector_1_Windows__CUI__CXaml__CUIElement_t> kids;
     if (FAILED(panel->get_Children(&kids)) || !kids) return false;
-    if (FAILED(kids->InsertAt(0, p->ui.Get()))) return false;
+    // 插在系统高亮块之后、图标之前：背景打开时系统块被折叠，图层紧贴图标下；
+    // 背景关闭但边框打开时，系统块可见，我们的透明层只负责画边框。
+    unsigned at = 0;
+    if (p->sysUi) {
+        unsigned sysIndex = 0;
+        boolean found = FALSE;
+        if (SUCCEEDED(kids->IndexOf(p->sysUi.Get(), &sysIndex, &found)) && found) {
+            at = sysIndex + 1;
+        }
+    }
+    if (FAILED(kids->InsertAt(at, p->ui.Get()))) return false;
     p->parent = parentH;
     // 隐藏系统高亮块（只影响这一块，不动图标）。
     // 用 Visibility 而不是 Opacity：通知闪烁动画可能就作用在 Opacity 上，
@@ -1879,7 +1889,12 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
             borderOn ? ABI::Windows::UI::Xaml::Thickness{1, 1, 1, 1}
                      : ABI::Windows::UI::Xaml::Thickness{0, 0, 0, 0});
     }
-    if (p.sysUi) p.sysUi->put_Visibility(ABI::Windows::UI::Xaml::Visibility_Collapsed);
+    // 背景总开关：开 → 折叠系统高亮块，由自建层负责底色；
+    // 关 → 还原系统块，自建层只保留边框（或整层移除）。
+    if (p.sysUi) {
+        p.sysUi->put_Visibility(bgOn ? ABI::Windows::UI::Xaml::Visibility_Collapsed
+                                     : ABI::Windows::UI::Xaml::Visibility_Visible);
+    }
 }
 
 /// 真正的应用按钮：必须挂在 TaskbarFrameRepeater 下。
@@ -1930,7 +1945,8 @@ static void UpdateButtonNow(InstanceHandle btn) {
     const bool sel = g_selButtons.count(btn) > 0;
     bool at = false;
     ClassifyIconBg(bgH, nullptr, &at);
-    const bool bgOn = (mask & kMaskHover) != 0;
+    const bool bgGate = (ext.flags & 2u) != 0;
+    const bool bgOn = (mask & kMaskHover) != 0 && bgGate;
     const bool borderOn = (mask & kMaskBorder) && (ext.flags & 1u) && (hv || sel) && !at;
     if (!bgOn && !borderOn) {
         RemovePlate(bgH);
@@ -1949,7 +1965,7 @@ static void UpdateButtonNow(InstanceHandle btn) {
                                    : ext.borderHover;
     UpdatePlate(bgH, want, strokeWant, borderOn, false, bgOn);
     g_bgTarget[bgH] = want;
-    SyncPulse(bgH, at);
+    SyncPulse(bgH, bgOn && at);
 }
 
 /// 直接读系统底色当前的"闪烁强度"（0~1）；读不到返回 -1。
@@ -2517,7 +2533,8 @@ static void ApplyColors() {
             DiagDumpOnce(e.handle);
             (void)sel; (void)hv; (void)at;
 #else
-            const bool bgOn = (mask & kMaskHover) != 0;
+            const bool bgGate = !extOk || (ext.flags & 2u) != 0;
+            const bool bgOn = (mask & kMaskHover) != 0 && bgGate;
             const bool borderOn = extOk && (mask & kMaskBorder) && (ext.flags & 1u) &&
                                   (hv || sel) && !at;
             if (bgOn || borderOn) {
@@ -2538,7 +2555,7 @@ static void ApplyColors() {
                 // active 传 false：不再改系统共享画刷，避免串色到托盘。
                 UpdatePlate(e.handle, want, strokeWant, borderOn, false, bgOn);
                 g_bgTarget[e.handle] = want;
-                SyncPulse(e.handle, at);
+                SyncPulse(e.handle, bgOn && at);
 
                 // 验收辅助：四态变化时各打一行，便于对照"到底识别成了哪一态"。
                 static std::map<InstanceHandle, unsigned> lastState;

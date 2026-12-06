@@ -430,8 +430,10 @@ pub struct ColorSettings {
     selected_alpha: i64,
     /// 图标背景·通知透明度（0–100%）。
     attention_alpha: i64,
-    /// 图标边框总开关（默认关，复用系统 1px 边框槽位）。
+    /// 图标边框总开关（默认开，复用系统 1px 边框槽位）。
     border_on: bool,
+    /// 图标背景总开关（默认开）：关闭时四种背景全部停用。
+    bg_on: bool,
 }
 
 impl Default for ColorSettings {
@@ -445,7 +447,8 @@ impl Default for ColorSettings {
             default_alpha: BG_ALPHA_DEFAULT,
             selected_alpha: BG_ALPHA_DEFAULT,
             attention_alpha: BG_ALPHA_DEFAULT,
-            border_on: false,
+            border_on: true,
+            bg_on: true,
         };
         for switch in ColorSwitch::ALL {
             // 只有总开关默认关。
@@ -462,12 +465,12 @@ impl ColorSettings {
     pub const COUNT: usize = ColorSwitch::ALL.len();
 
     /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 二十个颜色 +
-    /// 四个透明度 + 边框开关）。
+    /// 四个透明度 + 边框开关 + 背景总开关）。
     ///
     /// 第二个下拉槽是已删除的「强制配色方向」：**位置保留、值恒写 0 并忽略**，
     /// 否则它之后的所有项都会整体挪位，用户升级后设置会错乱。
-    /// 四个透明度与边框开关排在最后，老配置读不到时取默认。
-    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT + 5;
+    /// 四个透明度与两个总开关排在最后，老配置读不到时取默认。
+    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT + 6;
 
     /// 8 个分项色时代的落盘长度。
     ///
@@ -543,6 +546,9 @@ impl ColorSettings {
         if let Some(v) = values.get(alpha_base + 4) {
             out.border_on = *v != 0;
         }
+        if let Some(v) = values.get(alpha_base + 5) {
+            out.bg_on = *v != 0;
+        }
         out
     }
 
@@ -563,6 +569,7 @@ impl ColorSettings {
         out.push(self.selected_alpha);
         out.push(self.attention_alpha);
         out.push(i64::from(self.border_on));
+        out.push(i64::from(self.bg_on));
         debug_assert_eq!(out.len(), ColorSettings::TOTAL_COUNT);
         out
     }
@@ -629,6 +636,19 @@ impl ColorSettings {
     pub fn set_border_on(&mut self, on: bool) -> bool {
         let changed = self.border_on != on;
         self.border_on = on;
+        changed
+    }
+
+    /// 图标背景总开关：关闭时四种背景全部停用。
+    #[must_use]
+    pub const fn bg_on(self) -> bool {
+        self.bg_on
+    }
+
+    /// 写图标背景总开关，返回"值是否真的变了"。
+    pub fn set_bg_on(&mut self, on: bool) -> bool {
+        let changed = self.bg_on != on;
+        self.bg_on = on;
         changed
     }
 
@@ -769,6 +789,7 @@ impl ColorSettings {
             region,
             mask,
             border_on: self.border_on,
+            bg_on: self.bg_on,
             // 隐藏标签不属于着色设置：由产品在装配点覆盖（栏匠读自己的开关）。
             hide_labels: false,
         }

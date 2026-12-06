@@ -67,6 +67,8 @@ pub fn runtime_cfg(c: &Config) -> RuntimeCfg {
         region: region_from_config(c),
         mask,
         border_on: c.get(SettingKey::S80) != 0,
+        // 随影没有「图标背景」总开关：保持四种背景照常生效。
+        bg_on: true,
         // 随影没有「隐藏标签」开关：这一位恒 false，载荷据此保持标签可见。
         hide_labels: false,
     }
