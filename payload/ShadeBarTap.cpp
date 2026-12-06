@@ -1715,6 +1715,9 @@ static void ClassifyIconBg(InstanceHandle h, bool* hover, bool* attention) {
 
 /// 当前元素应使用的背景色（alpha 已由宿主算好）。0 = 这一态不染。
 ///
+/// **旧回退实现，当前没有调用点**；四态优先级以 `ComputePlateTargets` 为准。
+/// 保留它只是为了记住"读不到扩展四色时只补悬停色"的兜底思路，不要把它接回主路径。
+///
 /// 读不到四态属性时返回悬停色：调用方必须退回旧行为（只补系统已点亮的画刷），
 /// 绝不能新建画刷，否则所有按钮会常亮。
 static unsigned DesiredIconBg(InstanceHandle h, bool* haveState) {
@@ -2416,6 +2419,38 @@ static unsigned BoostAlpha(unsigned argb, int pct) {
     return (argb & 0x00FFFFFFu) | (out << 24);
 }
 
+/// 按四态优先级算出一个图标当前的背景色与边框色。
+///
+/// 优先级固定为 **通知 > 悬停 > 选中 > 默认**；悬停命中已选中图标时，悬停底色在
+/// 基础值上 +20 个百分点（封顶 100%）。边框跟背景走同一条优先级，通知态不画边框。
+///
+/// **事件路径（`UpdateButtonNow`）和全量扫描（`ApplyColors`）必须都走这里。**
+/// 2026-12-07 验收：两条路径各写了一份，事件路径还停在旧顺序「选中 > 悬停」，
+/// 于是悬停已选中图标时要等下一次全量扫描才变色，肉眼就是"慢半拍"。
+struct PlateTargets {
+    unsigned bg = 0;
+    unsigned stroke = 0;
+};
+
+static PlateTargets ComputePlateTargets(bool at, bool hv, bool sel,
+                                        bool bgOn, bool borderOn,
+                                        const ShadeBarIpcExt& ext,
+                                        unsigned hoverBg) {
+    PlateTargets t;
+    if (bgOn) {
+        t.bg = at ? ext.attentionBg
+             : hv ? (sel ? BoostAlpha(hoverBg, kHoverOnSelectedBoostPct) : hoverBg)
+             : sel ? ext.selectedBg
+                   : ext.defaultBg;
+    }
+    if (borderOn) {
+        t.stroke = hv ? ext.borderHover
+                  : sel ? ext.borderSelected
+                        : 0u;
+    }
+    return t;
+}
+
 static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
                         bool borderOn, bool pulsing, bool bgOn) {
     // 取证期间全局冻结：系统块必须保持可见，否则它的动画不会跑（见"通知节奏实测"）。
@@ -2886,16 +2921,11 @@ static void UpdateButtonNow(InstanceHandle btn) {
         SyncPulse(bgH, false);
         return;
     }
-    unsigned want = 0;
-    if (bgOn) {
-        want = at ? ext.attentionBg
-             : sel ? ext.selectedBg
-             : hv ? cmd.reserved[4]
-                  : ext.defaultBg;
-    }
-    const unsigned strokeWant = !borderOn ? 0u
-                             : sel ? ext.borderSelected
-                                   : ext.borderHover;
+    // 与全量扫描共用同一套优先级：悬停必须立刻压过选中，否则要等下一次全扫才变色。
+    const PlateTargets t = ComputePlateTargets(at, hv, sel, bgOn, borderOn, ext,
+                                               cmd.reserved[4]);
+    const unsigned want = t.bg;
+    const unsigned strokeWant = t.stroke;
     g_bgTarget[bgH] = want;
     // 先交接 Opacity 归谁管（通知脉动 / 过渡），再决定颜色与过渡目标。
     SyncPulse(bgH, bgOn && at);
@@ -3438,30 +3468,20 @@ static void ApplyColors() {
             const bool borderOn = extOk && (mask & kMaskBorder) && (ext.flags & 1u) &&
                                   (hv || sel) && !at;
             if (bgOn || borderOn) {
-                // 优先级：通知 > 悬停 > 选中 > 默认。四色都由宿主按图标区明暗算好。
-                //
-                // 悬停必须排在选中前面（2026-12-07 第二次验收）：光标压在"当前窗口"那个
-                // 图标上时，系统显示的是**悬停底色**，我们原来把选中排前面，悬停对它完全
-                // 没有反应——同一个图标既有选中态又有悬停态时，用户看不到悬停效果。
-                //
-                // 另外，系统给"已选中图标"的悬停底色比"未选中图标"高 20 个百分点
-                // （50% → 70%），那部分在运行时补，配置里只存基础值。
+                // 优先级与"悬停 +20"由 ComputePlateTargets 统一实现：
+                // 事件路径（UpdateButtonNow）和这里共用同一份，避免再次出现
+                // "事件路径还在旧顺序、要等全扫才变色"的慢半拍（2026-12-07 验收）。
                 unsigned want = 0;
-                if (bgOn) {
+                unsigned strokeWant = 0;
+                if (extOk) {
+                    const PlateTargets t = ComputePlateTargets(at, hv, sel, bgOn, borderOn,
+                                                               ext, cmd.reserved[4]);
+                    want = t.bg;
+                    strokeWant = t.stroke;
+                } else if (bgOn) {
+                    // 老回退：读不到扩展四色时只补悬停色（保持历史行为）。
                     want = cmd.reserved[4];
-                    if (extOk) {
-                        want = at ? ext.attentionBg
-                             : hv ? (sel ? BoostAlpha(cmd.reserved[4], kHoverOnSelectedBoostPct)
-                                         : cmd.reserved[4])
-                             : sel ? ext.selectedBg
-                                   : ext.defaultBg;
-                    }
                 }
-                // 边框跟着背景的优先级走：悬停时用悬停边框色，其次才是选中边框色。
-                const unsigned strokeWant = !borderOn ? 0u
-                                         : hv ? ext.borderHover
-                                         : sel ? ext.borderSelected
-                                               : 0u;
                 g_bgTarget[e.handle] = want;
                 SyncPulse(e.handle, bgOn && at);
                 UpdatePlate(e.handle, want, strokeWant, borderOn, bgOn && at, bgOn);
