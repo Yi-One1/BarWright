@@ -8,7 +8,7 @@ exe VERSIONINFO。任一产品有变更，两个产品一起按最高影响级�
 workspace 版本只覆盖内部库，同样随家族版本同步。
 1.7.0 之前的栏匠条目见文末「栏匠 BarWright」一节。
 
-## [Unreleased]
+## [1.12.0] - 2026-12-07
 
 ### Added
 
