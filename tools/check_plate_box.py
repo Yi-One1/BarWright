@@ -14,7 +14,12 @@
    小 2px；我们这层没有边框，背景铺满布局盒，就会"总是比系统大一圈"。
    像素实测同一按钮：系统 38px、我们 40px，四边各差 1px。这条必须锁死，
    否则改动一次排版就可能悄悄退回去；
-5. 保留一条 `[Box]` 对照日志，方便验收时核对。
+5. **边框开 / 关时外层差 1px**（2026-12-07 第三次验收）：
+   - 只画背景：外层缩进系统边框厚度，背景可见面积 = 38×38；
+   - 边框 + 背景：外层回到系统布局盒 40×40，1px 边框画在外侧，背景仍 38×38。
+   `ApplyPlateGeometry` 必须在 `baseMargin` 与 `baseMargin + systemStroke` 之间切换，
+   不能一直缩进（边框+背景会变 38），也不能一直不缩（只背景会大一圈）。
+6. 保留一条 `[Box]` 对照日志，方便验收时核对。
 
 只看源码文本。用法：python tools/check_plate_box.py
 """
@@ -43,6 +48,23 @@ REQUIRED_GETTERS = [
     "get_CornerRadius",
     "get_BorderThickness",
 ]
+
+
+def function_body(text: str, name: str) -> str:
+    """按大括号配对取一个函数体；找不到返回空串。"""
+    m = re.search(r"static [^\n]*\b" + re.escape(name) + r"\([^)]*\)\s*\{", text)
+    if not m:
+        return ""
+    depth = 1
+    i = m.end()
+    while i < len(text) and depth:
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        i += 1
+    return text[m.end():i - 1]
 
 
 def main() -> int:
@@ -81,6 +103,30 @@ def main() -> int:
     if not re.search(r"m\.Left\s*\+=\s*bt\.Left", body):
         FAILS.append("没有把系统 BorderThickness 折算成外边距（背景会比系统大一圈）")
 
+    # 边框开 / 关时外层差 1px：只背景 38，边框+背景 外 40 / 内 38
+    for field in ("baseMargin", "systemStroke", "appliedBorderOn"):
+        if field not in text:
+            FAILS.append(f"IconPlate 缺少 {field}（无法在边框开关间切换布局盒）")
+    geo = function_body(text, "ApplyPlateGeometry")
+    if not geo:
+        FAILS.append("找不到 ApplyPlateGeometry（边框开/关的布局盒切换）")
+    else:
+        if not re.search(r"if \(!borderOn\) \{", geo):
+            FAILS.append("ApplyPlateGeometry 没有区分边框开/关")
+        if not re.search(r"m\.Left\s*\+=\s*p\.systemStroke\.Left", geo):
+            FAILS.append("只画背景时没有缩进系统边框厚度（背景会比系统大一圈）")
+        if "put_Margin(m)" not in geo:
+            FAILS.append("ApplyPlateGeometry 没有写回外边距")
+        if not re.search(
+            r"borderOn \? ABI::Windows::UI::Xaml::Thickness\{1, 1, 1, 1\}\s*"
+            r": ABI::Windows::UI::Xaml::Thickness\{0, 0, 0, 0\}",
+            geo,
+        ):
+            FAILS.append("ApplyPlateGeometry 没有按边框开关写 1px / 0px 边框厚度")
+    update = function_body(text, "UpdatePlate")
+    if "ApplyPlateGeometry(p, borderOn)" not in update:
+        FAILS.append("UpdatePlate 没有调用 ApplyPlateGeometry（布局盒不会随边框开关变化）")
+
     # 对照日志
     if 'L"[Box]' not in text:
         FAILS.append("缺少 [Box] 对照日志")
@@ -94,6 +140,7 @@ def main() -> int:
     print("[PASS] 没有硬编码 Stretch 对齐")
     print("[PASS] 非 Stretch 时用系统实测尺寸兜底")
     print("[PASS] 边框厚度已折算成外边距（视觉面积与系统一致）")
+    print("[PASS] 只背景 38×38；边框 + 背景 外 40×40 / 内 38×38")
     print("[PASS] 保留 [Box] 对照日志")
     print("RESULT: PASS")
     return 0

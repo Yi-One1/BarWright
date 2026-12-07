@@ -1799,6 +1799,12 @@ struct IconPlate {
     double geomSysPad[4] = {0, 0, 0, 0};
     double geomCorner = 0;
     int    geomSysAlignH = -1, geomSysAlignV = -1;
+    // 布局盒：系统块的原始外边距与边框厚度。边框开 / 关时外层差 1px：
+    //   - 关：外层缩进系统边框厚度，背景可见面积 = 系统 38×38；
+    //   - 开：外层回到系统布局盒 40×40，1px 边框占外侧，背景仍是 38×38。
+    ABI::Windows::UI::Xaml::Thickness baseMargin{};
+    ABI::Windows::UI::Xaml::Thickness systemStroke{};
+    int appliedBorderOn = -1;   // 上次按哪种边框状态算过 margin（-1 = 还没算）
 };
 static std::map<InstanceHandle, IconPlate> g_plates;
 
@@ -2087,9 +2093,9 @@ static void LogPlateGeom(IconPlate& p, InstanceHandle bgH, double ourX, double o
          p.geomSysMargin[1], p.geomSysMargin[2], p.geomSysMargin[3], p.geomSysPad[0],
          p.geomSysPad[1], p.geomSysPad[2], p.geomSysPad[3], p.geomCorner,
          p.geomSysAlignH, p.geomSysAlignV);
-    LogW(L"[Geom]   ours rect=(%.1f,%.1f) %.1fx%.1f margin=%.1f,%.1f,%.1f,%.1f align=%d/%d",
+    LogW(L"[Geom]   ours rect=(%.1f,%.1f) %.1fx%.1f margin=%.1f,%.1f,%.1f,%.1f align=%d/%d border=%d",
          ourX, ourY, ourW, ourH, ourMargin[0], ourMargin[1], ourMargin[2], ourMargin[3],
-         ourAlignH, ourAlignV);
+         ourAlignH, ourAlignV, p.appliedBorderOn);
     LogW(L"[Geom]   delta w=%+.1f h=%+.1f x=%+.1f y=%+.1f",
          ourW - p.geomSysW, ourH - p.geomSysH, ourX - p.geomSysX, ourY - p.geomSysY);
 }
@@ -2234,6 +2240,27 @@ static bool CreatePlate(InstanceHandle bgH, InstanceHandle parentH, IconPlate* p
             sysInsp.As(&sysAsBorder);
             if (SUCCEEDED(insp.As(&ourFe)) && ourFe) {
                 CopyBoxModel(sysFe.Get(), ourFe.Get(), sysAsBorder.Get(), p->border.Get());
+                // 记下系统块的原始 margin 与边框厚度，供 ApplyPlateGeometry 在
+                // "只背景（38）"和"边框 + 背景（外 40 / 内 38）"之间切换。
+                ABI::Windows::UI::Xaml::Thickness sysStroke{};
+                if (sysAsBorder) {
+                    (void)sysAsBorder->get_BorderThickness(&sysStroke);
+                }
+                p->systemStroke = sysStroke;
+                ABI::Windows::UI::Xaml::Thickness sysMargin{};
+                if (SUCCEEDED(sysFe->get_Margin(&sysMargin))) {
+                    p->baseMargin = sysMargin;
+                } else {
+                    // 兜底：CopyBoxModel 刚把边框厚度加进 our margin，减回去就是原值。
+                    ABI::Windows::UI::Xaml::Thickness ourMargin{};
+                    if (SUCCEEDED(ourFe->get_Margin(&ourMargin))) {
+                        ourMargin.Left -= sysStroke.Left;
+                        ourMargin.Top -= sysStroke.Top;
+                        ourMargin.Right -= sysStroke.Right;
+                        ourMargin.Bottom -= sysStroke.Bottom;
+                        p->baseMargin = ourMargin;
+                    }
+                }
             }
             LogBoxModel(bgH, sysFe.Get());
             // ---- 布局取证（只读，不改任何布局）：趁系统块还没被折叠，把它相对父容器
@@ -2453,6 +2480,34 @@ static PlateTargets ComputePlateTargets(bool at, bool hv, bool sel,
     return t;
 }
 
+/// 按"图标边框开 / 关"调整自建层的布局盒。
+///
+/// 目标（2026-12-07 验收）：
+///   - **只画背景**：外层缩进系统边框厚度，背景可见面积 = 系统 38×38；
+///   - **边框 + 背景**：外层回到系统布局盒 40×40，1px 边框画在外侧，背景仍 38×38。
+///
+/// 不能一直缩进 1px：那样开边框后外框只有 38，背景只剩 36。也不能一直不缩：
+/// 只画背景时会比系统大一圈。所以 margin 必须随边框开关在 base / base+stroke 之间切换。
+static void ApplyPlateGeometry(IconPlate& p, bool borderOn) {
+    if (!p.ui || !p.border) return;
+    const int state = borderOn ? 1 : 0;
+    if (p.appliedBorderOn == state) return;
+    p.appliedBorderOn = state;
+    ABI::Windows::UI::Xaml::Thickness m = p.baseMargin;
+    if (!borderOn) {
+        m.Left += p.systemStroke.Left;
+        m.Top += p.systemStroke.Top;
+        m.Right += p.systemStroke.Right;
+        m.Bottom += p.systemStroke.Bottom;
+    }
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Xaml::IFrameworkElement> fe;
+    if (FAILED(p.ui.As(&fe)) || !fe) return;
+    fe->put_Margin(m);
+    p.border->put_BorderThickness(
+        borderOn ? ABI::Windows::UI::Xaml::Thickness{1, 1, 1, 1}
+                 : ABI::Windows::UI::Xaml::Thickness{0, 0, 0, 0});
+}
+
 static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
                         bool borderOn, bool pulsing, bool bgOn) {
     // 取证期间全局冻结：系统块必须保持可见，否则它的动画不会跑（见"通知节奏实测"）。
@@ -2495,6 +2550,8 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
     }
 
     IconPlate& p = it->second;
+    // 边框开关决定外层布局盒：只背景 38，边框 + 背景 外 40 / 内 38。
+    ApplyPlateGeometry(p, borderOn);
     // ---- 布局取证：我们的层刚插进去时还没布局（Actual 是 0），等下一次进来再量。
     // 只量一次；没布局好就等下一次（最多 40 次），成功就打一行对比日志。
     if (!p.geomLogged && p.ui && p.geomTries < 40) {
@@ -2559,11 +2616,8 @@ static void UpdatePlate(InstanceHandle bgH, unsigned want, unsigned strokeWant,
     } else {
         FadePlateTo(p, visible ? 1.0 : 0.0);
     }
-    if (p.border) {
-        p.border->put_BorderThickness(
-            borderOn ? ABI::Windows::UI::Xaml::Thickness{1, 1, 1, 1}
-                     : ABI::Windows::UI::Xaml::Thickness{0, 0, 0, 0});
-    }
+    // 边框开关决定外层布局盒：只背景 38，边框 + 背景 外 40 / 内 38。
+    // 颜色与透明度由 ApplyPlateColors 写入；BorderThickness / Margin 由 ApplyPlateGeometry 管。
     // 背景总开关：开 → 折叠系统高亮块，由自建层负责底色；
     // 关 → 还原系统块，自建层只保留边框（或整层移除）。
     if (p.sysUi) {
