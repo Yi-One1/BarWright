@@ -726,11 +726,15 @@ pub const fn argb_to_rgba(v: i64) -> Rgba {
 
 /// 极简日志：配置加载/损坏/落盘失败都留痕，不含任何用户隐私内容。
 ///
-/// 每行统一前缀 `[pid=<进程号> <HH:MM:SS.mmm>]`：冷开机会话里测试进程与真实宿主
-/// 会写同一份日志，没有 PID 就无法判断一条记录是谁写的。
+/// 每行统一前缀 `[pid=<进程号> <HH:MM:SS.mmm>]`，可以区分真实宿主与测试进程；
+/// **测试进程不落盘**：单测没有初始化产品身份，数据目录会落到默认身份，
+/// fixture 文案会混进用户日志（2026-12-07 一键预览串台）。
 ///
 /// 追加写宿主在壳里（[`wb_shell::logging`]）；本函数只填本产品的文件名与正文标签。
 pub fn note(line: &str) {
+    if cfg!(test) {
+        return;
+    }
     wb_shell::logging::note("shadebar.log", "config", line);
 }
 

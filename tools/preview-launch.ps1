@@ -18,23 +18,18 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $exeDir = Split-Path -Parent $Exe
+# Only this product's own data directories. Looking in the other product's folder
+# finds unrelated / stale logs that can be newer than the real one (2026-12-07).
+$productDir = switch -Wildcard ($LogName) {
+    'barwright*' { 'BarWright' }
+    'shadebar*'  { 'ShadeBar' }
+    default      { '' }
+}
 $candidates = @(
-    (Join-Path $exeDir ('data\' + $LogName)),
-    (Join-Path $env:LOCALAPPDATA ('ShadeBar\' + $LogName)),
-    (Join-Path $env:LOCALAPPDATA ('BarWright\' + $LogName))
+    (Join-Path $exeDir ('data\' + $LogName))
 )
-$existing = @($candidates | Where-Object { Test-Path -LiteralPath $_ })
-if ($existing.Count -gt 0) {
-    $log = @($existing | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending)[0]
-} else {
-    $log = $candidates[0]
-}
-$logDir = Split-Path -Parent $log
-if (-not (Test-Path -LiteralPath $logDir)) {
-    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-}
-if (-not (Test-Path -LiteralPath $log)) {
-    New-Item -ItemType File -Force -Path $log | Out-Null
+if ($productDir -and $env:LOCALAPPDATA) {
+    $candidates += (Join-Path $env:LOCALAPPDATA ($productDir + '\' + $LogName))
 }
 
 # Kill-on-job-close: when this PowerShell process dies (console closed, Ctrl+C),
@@ -125,9 +120,45 @@ public static class PreviewJob
 "@
 
 $job = [PreviewJob]::CreateKillOnClose()
+$started = Get-Date
 $app = Start-Process -FilePath $Exe -ArgumentList '--main' -PassThru
 if (-not $app.HasExited) {
     [PreviewJob]::Assign($job, $app.Handle)
+}
+
+# Pick the log the launched instance actually writes: a file touched after this
+# start wins over a stale file that merely has a newer timestamp from before.
+function Get-LogTime {
+    param([string]$Path)
+    try { (Get-Item -LiteralPath $Path -ErrorAction Stop).LastWriteTime }
+    catch { [DateTime]::MinValue }
+}
+$log = $null
+$freshSince = $started.AddSeconds(-2)
+for ($i = 0; $i -lt 25; $i++) {
+    $fresh = @($candidates |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+        Where-Object { (Get-LogTime $_) -ge $freshSince })
+    if ($fresh.Count -gt 0) {
+        $log = @($fresh | Sort-Object { Get-LogTime $_ } -Descending)[0]
+        break
+    }
+    Start-Sleep -Milliseconds 200
+}
+if (-not $log) {
+    $existing = @($candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    if ($existing.Count -gt 0) {
+        $log = @($existing | Sort-Object { Get-LogTime $_ } -Descending)[0]
+    } else {
+        $log = $candidates[0]
+    }
+}
+$logDir = Split-Path -Parent $log
+if (-not (Test-Path -LiteralPath $logDir)) {
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+}
+if (-not (Test-Path -LiteralPath $log)) {
+    New-Item -ItemType File -Force -Path $log | Out-Null
 }
 
 Write-Host ''

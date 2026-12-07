@@ -173,6 +173,12 @@ impl Runtime {
 
     /// 写一行运行日志。
     pub fn note(&self, tag: &str, line: &str) {
+        // 单测不写用户的真实日志。测试进程没有初始化产品身份，数据目录会落到
+        // 默认身份（随影）的 `%LOCALAPPDATA%\ShadeBar`；fixture 里的
+        // 「发现新版本 v0.4.0」会混进真实运行日志，预览窗口跟着显示，误导用户。
+        if cfg!(test) {
+            return;
+        }
         logging::note(&self.log_file, tag, line);
     }
 
@@ -654,6 +660,10 @@ impl Drop for Runtime {
 /// `wb-recolor` 只接受 `fn(&str)`（不捕获环境），而日志路径是运行期数据，
 /// 所以这里用产品身份重新算一次文件名——[`log_file_name`] 是唯一来源，不会分叉。
 fn recolor_log(line: &str) {
+    // 单测不写用户的真实日志（原因见 [`Runtime::note`]）。
+    if cfg!(test) {
+        return;
+    }
     logging::note(&log_file_name(&wb_core::identity::BARWRIGHT), "着色", line);
 }
 

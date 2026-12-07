@@ -200,6 +200,11 @@ impl Runtime {
 
     /// 写一行运行日志。
     pub fn note(&self, tag: &str, line: &str) {
+        // 单测不写用户的真实日志：fixture 文案会混进 `%LOCALAPPDATA%\ShadeBar`，
+        // 一键预览跟随日志时会显示成"软件刚做了这些事"，误导验收。
+        if cfg!(test) {
+            return;
+        }
         logging::note("shadebar.log", tag, line);
     }
 
@@ -885,6 +890,10 @@ fn display_data_dir() -> String {
 
 /// 着色服务写日志的出口。
 fn recolor_log(line: &str) {
+    // 单测不写用户的真实日志（原因见 [`Runtime::note`]）。
+    if cfg!(test) {
+        return;
+    }
     logging::note("shadebar.log", "着色", line);
 }
 

@@ -1,6 +1,7 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-07（v1.11.0 之后，**第 2 组已完成，第三轮尺寸修复待复验**）。
+> 最后更新：2026-12-07（v1.11.0 之后，**第 2 组已完成，第三轮尺寸修复待复验**；
+> 另修「一键预览显示测试日志」——待复验）。
 > 本文件只保留“新开对话需要立刻知道”的内容；历史细节看 `CHANGELOG.md` 与 `git log`，
 > 需求基线看 `docs/01-requirements.md`，架构看 `docs/02-architecture.md`，改色机制看
 > `docs/03-recolor-mechanism.md`。
@@ -20,7 +21,7 @@
 - 测试基线：`cargo test --release --workspace` = **418 passed / 0 failed / 1 ignored**
   （2026-12-07 含第 2 组改动实测，已全绿）；`payload/build.sh` 编译通过；两产品 release 构建 +
   五项门禁通过；`tools/check_plate_box.py`、`check_hover_response.py`、`check_inject_retry.py`、
-  `check_hover_priority.py` 全 PASS。
+  `check_hover_priority.py`、`check_log_isolation.py` 全 PASS。
 - **工作区干净**：第 1、2 组的代码、文档与自检脚本已提交，
   `tools/check_hover_priority.py` 已入库；`git status` 只剩 gitignore 内的构建产物。
 - 环境：Windows 11 26H2 Build 26300.9974，PowerShell 7，NSIS（`makensis`），Node（前端构建）。
@@ -32,6 +33,16 @@
 
 ### 2.0 开发中（未发布，v1.11.0 之后）
 
+- **一键预览不再显示测试日志**（2026-12-07 反馈）：cmd 窗口出现
+  「更新: 发现新版本 v0.4.0。」和两条「配置: …，已保存」，但真实版本是 1.11.0，
+  `--check-update` 也显示已是最新。根因两条：
+  ① 单元测试直接调用 `Runtime::note` / 着色日志出口，而测试进程没有初始化产品身份，
+  数据目录落到默认身份（随影）的 `%LOCALAPPDATA%\ShadeBar`，fixture 文案被写进真实日志；
+  ② `preview-launch.ps1` 同时扫描两个产品的目录并按修改时间选“最新”，被测试写脏的旧日志
+  比本次实例的日志更新，于是窗口跟随了它。
+  修法：两个产品的 `note` / `recolor_log` / `config::note` 在 `cfg!(test)` 下直接返回；
+  预览脚本按日志名只查本产品目录，并在启动后优先选“本次启动后被写过”的文件。
+  新增 `tools/check_log_isolation.py` 锁住这两条；单测复跑后两个日志的修改时间不变。
 - **自建背景层的盒模型整套抄系统块**（2026-12-07 第 6 组，修"背景比系统大一圈"）：原来只抄
   `CornerRadius` + `Margin`，然后把对齐**强制写成 `Stretch`**；系统块若是居中、或尺寸由图标
   内容撑开，Stretch 就会撑满整格，视觉上就大一圈。现在 `CopyBoxModel` 复制宽、高、
