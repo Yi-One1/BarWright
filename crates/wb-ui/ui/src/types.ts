@@ -46,6 +46,8 @@ export type Control =
   | { kind: "choice"; value: string; options: ChoiceOption[] }
   /** 磁贴选项：与 `choice` 同一套命令（`setChoice`），只是画成一排带预览的按钮。 */
   | { kind: "tiles"; value: string; options: ChoiceOption[] }
+  /** 分段控件：2~4 个短选项横向平铺，同样发 `setChoice`。 */
+  | { kind: "segmented"; value: string; options: ChoiceOption[] }
   /** 只读路径 + 「打开」/「更改…」按钮。 */
   | { kind: "path"; value: string };
 
@@ -72,6 +74,8 @@ export interface Field {
   enabledWhen: string[];
   /** 只有这些下拉都等于指定值时才可操作（灰显但保持可见）。 */
   choiceWhen: ChoiceCondition[];
+  /** 隐藏左侧标题：卡片标题已经说明的事不再重复（标签仍供读屏使用）。 */
+  hideLabel: boolean;
   control: Control;
 }
 

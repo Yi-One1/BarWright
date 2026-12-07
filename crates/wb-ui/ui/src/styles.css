@@ -1340,6 +1340,52 @@ body {
   opacity: 0.45;
 }
 
+/* 分段控件：2~4 个短选项平铺，选中项用强调色浅底 + 描边。
+
+   与下拉同一套语义（都发 setChoice），只是少一次展开。宽度按内容走，
+   不撑满右侧——两个字的选项撑满整行会显得很空。 */
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--card);
+}
+
+.segmented-item {
+  min-width: 64px;
+  height: 24px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: calc(var(--radius-ctl) - 2px);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.segmented-item:hover:not(:disabled):not([aria-checked="true"]) {
+  background: var(--hover);
+}
+
+.segmented-item[aria-checked="true"] {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.segmented-item:disabled {
+  opacity: 0.45;
+}
+
+.segmented-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* 并排两格颜色：暗底 / 亮底 */
 
 .swatch-pair {

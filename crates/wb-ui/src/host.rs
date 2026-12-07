@@ -153,8 +153,10 @@ pub fn dispatch(host: &dyn UiHost, cmd: UiCommand) -> Result<Model, String> {
         UiCommand::SetChoice { id, choice } => {
             let field = usable_field(&current, id)?;
             match &field.control {
-                // 磁贴与下拉是同一套"从 N 项里选一项"的语义，只是画法不同。
-                Control::Choice { options, .. } | Control::Tiles { options, .. } => {
+                // 磁贴 / 分段与下拉是同一套"从 N 项里选一项"的语义，只是画法不同。
+                Control::Choice { options, .. }
+                | Control::Tiles { options, .. }
+                | Control::Segmented { options, .. } => {
                     if !options.iter().any(|o| &o.value == choice) {
                         return Err(format!("{} 没有「{choice}」这个选项", field.label));
                     }

@@ -58,6 +58,17 @@ pub enum Control {
         /// 可选值，按显示顺序（横排从左到右）。
         options: Vec<ChoiceOption>,
     },
+    /// 分段控件：2~4 个短选项横向平铺，一次点中，不用展开。
+    ///
+    /// 语义与 [`Self::Choice`] 完全一致（命令仍是 `SetChoice`），只是画法不同——
+    /// 与 [`Self::Tiles`] 同一条规矩：控件种类只决定怎么画，不新增命令。
+    /// 选项多于 4 个或文案较长时继续用下拉，否则一排按钮会挤成一条缝。
+    Segmented {
+        /// 当前选中的 `value`。
+        value: String,
+        /// 可选值，按显示顺序（横排从左到右）。
+        options: Vec<ChoiceOption>,
+    },
     /// 路径。前端只读展示，并提供「打开」与「更改…」两个按钮。
     ///
     /// 窗口层不知道这是"数据目录"还是别的路径——选完之后的落地由装配点负责。
@@ -76,6 +87,7 @@ impl Control {
             Self::Color { .. } => "颜色",
             Self::Choice { .. } => "下拉",
             Self::Tiles { .. } => "磁贴",
+            Self::Segmented { .. } => "分段",
             Self::Path { .. } => "路径",
         }
     }
@@ -154,6 +166,11 @@ pub struct Field {
     /// 与 [`Self::enabled_when`] 互补：那个看开关的开/关，这个看另一个下拉选到了
     /// 哪一项。「强调色只在主题=自定义时可编辑」用的就是它。
     pub choice_when: Vec<ChoiceCondition>,
+    /// 是否隐藏左侧标签（只藏字，不丢语义）。
+    ///
+    /// 「外观」卡片里那行主题磁贴用得到：卡片标题已经写着「主题」，行里再写一遍是重复。
+    /// `label` 仍保留给读屏与命令报错用，前端的 `aria-label` 也还指着它。
+    pub hide_label: bool,
     /// 控件本体。
     pub control: Control,
 }
@@ -169,6 +186,7 @@ impl Field {
             visible_when: None,
             enabled_when: Vec::new(),
             choice_when: Vec::new(),
+            hide_label: false,
             control,
         }
     }
@@ -280,6 +298,31 @@ impl Field {
                 options,
             },
         )
+    }
+
+    /// 分段控件（与 [`Self::choice`] 同一套命令，只是画成一排按钮）。
+    #[must_use]
+    pub fn segmented(
+        id: ItemId,
+        label: impl Into<String>,
+        value: impl Into<String>,
+        options: Vec<ChoiceOption>,
+    ) -> Self {
+        Self::base(
+            id,
+            label,
+            Control::Segmented {
+                value: value.into(),
+                options,
+            },
+        )
+    }
+
+    /// 隐藏左侧标签：卡片标题已经说明的事，行里不再重复一次。
+    #[must_use]
+    pub fn with_hidden_label(mut self) -> Self {
+        self.hide_label = true;
+        self
     }
 
     /// 路径。
@@ -432,6 +475,29 @@ mod tests {
         assert_eq!(value["choiceWhen"], serde_json::json!([]));
     }
 
+    /// 分段控件的 JSON 形状与下拉一致（前端按 `kind` 决定画法）；`hideLabel` 必须显式给出。
+    #[test]
+    fn segmented_json_shape_and_hidden_label() {
+        let f = Field::segmented(
+            id("close"),
+            "关闭窗口时",
+            "hide",
+            vec![
+                ChoiceOption::new("hide", "隐藏到托盘"),
+                ChoiceOption::new("quit", "退出程序"),
+            ],
+        )
+        .with_hidden_label();
+        let v = serde_json::to_value(&f).expect("可序列化");
+        assert_eq!(v["control"]["kind"], "segmented");
+        assert_eq!(v["control"]["value"], "hide");
+        assert_eq!(v["control"]["options"][1]["label"], "退出程序");
+        assert_eq!(v["hideLabel"], true);
+        // 默认不隐藏：普通行照常显示标题。
+        let plain = serde_json::to_value(Field::color(id("c"), "颜色", 0)).expect("可序列化");
+        assert_eq!(plain["hideLabel"], false);
+    }
+
     /// 种类名要能说人话，命令类型不匹配时报错用得上。
     #[test]
     fn kind_names_are_readable() {
@@ -447,6 +513,12 @@ mod tests {
                 .control
                 .kind_name(),
             "下拉"
+        );
+        assert_eq!(
+            Field::segmented(id("g"), "x", "a", vec![ChoiceOption::new("a", "A")])
+                .control
+                .kind_name(),
+            "分段"
         );
         assert_eq!(
             Field::path(id("p"), "x", r"C:\").control.kind_name(),

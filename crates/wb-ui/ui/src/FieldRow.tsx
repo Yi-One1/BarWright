@@ -35,7 +35,7 @@ export function FieldRow({ field, disabled = false, onCommand, accent }: Props):
   return (
     <div className={classes.join(" ")}>
       <div className="row-main">
-        <div className="row-label">{field.label}</div>
+        {!field.hideLabel && <div className="row-label">{field.label}</div>}
         {field.hint !== null && <div className="row-hint">{field.hint}</div>}
         {!field.available && field.unavailableReason !== null && (
           <div className="row-reason">{field.unavailableReason}</div>
@@ -54,6 +54,9 @@ export function FieldRow({ field, disabled = false, onCommand, accent }: Props):
           ) : (
             <ChoiceControl field={field} disabled={locked} onCommand={onCommand} />
           ))}
+        {field.control.kind === "segmented" && (
+          <SegmentedControl field={field} disabled={locked} onCommand={onCommand} />
+        )}
         {field.control.kind === "tiles" && (
           <ThemeTiles
             field={field}
@@ -295,6 +298,71 @@ function ThemeTiles({
             data-accent-dot={option.value === "custom" ? accent : undefined}
           />
           <span className="theme-name">{option.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 分段控件：2~4 个短选项平铺成一条，点一次就选中。
+ *
+ * 语义就是"从 N 项里选一项"，所以命令仍是 `setChoice` —— 与下拉、磁贴共用一条通路，
+ * 后端不区分画法。键盘按 radiogroup 的惯例走：只有选中项进 Tab 序列，左右箭头切换并
+ * 把焦点带到新选项上，避免"按了没反应"。
+ *
+ * 只适合短文案 + 少量选项；文案长或选项多时仍应用下拉（否则按钮会挤成一条缝）。
+ */
+function SegmentedControl({ field, disabled = false, onCommand }: Props): ReactElement {
+  // 钩子必须在任何提前返回之前：控件种类理论上可能在同一位置变化。
+  const group = useRef<HTMLDivElement>(null);
+  if (field.control.kind !== "segmented") {
+    return <span />;
+  }
+  const { value, options } = field.control;
+  const locked = !field.available || disabled;
+
+  const move = (dir: number): void => {
+    const index = options.findIndex((option) => option.value === value);
+    const next = options[(index + dir + options.length) % options.length];
+    if (next === undefined) {
+      return;
+    }
+    onCommand({ kind: "setChoice", id: field.id, choice: next.value });
+    group.current
+      ?.querySelector<HTMLButtonElement>(`[data-seg="${next.value}"]`)
+      ?.focus();
+  };
+
+  return (
+    <div
+      ref={group}
+      className="segmented"
+      role="radiogroup"
+      aria-label={field.label}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+          e.preventDefault();
+          move(1);
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+          e.preventDefault();
+          move(-1);
+        }
+      }}
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          className="segmented-item"
+          data-seg={option.value}
+          aria-checked={option.value === value}
+          tabIndex={option.value === value ? 0 : -1}
+          disabled={locked}
+          onClick={() => onCommand({ kind: "setChoice", id: field.id, choice: option.value })}
+        >
+          {option.label}
         </button>
       ))}
     </div>

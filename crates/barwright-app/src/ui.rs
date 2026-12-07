@@ -1121,7 +1121,7 @@ fn color_field(rt: &Runtime, index: usize) -> Field {
     Field::color(ItemId::new(key), label, argb)
 }
 
-/// 一个下拉（判定粒度 / 强制配色方向 / 图标区起点）。
+/// 一个占两项的下拉（判定粒度 / 图标区起点），画成分段控件。
 fn choice(rt: &Runtime, key: &str) -> Field {
     let title = wb_recolor::settings::field_title(key).unwrap_or(key);
     let options: Vec<ChoiceOption> = choice_options(key)
@@ -1130,7 +1130,14 @@ fn choice(rt: &Runtime, key: &str) -> Field {
         .map(|(value, label)| ChoiceOption::new(*value, *label))
         .collect();
     let current = wb_recolor::settings::choice_value(&rt.settings.color, key).unwrap_or_default();
-    Field::choice(ItemId::new(key), title, current, options)
+    // 两个都只有 2 个短选项，分段控件比下拉少一次点击、也少一层遮挡。
+    let field = Field::segmented(ItemId::new(key), title, current, options);
+    if key == "color.region-anchor" {
+        // 选项文字压短了，完整解释挪到行说明里（2026-12-08 用户要求）。
+        field.with_hint("左侧：从图标区起点向右取样；居中：以图标区为中心向两侧取样。")
+    } else {
+        field
+    }
 }
 
 /// 图标背景总开关（追加项，不属于 [`ColorSwitch`]，避免旧配置下标漂移）。
@@ -1264,17 +1271,14 @@ mod tests {
                 let known = match &field.control {
                     Control::Number { .. } => rt.settings.color.number(key).is_some(),
                     Control::Color { .. } => rt.settings.color.color(key).is_some(),
-                    // 主题色、明暗模式、关窗行为与托盘左键动作是产品自己的选项，
-                    // 不在着色功能里。
-                    Control::Choice { .. }
-                        if key == ACCENT_KEY
-                            || key == THEME_KEY
-                            || key == CLOSE_ACTION_KEY
-                            || key == TRAY_CLICK_KEY =>
-                    {
-                        true
+                    // 主题色是产品自己的选项；关窗行为与托盘左键动作是产品选项、
+                    // 画成分段控件，不在着色功能里。
+                    Control::Choice { .. } => key == ACCENT_KEY,
+                    Control::Segmented { .. } => {
+                        key == CLOSE_ACTION_KEY
+                            || key == TRAY_CLICK_KEY
+                            || wb_recolor::settings::choice_options(key).is_some()
                     }
-                    Control::Choice { .. } => wb_recolor::settings::choice_options(key).is_some(),
                     // 主题四档用磁贴画，选项仍归产品自己所有（见 `appearance_group`）。
                     Control::Tiles { .. } => key == THEME_KEY,
                     // 数据目录同样是产品自己的项。
@@ -1289,6 +1293,43 @@ mod tests {
             SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
             "字段数量 = 全部滑块（含配色行内透明度）+ 二十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
         );
+    }
+
+    /// 短选项必须是分段控件；外观卡片的主题行不重复「主题」；起点文案压成两个字。
+    #[test]
+    fn short_choices_render_as_segments_and_theme_row_hides_label() {
+        let rt = runtime(false, false);
+        let model = build_model_with(&rt, Availability::Ready);
+        for key in [
+            "color.mode",
+            "color.region-anchor",
+            CLOSE_ACTION_KEY,
+            TRAY_CLICK_KEY,
+        ] {
+            let field = model.field(&ItemId::new(key)).expect("字段必须存在");
+            assert!(
+                matches!(&field.control, Control::Segmented { .. }),
+                "{key} 必须是分段控件"
+            );
+        }
+        // 选项文案压短：分段里出现长括号说明会挤成一条缝。
+        let anchor_field = model
+            .field(&ItemId::new("color.region-anchor"))
+            .expect("起点");
+        let Control::Segmented { options, .. } = &anchor_field.control else {
+            panic!("必须是分段控件");
+        };
+        let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, vec!["左侧", "居中"]);
+        assert!(anchor_field.hint.is_some(), "完整解释要写进说明行");
+
+        // 主题行：标签藏起来（只藏字），但语义还在。
+        let theme = model.field(&ItemId::new(THEME_KEY)).expect("主题");
+        assert!(theme.hide_label, "外观卡片里的主题行不得再写一遍「主题」");
+        assert_eq!(theme.label, "主题", "读屏与报错仍要用这个标签");
+        // 「主题色」等其他行不受影响。
+        let accent = model.field(&ItemId::new(ACCENT_KEY)).expect("主题色");
+        assert!(!accent.hide_label);
     }
 
     /// 「判定区域」的行序必须与任务栏从左到右一致：先粒度，再三个区。

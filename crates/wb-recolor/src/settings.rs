@@ -432,10 +432,9 @@ pub const CHOICE_FIELDS: [(&str, &str); 2] = [
 
 const MODE_OPTIONS: [(&str, &str); 2] = [("per-region", "分区独立"), ("global", "全任务栏统一")];
 
-const ANCHOR_OPTIONS: [(&str, &str); 2] = [
-    ("left", "左侧（与图标左对齐）"),
-    ("center", "居中（向两侧延伸）"),
-];
+// 选项文字保持两个字：界面上画成分段控件，长文案会把按钮挤成一条缝；
+// 完整解释由装配点写进行说明（`with_hint`）。
+const ANCHOR_OPTIONS: [(&str, &str); 2] = [("left", "左侧"), ("center", "居中")];
 
 /// 取某个键的人读标题（数值 / 颜色 / 下拉）。日志与报错都用它，未知键返回 `None`。
 #[must_use]

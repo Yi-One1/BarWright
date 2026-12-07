@@ -423,13 +423,14 @@ pub fn app_group(values: &AppValues) -> Group {
                 )
                 .with_hint("只在开机自启动时生效：不显示窗口，只留托盘图标；手动打开软件仍会显示主界面。"),
             ),
-            Row::Field(Field::choice(
+            // 两项都只有 2 个短选项：分段控件比下拉少一次点击，也少一层遮挡。
+            Row::Field(Field::segmented(
                 ItemId::new(CLOSE_ACTION_KEY),
                 "关闭窗口时",
                 values.close_action.key(),
                 close_options(),
             )),
-            Row::Field(Field::choice(
+            Row::Field(Field::segmented(
                 ItemId::new(TRAY_CLICK_KEY),
                 "托盘左键动作",
                 values.tray_click.key(),
@@ -475,7 +476,9 @@ pub fn appearance_group(values: &AppearanceValues) -> Group {
                     values.theme.key(),
                     theme_options(),
                 )
-                .with_hint("只影响本窗口；任务栏的颜色由功能页单独控制。"),
+                .with_hint("只影响本窗口；任务栏的颜色由功能页单独控制。")
+                // 卡片标题已经写着「主题」，行里再写一遍是重复（2026-12-08 用户要求）。
+                .with_hidden_label(),
             ),
             Row::Field(
                 Field::choice(
