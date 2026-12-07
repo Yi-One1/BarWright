@@ -1,6 +1,40 @@
 import type { ReactElement } from "react";
 import { ColorSwatch, FieldRow, NumberControl } from "./FieldRow";
-import type { ChoiceCondition, Field, Row, Section, Toggle, ToggleId, UiCommand } from "./types";
+import type {
+  ChoiceCondition,
+  Control,
+  Field,
+  Row,
+  Section,
+  Toggle,
+  ToggleId,
+  UiCommand,
+} from "./types";
+
+/**
+ * 「从 N 项里选一项」的控件当前值；其它控件返回 `undefined`。
+ *
+ * 下拉、磁贴、分段只是画法不同，语义都是选一项，`choiceWhen` 必须能读到它们。
+ * 写成穷举的 `switch` 而不是 `kind === "choice" || ...` 串：**新增控件种类时
+ * 漏写这里会编译不过**（`never` 兜底会报错）。2026-12-08 就是因为只列了前两种，
+ * 分段控件一上线「判定粒度」的值读不到，三个区全被灰掉。
+ */
+function choiceValue(control: Control): string | undefined {
+  switch (control.kind) {
+    case "choice":
+    case "tiles":
+    case "segmented":
+      return control.value;
+    case "number":
+    case "color":
+    case "path":
+      return undefined;
+    default: {
+      const unreachable: never = control;
+      return unreachable;
+    }
+  }
+}
 
 interface Props {
   section: Section;
@@ -26,18 +60,19 @@ export function SectionView({ section, busy, onToggle, onCommand, accent }: Prop
   // 关着的开关 ID 集合：`visibleWhen` 指向它们时整行隐藏。
   const off = new Set<string>();
   // 每个"从 N 项里选一项"控件的当前值：`choiceWhen` 用它判断"主题是不是自定义"
-  // 这类联动。下拉与磁贴共用这个判断——两者只是画法不同。
+  // "判定粒度是不是分区独立"这类联动。三种画法（下拉 / 磁贴 / 分段）都要收进来，
+  // 少收一种就等于把依赖它的那一组设置永久灰掉。
   const choices = new Map<string, string>();
   for (const group of section.groups) {
     for (const row of group.rows) {
       if (row.kind === "toggle" && !row.on) {
         off.add(row.id);
       }
-      if (
-        row.kind === "field" &&
-        (row.control.kind === "choice" || row.control.kind === "tiles")
-      ) {
-        choices.set(row.id, row.control.value);
+      if (row.kind === "field") {
+        const value = choiceValue(row.control);
+        if (value !== undefined) {
+          choices.set(row.id, value);
+        }
       }
     }
   }
