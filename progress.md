@@ -11,9 +11,12 @@
   同一个 Release。
 - 版本：**1.12.0**（上一版 v1.11.0，2026-12-07；本版为 MINOR）。两产品一起出包，
   共 4 个发布资产（2 个便携 exe + 2 个安装器；不带 `.sha256`）。
-- 发布：tag `v1.12.0`，Release 资产名必须用英文
-  （`BarWright_v1.12.0.exe` / `BarWright_v1.12.0_setup.exe` …）。自动更新器按
-  `<英文名>_v<版本>_setup.exe` **精确匹配**，中文名会直接导致更新失败。
+- 发布：tag `v1.12.0`（commit `57b6706`）→
+  [Release v1.12.0](https://github.com/Yi-One1/BarWright/releases/tag/v1.12.0)，
+  4 个英文名资产已上传并核对 `digest`：
+  栏匠 3758592 B / 安装器 1515724 B，随影 3745792 B / 安装器 1511161 B；
+  不带 `.sha256`。自动更新器按 `<英文名>_v<版本>_setup.exe` **精确匹配**，
+  中文名会直接导致更新失败。
 - 测试基线：`cargo test --release --workspace` = **418 passed / 0 failed / 1 ignored**；
   `payload/build.sh` 编译通过；两产品 release 构建 + 五项门禁通过；
   `check_plate_box.py`、`check_hover_response.py`、`check_inject_retry.py`、
