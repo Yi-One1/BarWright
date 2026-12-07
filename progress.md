@@ -12,6 +12,9 @@
 - 版本：**1.13.0**（上一版 v1.12.0，2026-12-08；本版为 MINOR）。两产品一起出包，
   共 4 个发布资产（2 个便携 exe + 2 个安装器；**不带 `.sha256`**）：
   栏匠 3759616 B / 安装器 1516924 B，随影 3746816 B / 安装器 1512098 B。
+- 发布：tag `v1.13.0`（commit `22539fd`）→
+  [Release v1.13.0](https://github.com/Yi-One1/BarWright/releases/tag/v1.13.0)；
+  4 个英文名资产已上传，`digest` 与本地 `sha256` 逐一核对相同。
 - 测试基线：`cargo test --release --workspace` = **427 passed / 0 failed / 1 ignored**。
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
   自检脚本 7 个全 PASS：`check_plate_box` / `check_hover_response` / `check_inject_retry` /
