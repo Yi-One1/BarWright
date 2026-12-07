@@ -117,8 +117,9 @@
 ### 4.0 收尾现状
 
 1. **第 1、2 组已验收**，代码与自检脚本已提交。
-2. **v1.12.0 发布**：版本号、CHANGELOG、Release notes、`dist` 打包、tag、4 个英文名资产。
-3. **垃圾文件清理**：清单已列，等用户确认后执行（见 §4.2）。
+2. **v1.12.0 已发布**：版本号、CHANGELOG、Release notes、`dist` 打包、tag、
+   4 个英文名资产均已上传并核对 `digest`。
+3. **垃圾文件清理已执行**（2026-12-07），结果见 §4.2。
 4. **载荷日志路径**：已真机确认 `data/payload.log` 有内容，此项闭合。
 
 ### 4.1 已知限制 / 长期待办
@@ -133,13 +134,15 @@
 - **通知“静态红底”细节**：底色默认 70%；换主题 / 强调色可能需要重采样。
 - 已闭合、不要再开工：日志轮转、panic 留证、异常退出自检（v1.11.0 已完成）。
 
-### 4.2 待确认的清理清单
+### 4.2 清理结果（2026-12-07）
 
-- 仓库根 `debug.log`：实为输入法日志，已 gitignore，不随仓库分发。
-- `dist/` 中 1.10.x 及更早的 exe / setup / `.sha256`，以及 `*.new.exe` 重建产物。
-- `dist/data/`、`dist/verify/`、`dist/compare/`：本地运行与门禁产物，已 gitignore。
-- `%LOCALAPPDATA%\ShadeBar` 下被旧测试写脏的 `barwright-runtime.log`：仅本地日志，
-  已被新预览脚本忽略，可留可删。
+- **已删除**：仓库根 `debug.log`；`dist/verify`、`dist/data`；1.12.0 的 4 个英文名副本；
+  `payload/build` 里的 `GlomTap.*` 与 `ShadeBarTap.obj/.exp/.lib`；
+  `.screenshots`；`evidence/tap-consume-20261127`。合计释放约 51.1 MB。
+- **保留**：`dist` 内全部历史版本（54 个文件，约 102.3 MB）与 1.12.0 的 4 个中文名正式件；
+  `payload/build/ShadeBarTap.dll`（构建必需）；`.trae/`、`.workbuddy/`；
+  `target/` 与 `node_modules`（构建缓存，删后需重编译 / 重新安装依赖）。
+- 项目外可选：`%LOCALAPPDATA%\ShadeBar` 的旧日志与旧载荷 DLL，本次未动。
 
 ## 5. 踩坑记录
 
