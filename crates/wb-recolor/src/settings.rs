@@ -139,7 +139,7 @@ pub const NUMBER_DEFAULTS: [i64; NUMBER_SLOTS] = [
     300, // 平滑系数 ‰（不显示）
     45,  // 正常态指示条不透明度 %
     0,   // 图标区起点：0=左侧 1=居中
-    50,  // 图标区宽度 %
+    33,  // 图标区宽度 %（2026-12-08 用户指定，原 50）
     0,   // 旧「采样带偏移」，恒 0
 ];
 
@@ -867,7 +867,7 @@ impl ColorSettings {
             } else {
                 crate::IconsAnchor::Left
             },
-            icons_width_pct: u8::try_from(self.numbers[N_WIDTH].clamp(0, 100)).unwrap_or(50),
+            icons_width_pct: u8::try_from(self.numbers[N_WIDTH].clamp(0, 100)).unwrap_or(33),
         };
         RuntimeCfg {
             enabled: self.get(ColorSwitch::Enabled),

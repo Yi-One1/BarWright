@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 74;
+pub const SETTING_COUNT: usize = 75;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +142,9 @@ pub enum SettingKey {
     //      悬停在已选中图标上时两者都由载荷 +20（封顶 100%）。
     S84,
     S85,
+    // 7.12 「图标区宽度已迁到 33%」标记（1，S-86）——只用于迁移，界面不显示。
+    // 旧配置缺这一项时，把 S-21 从旧的默认 50% 换成 33%；写过之后尊重用户选择。
+    S86,
 }
 
 impl SettingKey {
@@ -221,6 +224,7 @@ impl SettingKey {
         Self::S83,
         Self::S84,
         Self::S85,
+        Self::S86,
     ];
 
     /// 值表下标。
@@ -308,6 +312,7 @@ impl SettingKey {
             Self::S83 => "S-83",
             Self::S84 => "S-84",
             Self::S85 => "S-85",
+            Self::S86 => "S-86",
         }
     }
 
@@ -334,7 +339,7 @@ impl SettingKey {
             Self::S19 => SettingMeta::toggle(0),
             Self::S20 => SettingMeta::slider(0, 0, 50, 1),
             // 上限 100：与栏匠共用同一套「图标区宽度」滑块的取值范围。
-            Self::S21 => SettingMeta::slider(50, 0, 100, 1),
+            Self::S21 => SettingMeta::slider(33, 0, 100, 1),
             Self::S22 => SettingMeta::slider(0, 0, 45, 1),
             Self::S23 => SettingMeta::readonly(),
             Self::S30 => SettingMeta::toggle(1),
@@ -400,6 +405,8 @@ impl SettingKey {
             // 图标边框透明度：默认 50%，与同名背景一致。
             Self::S84 => SettingMeta::slider(50, 0, 100, 1),
             Self::S85 => SettingMeta::slider(50, 0, 100, 1),
+            // 迁移标记：默认 1，界面上不出现。
+            Self::S86 => SettingMeta::toggle(1),
         }
     }
 
@@ -675,6 +682,14 @@ impl Config {
         if parsed.values.len() <= SettingKey::S83.index() {
             cfg.values[SettingKey::S66.index()] = 50;
         }
+        // 图标区宽度 50% → 33%（2026-12-08 用户指定）。只迁**恰好等于旧默认 50** 的配置：
+        // 用户手动拖成 30 / 60 的必须原样保留（2026-12-08 实测：真机配置里存的是 30）。
+        // 判据是缺 S-86，写过之后尊重用户选择。
+        if parsed.values.len() <= SettingKey::S86.index()
+            && cfg.values[SettingKey::S21.index()] == 50
+        {
+            cfg.values[SettingKey::S21.index()] = 33;
+        }
         // 加载后热重载计数从 1 重新开始（只关心"变没变"，不关心绝对值）。
         cfg.version = 1;
         cfg.sanitize();
@@ -792,7 +807,7 @@ mod tests {
         assert_eq!(c.get(SettingKey::S17), 3);
         assert_eq!(c.get(SettingKey::S18), 300);
         assert_eq!(c.get(SettingKey::S19), 0);
-        assert_eq!(c.get(SettingKey::S21), 50);
+        assert_eq!(c.get(SettingKey::S21), 33, "图标区宽度默认 33%");
         assert_eq!(c.get(SettingKey::S41), 0);
         assert_eq!(c.get(SettingKey::S45), 2);
         assert_eq!(c.get(SettingKey::S35), 0x38FF_FFFF);
@@ -1103,6 +1118,47 @@ mod tests {
         );
         let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
         assert_eq!(parsed.get(SettingKey::S79), 0, "写过标记后尊重用户的 0%");
+    }
+
+    /// 图标区宽度迁移：老配置（缺 S-86）里的 50 迁到 33；写过标记后尊重用户选择。
+    #[test]
+    fn region_width_migrates_to_33_once() {
+        // 迁移前的文件：截到 S-86 之前（没有标记），宽度存的是旧默认 50。
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S21, 50));
+        let mut values: Vec<i64> =
+            (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
+        values.truncate(SettingKey::S86.index());
+        let legacy = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let back = Config::from_json(&legacy).expect("旧文件必须能读");
+        assert_eq!(back.get(SettingKey::S21), 33, "旧默认 50 迁到 33");
+
+        // 用户手动调过的 30 不能被迁移覆盖（真机实测存在这种配置）。
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S21, 30));
+        let mut own: Vec<i64> =
+            (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
+        own.truncate(SettingKey::S86.index());
+        let legacy = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            own.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let kept = Config::from_json(&legacy).expect("旧文件必须能读");
+        assert_eq!(kept.get(SettingKey::S21), 30, "用户手动值 30 必须保留");
+
+        // 迁完之后用户主动拖到 50，再次加载必须保持 50。
+        let mut saved: Vec<i64> =
+            (0..SETTING_COUNT).map(|i| back.get(SettingKey::ALL[i])).collect();
+        saved[SettingKey::S21.index()] = 50;
+        let text = format!(
+            "{{\"schema\":1,\"version\":1,\"values\":[{}]}}",
+            saved.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
+        assert_eq!(parsed.get(SettingKey::S21), 50, "写过标记后尊重用户的 50%");
     }
 
     #[test]

@@ -133,8 +133,14 @@ pub const ITEM_BORDER_HOVER_ALPHA: usize = ITEM_HOVER_ALPHA_50 + 1;
 /// 「图标边框·选中透明度」的下标（追加，默认 50%）。
 pub const ITEM_BORDER_SELECTED_ALPHA: usize = ITEM_BORDER_HOVER_ALPHA + 1;
 
+/// 「图标区宽度已迁到 33%」标记；老配置缺项时执行一次迁移。
+///
+/// 2026-12-08 用户把默认宽度从 50% 改成 33%。老配置里存着当时默认的 50，
+/// 用户自己真调过 50 的也认不出区别，所以统一迁一次；写过标记之后尊重用户选择。
+pub const ITEM_WIDTH_33: usize = ITEM_BORDER_SELECTED_ALPHA + 1;
+
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_BORDER_SELECTED_ALPHA + 1;
+pub const ITEM_COUNT: usize = ITEM_WIDTH_33 + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -169,12 +175,12 @@ impl Default for Settings {
     /// 栏匠的产品默认值（2026-12-02 用户指定，**只属于栏匠**，随影不受影响）。
     ///
     /// 以用户当时正在使用的配置为基线：任务栏不合并 + 隐藏标签、着色总开关开、
-    /// 采样间隔 1000ms、图标区宽度 50%、托盘左键双击。
+    /// 采样间隔 1000ms、图标区宽度 33%（2026-12-08 用户指定，原 50）、托盘左键双击。
     fn default() -> Self {
         let mut color = ColorSettings::default();
         color.set(ColorSwitch::Enabled, true);
         let _ = color.set_number("color.interval", 1000);
-        let _ = color.set_number("color.region-width", 50);
+        let _ = color.set_number("color.region-width", 33);
         Self {
             unmerge: true,
             hide_labels: true,
@@ -278,6 +284,12 @@ impl Settings {
         if values.get(ITEM_HOVER_ALPHA_50).is_none() {
             let _ = color.set_number("color.bg-hover-alpha", HOVER_ALPHA_DEFAULT);
         }
+        // 一次性迁移：图标区宽度默认 50% → 33%（2026-12-08 用户指定）。
+        // 只迁**恰好等于旧默认 50** 的配置：用户手动拖成 30 / 60 的必须原样保留
+        // （2026-12-08 实测：真机配置里存的是 30）。写过标记后尊重用户选择。
+        if values.get(ITEM_WIDTH_33).is_none() && color.number("color.region-width") == Some(50) {
+            let _ = color.set_number("color.region-width", 33);
+        }
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
             hide_labels: value_or(values.get(ITEM_HIDE_LABELS), defaults.hide_labels),
@@ -360,6 +372,8 @@ impl Settings {
         // 图标边框透明度（追加在最后；老配置缺项取默认 50%）。
         values.push(number_at("color.border-hover-alpha"));
         values.push(number_at("color.border-selected-alpha"));
+        // 图标区宽度 33% 的迁移标记（同上）。
+        values.push(1);
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -635,6 +649,51 @@ mod tests {
             parsed.color.number("color.bg-hover-alpha"),
             Some(70),
             "写过标记后尊重用户的 70%"
+        );
+    }
+
+    /// 图标区宽度默认 33%，老配置里的 50 一次性迁到 33。
+    #[test]
+    fn region_width_defaults_to_33_and_migrates_once() {
+        assert_eq!(
+            Settings::default().color.number("color.region-width"),
+            Some(33),
+            "默认宽度 33%"
+        );
+
+        // 迁移前的配置：宽度是旧默认 50，且没有 33% 标记（截到标记之前）。
+        let mut old = Settings::default();
+        assert_eq!(old.color.set_number("color.region-width", 50), Some(true));
+        let mut legacy = old.to_values();
+        legacy.truncate(ITEM_WIDTH_33);
+        let migrated = Settings::from_values(&legacy);
+        assert_eq!(
+            migrated.color.number("color.region-width"),
+            Some(33),
+            "旧默认 50 迁到 33"
+        );
+
+        // 用户手动调过的 30 不能被迁移覆盖（真机实测存在这种配置）。
+        let mut own = Settings::default();
+        assert_eq!(own.color.set_number("color.region-width", 30), Some(true));
+        let mut own_values = own.to_values();
+        own_values.truncate(ITEM_WIDTH_33);
+        assert_eq!(
+            Settings::from_values(&own_values)
+                .color
+                .number("color.region-width"),
+            Some(30),
+            "用户手动值 30 必须保留"
+        );
+
+        // 迁移后用户主动拖回 50（此时标记已在），再次加载必须保持 50。
+        let mut back = migrated;
+        assert_eq!(back.color.set_number("color.region-width", 50), Some(true));
+        let parsed = Settings::from_values(&back.to_values());
+        assert_eq!(
+            parsed.color.number("color.region-width"),
+            Some(50),
+            "写过标记后尊重用户的 50%"
         );
     }
 

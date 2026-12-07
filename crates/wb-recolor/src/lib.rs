@@ -1046,10 +1046,11 @@ pub const ICONS_SPAN_MAX: f32 = TRAY_SPAN.0;
 
 impl Default for RegionCfg {
     fn default() -> Self {
-        // 默认左对齐、宽度 84（= 托盘区起点），不会把时钟与托盘一起平均进来。
+        // 默认左对齐、宽度 33%：2026-12-08 用户指定（原 50%）。三分之一屏幕宽度
+        // 覆盖常用图标区，又不会被右侧托盘/时钟的长壁纸颜色带偏。
         Self {
             icons_anchor: IconsAnchor::Left,
-            icons_width_pct: 50,
+            icons_width_pct: 33,
         }
     }
 }
