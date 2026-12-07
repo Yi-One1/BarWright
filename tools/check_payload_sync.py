@@ -16,7 +16,7 @@
 
 用法：
   python tools/check_payload_sync.py
-  python tools/check_payload_sync.py --log "%LOCALAPPDATA%\\ShadeBar\\payload.log"
+  python tools/check_payload_sync.py --log "<数据目录>\\payload.log"
 """
 
 from __future__ import annotations
@@ -63,10 +63,26 @@ def ts_ms(line: str) -> int | None:
 
 
 def default_log() -> str:
+    # v1.12.0 起 payload.log 写在载荷 DLL 旁边（便携 / 预览 = <exe>/data，安装版 =
+    # %LOCALAPPDATA%\<产品>），不再固定写 %LOCALAPPDATA%\ShadeBar。按候选列表挑
+    # “最新存在”的那一份；都不存在时返回预览那份，报错信息才对得上实际场景。
+    env = os.environ.get("SHADEBAR_PAYLOAD_LOG")
+    if env:
+        return env
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cands = [os.path.join(root, "dist", "data", "payload.log"),
+             os.path.join(root, "data", "payload.log")]
     base = os.environ.get("LOCALAPPDATA")
     if base:
-        return os.path.join(base, "ShadeBar", "payload.log")
-    return os.path.expanduser("~/ShadeBar/payload.log")
+        for prod in ("ShadeBar", "BarWright"):
+            cands.append(os.path.join(base, prod, "payload.log"))
+    best = None
+    for p in cands:
+        if os.path.isfile(p):
+            m = os.path.getmtime(p)
+            if best is None or m > best[0]:
+                best = (m, p)
+    return best[1] if best else cands[0]
 
 
 def main() -> int:

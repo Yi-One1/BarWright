@@ -11,7 +11,8 @@
   R4 SetSite 的新连接路径不得 Unadvise 旧连接（v1.5.2 实测会损坏诊断连接）
   R5 新连接必须重新订阅，并置"清树 + 重新着色"标志
   R6 首个 Add 到达时必须丢弃旧树与失效句柄
-  R7 丢弃句柄时必须同时重置共享画刷 / 箭头 / 选中态画刷缓存
+  R7 丢弃句柄时必须同时重置共享画刷 / 箭头 / 四态判定缓存（自建层改造后不再有
+     每元素的画刷缓存，改由 atCache / hoverActiveCache / bgStateCache / indSelState 承载）
   R8 哨兵 reconnect.req 必须"检测 → 删除 → 触发重连"
   R9 "清树"标志必须在 Advise 之前置位（快照在 Advise 内同步投递），且失败要回滚
   R10 自动重连：首连后 10 s 兜底 + ExplorerTAP 新加载时 +2 s
@@ -104,7 +105,10 @@ def r7_reset_handles(text: str) -> bool:
     return all(k in seg for k in (
         "ResetSharedBrush();",
         "g_chevronHandle = 0;",
-        "g_restore.indSelectedBrush = 0;",
+        "g_atCache.clear();",
+        "g_indSelState.clear();",
+        "g_hoverActiveCache.clear();",
+        "g_bgStateCache.clear();",
     ))
 
 
@@ -170,7 +174,7 @@ CHECKS: list[tuple[str, str, Callable[[str], bool], tuple[str, str]]] = [
     ("R6", "首个 Add 清树并丢句柄", r6_clear_tree,
      ("if (InterlockedExchange(&g_clearOnAdd, 0)) {", "if (0) {")),
     ("R7", "重置全部句柄缓存", r7_reset_handles,
-     ("g_restore.indSelectedBrush = 0;", "")),
+     ("g_atCache.clear();", "")),
     ("R8", "哨兵检测→删除→重连", r8_sentinel,
      ("DeleteFileW(req);", "")),
     ("R9", "清树先于 Advise 且失败回滚", r9_clear_before_advise,

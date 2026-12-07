@@ -21,7 +21,7 @@
 
 用法：
   python tools/check_hittest_probe.py --self-test
-  python tools/check_hittest_probe.py --log "%LOCALAPPDATA%\\ShadeBar\\payload.log"
+  python tools/check_hittest_probe.py --log "<数据目录>\\payload.log"
 """
 
 from __future__ import annotations
@@ -67,10 +67,26 @@ E_INVALIDARG = 0x80070057
 
 
 def default_log() -> str:
+    # v1.12.0 起 payload.log 写在载荷 DLL 旁边（便携 / 预览 = <exe>/data，安装版 =
+    # %LOCALAPPDATA%\<产品>），不再固定写 %LOCALAPPDATA%\ShadeBar。按候选列表挑
+    # “最新存在”的那一份；都不存在时返回预览那份，报错信息才对得上实际场景。
+    env = os.environ.get("SHADEBAR_PAYLOAD_LOG")
+    if env:
+        return env
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cands = [os.path.join(root, "dist", "data", "payload.log"),
+             os.path.join(root, "data", "payload.log")]
     base = os.environ.get("LOCALAPPDATA")
     if base:
-        return os.path.join(base, "ShadeBar", "payload.log")
-    return os.path.expanduser("~/ShadeBar/payload.log")
+        for prod in ("ShadeBar", "BarWright"):
+            cands.append(os.path.join(base, prod, "payload.log"))
+    best = None
+    for p in cands:
+        if os.path.isfile(p):
+            m = os.path.getmtime(p)
+            if best is None or m > best[0]:
+                best = (m, p)
+    return best[1] if best else cands[0]
 
 
 def new_round() -> dict:
@@ -408,7 +424,7 @@ def main() -> int:
 
     if not os.path.isfile(args.log):
         print(f"[FAIL] 日志不存在：{args.log}")
-        print("提示：在 %LOCALAPPDATA%\\ShadeBar\\ 创建 probe.trigger 触发一次探针后再看日志。")
+        print("提示：在载荷所在目录（<exe>/data 或 %LOCALAPPDATA%\\<产品>）创建 probe.trigger 触发一次探针后再看日志。")
         return 1
     with open(args.log, encoding="utf-8", errors="replace") as fh:
         rounds = parse_rounds(fh.read().splitlines())
