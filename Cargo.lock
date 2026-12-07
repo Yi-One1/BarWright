@@ -96,7 +96,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "barwright-app"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "serde_json",
  "wb-core",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "shadebar-app"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "wb-core",
  "wb-recolor",
@@ -3761,14 +3761,14 @@ dependencies = [
 
 [[package]]
 name = "wb-core"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "windows 0.58.0",
 ]
 
 [[package]]
 name = "wb-glom"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "wb-core",
  "windows 0.58.0",
@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "wb-recolor"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "wb-core",
  "windows 0.58.0",
@@ -3784,7 +3784,7 @@ dependencies = [
 
 [[package]]
 name = "wb-shell"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "serde_json",
  "wb-core",
@@ -3793,7 +3793,7 @@ dependencies = [
 
 [[package]]
 name = "wb-ui"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "serde",
  "serde_json",
