@@ -2444,9 +2444,11 @@ static PlateTargets ComputePlateTargets(bool at, bool hv, bool sel,
                    : ext.defaultBg;
     }
     if (borderOn) {
-        t.stroke = hv ? ext.borderHover
-                  : sel ? ext.borderSelected
-                        : 0u;
+        // 边框跟背景同一条优先级；悬停命中已选中图标时同样 +20（用户确认）。
+        t.stroke = hv ? (sel ? BoostAlpha(ext.borderHover, kHoverOnSelectedBoostPct)
+                              : ext.borderHover)
+                      : sel ? ext.borderSelected
+                            : 0u;
     }
     return t;
 }

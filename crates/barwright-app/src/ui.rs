@@ -938,6 +938,9 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
                 if bg_row {
                     alpha_field = alpha_field.enabled_when("color.bg-on");
                 }
+                if border_row {
+                    alpha_field = alpha_field.enabled_when("color.border-on");
+                }
                 pair = pair.with_alpha(alpha_field);
             }
             // 背景总开关放在四种背景的最上方（默认背景那行之前）。
@@ -1405,6 +1408,31 @@ mod tests {
                 );
             }
         }
+        for row in &group.rows {
+            let Row::Colors(pair) = row else { continue };
+            if pair.id.as_str() != "border-hover" && pair.id.as_str() != "border-selected" {
+                continue;
+            }
+            for field in [&pair.dark, &pair.light] {
+                assert!(
+                    field
+                        .enabled_when
+                        .iter()
+                        .any(|d| d.as_str() == "color.border-on"),
+                    "{} 必须在图标边框关闭时禁用",
+                    field.id
+                );
+            }
+            let alpha = pair.alpha.as_ref().expect("边框行必须有透明度滑块");
+            assert!(
+                alpha
+                    .enabled_when
+                    .iter()
+                    .any(|d| d.as_str() == "color.border-on"),
+                "{} 必须在图标边框关闭时禁用",
+                alpha.id
+            );
+        }
         assert_eq!(
             labels,
             vec![
@@ -1428,14 +1456,14 @@ mod tests {
                 ("bg-hover", Some("color.bg-hover-alpha")),
                 ("bg-selected", Some("color.bg-selected-alpha")),
                 ("bg-attention", Some("color.bg-attention-alpha")),
-                ("border-hover", None),
-                ("border-selected", None),
+                ("border-hover", Some("color.border-hover-alpha")),
+                ("border-selected", Some("color.border-selected-alpha")),
                 ("normal", Some("color.alpha")),
                 ("selected", None),
                 ("tray", None),
                 ("clock", None),
             ],
-            "四种背景与正常态指示条的透明度必须挂在各自颜色行内"
+            "四种背景、两种边框与正常态指示条的透明度必须挂在各自颜色行内"
         );
     }
 

@@ -16,7 +16,8 @@
 3. 补偿比例必须是 20 个百分点；
 4. alpha 为 0 时不许补偿（用户把悬停透明度调成 0 就是不要底色，
    不能因为图标恰好选中就冒出一层 20% 的块）；
-5. 图标边框同样悬停优先（`hv ? ext.borderHover : sel ? ext.borderSelected`）；
+5. 图标边框同样悬停优先（`hv ? ext.borderHover : sel ? ext.borderSelected`），
+   且悬停命中已选中图标时边框 alpha 也 +20（用户确认）；
 6. `UpdateButtonNow` 与 `ApplyColors` 都必须调用 `ComputePlateTargets`，
    且不再保留旧顺序的内联表达式。
 
@@ -73,12 +74,14 @@ def main() -> int:
         )
         if not m:
             FAILS.append("ComputePlateTargets 的优先级不是 通知 > 悬停 > 选中 > 默认 的形状")
-        # 5. 边框悬停优先
+        # 5. 边框悬停优先，且悬停已选中时同样 +20
         if not re.search(
-            r"t\.stroke = hv \? ext\.borderHover\s*: sel \? ext\.borderSelected",
+            r"t\.stroke = hv \? \(sel \? BoostAlpha\(ext\.borderHover, kHoverOnSelectedBoostPct\)\s*"
+            r": ext\.borderHover\)\s*"
+            r": sel \? ext\.borderSelected",
             targets,
         ):
-            FAILS.append("图标边框没有跟着悬停优先（悬停时应使用悬停边框色）")
+            FAILS.append("图标边框没有跟着悬停优先，或悬停已选中时没有 +20")
 
     # 2/3. 补偿比例必须是 20 个百分点，且真的被调用
     if "kHoverOnSelectedBoostPct = 20" not in text:
@@ -115,7 +118,7 @@ def main() -> int:
     print("[PASS] 优先级：通知 > 悬停 > 选中 > 默认（唯一实现 ComputePlateTargets）")
     print("[PASS] 悬停在选中图标上时 alpha 加深 20 个百分点（封顶 100%）")
     print("[PASS] 悬停透明度为 0 时不凭空加深")
-    print("[PASS] 图标边框同样悬停优先")
+    print("[PASS] 图标边框同样悬停优先，悬停已选中时也 +20")
     print("[PASS] 事件路径与全量扫描共用同一套优先级")
     print("RESULT: PASS")
     return 0

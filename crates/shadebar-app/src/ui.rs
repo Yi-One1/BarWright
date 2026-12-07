@@ -818,6 +818,8 @@ fn number_setting(key: &str) -> Option<SettingKey> {
         "color.bg-default-alpha" => Some(SettingKey::S77),
         "color.bg-selected-alpha" => Some(SettingKey::S78),
         "color.bg-attention-alpha" => Some(SettingKey::S79),
+        "color.border-hover-alpha" => Some(SettingKey::S84),
+        "color.border-selected-alpha" => Some(SettingKey::S85),
         "color.region-width" => Some(SettingKey::S21),
         _ => None,
     }
@@ -1112,14 +1114,14 @@ mod tests {
                 ("bg-hover", Some("color.bg-hover-alpha")),
                 ("bg-selected", Some("color.bg-selected-alpha")),
                 ("bg-attention", Some("color.bg-attention-alpha")),
-                ("border-hover", None),
-                ("border-selected", None),
+                ("border-hover", Some("color.border-hover-alpha")),
+                ("border-selected", Some("color.border-selected-alpha")),
                 ("normal", Some("color.alpha")),
                 ("selected", None),
                 ("tray", None),
                 ("clock", None),
             ],
-            "四种背景与正常态指示条的透明度必须挂在各自颜色行内"
+            "四种背景、两种边框与正常态指示条的透明度必须挂在各自颜色行内"
         );
         assert_eq!(border_on_at, Some(5), "边框开关紧挨在边框两行之前");
     }

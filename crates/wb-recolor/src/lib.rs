@@ -358,6 +358,10 @@ pub struct PolicyCfg {
     pub selected_alpha: u8,
     /// 图标背景·通知透明度。
     pub attention_alpha: u8,
+    /// 图标边框·悬停透明度。
+    pub border_hover_alpha: u8,
+    /// 图标边框·选中透明度。
+    pub border_selected_alpha: u8,
     /// EWMA 平滑系数（越小越平滑，见 S-18）。
     pub ewma_alpha: f32,
 }
@@ -377,6 +381,9 @@ impl Default for PolicyCfg {
             default_alpha: 0,
             selected_alpha: 0x80,
             attention_alpha: 0xB2,
+            // 边框默认与同名背景一致（50%）；悬停在已选中图标上时载荷同样 +20。
+            border_hover_alpha: 0x80,
+            border_selected_alpha: 0x80,
             ewma_alpha: 0.3,
         }
     }
@@ -1564,9 +1571,9 @@ fn run_loop(
             default_bg: with_alpha(cfg.policy.default_alpha, c_default_bg),
             selected_bg: with_alpha(cfg.policy.selected_alpha, c_selected_bg),
             attention_bg: with_alpha(cfg.policy.attention_alpha, c_attention),
-            // 边框自身不叠加透明度：颜色里的 alpha 原样生效。
-            border_hover: to_u32(c_border_hover),
-            border_selected: to_u32(c_border_selected),
+            // 边框颜色同样只取 RGB，透明度按各自滑块叠加（默认 50%）。
+            border_hover: with_alpha(cfg.policy.border_hover_alpha, c_border_hover),
+            border_selected: with_alpha(cfg.policy.border_selected_alpha, c_border_selected),
             border_on: cfg.border_on,
             bg_on: cfg.bg_on,
             mask: cfg.mask,

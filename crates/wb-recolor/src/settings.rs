@@ -157,8 +157,8 @@ pub const NUMBER_RANGES: [(i64, i64); NUMBER_SLOTS] = [
 
 /// 滑块的取值位置。
 ///
-/// 绝大多数滑块存在 `numbers` 的固定槽位里；「图标背景·悬停透明度」是追加项，
-/// 为了不让旧配置的下标整体漂移，单独放在 `hover_alpha` 字段（落盘在数组末尾）。
+/// 绝大多数滑块存在 `numbers` 的固定槽位里；「图标背景 / 图标边框」的透明度是追加项，
+/// 为了不让旧配置的下标整体漂移，单独放在各自字段（落盘在数组末尾）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NumberTarget {
     /// `numbers` 数组里的槽位。
@@ -171,6 +171,10 @@ pub enum NumberTarget {
     SelectedAlpha,
     /// 图标背景·通知透明度（独立字段）。
     AttentionAlpha,
+    /// 图标边框·悬停透明度（独立字段）。
+    BorderHoverAlpha,
+    /// 图标边框·选中透明度（独立字段）。
+    BorderSelectedAlpha,
 }
 
 /// 一个滑块项。
@@ -195,6 +199,8 @@ impl NumberSpec {
             NumberTarget::HoverAlpha => HOVER_ALPHA_DEFAULT,
             NumberTarget::SelectedAlpha => SELECTED_ALPHA_DEFAULT,
             NumberTarget::AttentionAlpha => ATTENTION_ALPHA_DEFAULT,
+            NumberTarget::BorderHoverAlpha => BORDER_HOVER_ALPHA_DEFAULT,
+            NumberTarget::BorderSelectedAlpha => BORDER_SELECTED_ALPHA_DEFAULT,
             // 默认态在系统里是完全透明的，取 0 才与原生一致。
             NumberTarget::DefaultAlpha => BG_ALPHA_DEFAULT,
         }
@@ -208,7 +214,9 @@ impl NumberSpec {
             NumberTarget::HoverAlpha
             | NumberTarget::DefaultAlpha
             | NumberTarget::SelectedAlpha
-            | NumberTarget::AttentionAlpha => (0, 100),
+            | NumberTarget::AttentionAlpha
+            | NumberTarget::BorderHoverAlpha
+            | NumberTarget::BorderSelectedAlpha => (0, 100),
         }
     }
 }
@@ -234,6 +242,17 @@ pub const HOVER_ALPHA_DEFAULT: i64 = 50;
 /// 由载荷按"悬停优先 + alpha 加 20"处理，不参与这个默认值。
 pub const SELECTED_ALPHA_DEFAULT: i64 = 50;
 
+/// 图标边框·悬停透明度的默认值（%）。
+///
+/// 与图标背景·悬停的基础值一致（50%）。悬停在已选中图标上时，载荷同样给边框
+/// alpha 加 20 个百分点（与背景一致，封顶 100%）。
+pub const BORDER_HOVER_ALPHA_DEFAULT: i64 = 50;
+
+/// 图标边框·选中透明度的默认值（%）。
+///
+/// 与图标背景·选中的默认值一致（50%）。
+pub const BORDER_SELECTED_ALPHA_DEFAULT: i64 = 50;
+
 /// 图标背景·通知透明度的默认值（%）。
 ///
 /// 系统通知静态底色实测是 `0xFFE9AFAA`（不透明），但那个 alpha 是**闪烁动画的峰值**；
@@ -255,10 +274,11 @@ pub const BG_ALPHA_DEFAULT: i64 = 0;
 ///
 /// 采样间隔留下：它对应一个用户能理解的问题——"多久看一次壁纸"。
 ///
-/// 四个不透明度项分别点明作用对象：`default_alpha` / `hover_alpha` /
-/// `selected_alpha` / `attention_alpha` 各自只作用于对应状态的图标背景。
+/// 六个不透明度项分别点明作用对象：`default_alpha` / `hover_alpha` /
+/// `selected_alpha` / `attention_alpha` 作用于对应状态的图标背景，
+/// `border_hover_alpha` / `border_selected_alpha` 作用于图标边框。
 /// 它们在界面上不单独成行，而是挂在各自配色行里（见 [`COLOR_PAIRS`] 的 `alpha`）。
-pub const SLIDER_FIELDS: [NumberSpec; 7] = [
+pub const SLIDER_FIELDS: [NumberSpec; 9] = [
     NumberSpec {
         key: "color.interval",
         title: "采样间隔",
@@ -287,6 +307,18 @@ pub const SLIDER_FIELDS: [NumberSpec; 7] = [
         key: "color.bg-attention-alpha",
         title: "图标背景·通知透明度",
         target: NumberTarget::AttentionAlpha,
+        unit: "%",
+    },
+    NumberSpec {
+        key: "color.border-hover-alpha",
+        title: "图标边框·悬停透明度",
+        target: NumberTarget::BorderHoverAlpha,
+        unit: "%",
+    },
+    NumberSpec {
+        key: "color.border-selected-alpha",
+        title: "图标边框·选中透明度",
+        target: NumberTarget::BorderSelectedAlpha,
         unit: "%",
     },
     NumberSpec {
@@ -339,7 +371,7 @@ pub const COLOR_FIELDS: [(&str, &str); 20] = [
 /// 界面上的一行两格：`(行 ID, 行标题, 暗底下标, 亮底下标, 透明度键)`。
 ///
 /// 行序即界面顺序（用户指定）：四种图标背景 → 图标边框 → 其余元素。
-/// 只有四种背景带透明度键，它们渲染为同一行里的滑块，紧贴暗底色块左侧。
+/// 四种背景与两种边框都带透明度键，它们渲染为同一行里的滑块，紧贴暗底色块左侧。
 pub const COLOR_PAIRS: [(&str, &str, usize, usize, Option<&str>); 10] = [
     (
         "bg-default",
@@ -369,8 +401,20 @@ pub const COLOR_PAIRS: [(&str, &str, usize, usize, Option<&str>); 10] = [
         15,
         Some("color.bg-attention-alpha"),
     ),
-    ("border-hover", "图标边框 · 悬停", 16, 17, None),
-    ("border-selected", "图标边框 · 选中", 18, 19, None),
+    (
+        "border-hover",
+        "图标边框 · 悬停",
+        16,
+        17,
+        Some("color.border-hover-alpha"),
+    ),
+    (
+        "border-selected",
+        "图标边框 · 选中",
+        18,
+        19,
+        Some("color.border-selected-alpha"),
+    ),
     ("normal", "正常态指示条", 0, 1, Some("color.alpha")),
     ("selected", "选中态指示条", 2, 3, None),
     ("tray", "托盘图标", 4, 5, None),
@@ -453,6 +497,10 @@ pub struct ColorSettings {
     selected_alpha: i64,
     /// 图标背景·通知透明度（0–100%）。
     attention_alpha: i64,
+    /// 图标边框·悬停透明度（0–100%）。
+    border_hover_alpha: i64,
+    /// 图标边框·选中透明度（0–100%）。
+    border_selected_alpha: i64,
     /// 图标边框总开关（默认关，复用系统 1px 边框槽位）。
     border_on: bool,
     /// 图标背景总开关（默认开）：关闭时四种背景全部停用。
@@ -470,6 +518,8 @@ impl Default for ColorSettings {
             default_alpha: BG_ALPHA_DEFAULT,
             selected_alpha: SELECTED_ALPHA_DEFAULT,
             attention_alpha: ATTENTION_ALPHA_DEFAULT,
+            border_hover_alpha: BORDER_HOVER_ALPHA_DEFAULT,
+            border_selected_alpha: BORDER_SELECTED_ALPHA_DEFAULT,
             border_on: false,
             bg_on: true,
         };
@@ -488,12 +538,12 @@ impl ColorSettings {
     pub const COUNT: usize = ColorSwitch::ALL.len();
 
     /// 落盘数组总长度（布尔 + 数值槽位 + 两个下拉槽 + 二十个颜色 +
-    /// 四个透明度 + 边框开关 + 背景总开关）。
+    /// 四个背景透明度 + 两个边框透明度 + 边框开关 + 背景总开关）。
     ///
     /// 第二个下拉槽是已删除的「强制配色方向」：**位置保留、值恒写 0 并忽略**，
     /// 否则它之后的所有项都会整体挪位，用户升级后设置会错乱。
-    /// 四个透明度与两个总开关排在最后，老配置读不到时取默认。
-    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT + 6;
+    /// 六个透明度与两个总开关排在最后，老配置读不到时取默认。
+    pub const TOTAL_COUNT: usize = Self::COUNT + NUMBER_SLOTS + 2 + COLOR_COUNT + 8;
 
     /// 8 个分项色时代的落盘长度。
     ///
@@ -553,7 +603,7 @@ impl ColorSettings {
                 out.colors[i] = argb;
             }
         }
-        // 四个透明度与边框开关排在数组末尾：旧配置读不到就保持默认。
+        // 六个透明度与两个总开关排在数组末尾：旧配置读不到就保持默认。
         let alpha_base = base + 2 + COLOR_COUNT;
         if let Some(v) = values.get(alpha_base) {
             out.hover_alpha = (*v).clamp(0, 100);
@@ -572,6 +622,12 @@ impl ColorSettings {
         }
         if let Some(v) = values.get(alpha_base + 5) {
             out.bg_on = *v != 0;
+        }
+        if let Some(v) = values.get(alpha_base + 6) {
+            out.border_hover_alpha = (*v).clamp(0, 100);
+        }
+        if let Some(v) = values.get(alpha_base + 7) {
+            out.border_selected_alpha = (*v).clamp(0, 100);
         }
         out
     }
@@ -594,6 +650,8 @@ impl ColorSettings {
         out.push(self.attention_alpha);
         out.push(i64::from(self.border_on));
         out.push(i64::from(self.bg_on));
+        out.push(self.border_hover_alpha);
+        out.push(self.border_selected_alpha);
         debug_assert_eq!(out.len(), ColorSettings::TOTAL_COUNT);
         out
     }
@@ -610,6 +668,8 @@ impl ColorSettings {
                 NumberTarget::DefaultAlpha => self.default_alpha,
                 NumberTarget::SelectedAlpha => self.selected_alpha,
                 NumberTarget::AttentionAlpha => self.attention_alpha,
+                NumberTarget::BorderHoverAlpha => self.border_hover_alpha,
+                NumberTarget::BorderSelectedAlpha => self.border_selected_alpha,
             })
     }
 
@@ -644,6 +704,16 @@ impl ColorSettings {
             NumberTarget::AttentionAlpha => {
                 let changed = self.attention_alpha != next;
                 self.attention_alpha = next;
+                changed
+            }
+            NumberTarget::BorderHoverAlpha => {
+                let changed = self.border_hover_alpha != next;
+                self.border_hover_alpha = next;
+                changed
+            }
+            NumberTarget::BorderSelectedAlpha => {
+                let changed = self.border_selected_alpha != next;
+                self.border_selected_alpha = next;
                 changed
             }
         };
@@ -765,6 +835,8 @@ impl ColorSettings {
             default_alpha: alpha_pct_to_u8(self.default_alpha),
             selected_alpha: alpha_pct_to_u8(self.selected_alpha),
             attention_alpha: alpha_pct_to_u8(self.attention_alpha),
+            border_hover_alpha: alpha_pct_to_u8(self.border_hover_alpha),
+            border_selected_alpha: alpha_pct_to_u8(self.border_selected_alpha),
             ..PolicyCfg::default()
         };
         let items = ItemColors {
@@ -1044,6 +1116,8 @@ mod tests {
         s.set_number("color.interval", 1200);
         s.set_number("color.alpha", 50);
         s.set_number("color.region-width", 60);
+        s.set_number("color.border-hover-alpha", 30);
+        s.set_number("color.border-selected-alpha", 80);
         s.set_color("color.clock-on-dark", 0xFF11_2233);
         s.set_color("color.bg-hover-on-light", 0xFF44_5566);
         s.set_choice("color.mode", "global");
@@ -1052,6 +1126,8 @@ mod tests {
         let cfg = s.to_runtime_cfg();
         assert_eq!(cfg.interval_ms, 1200);
         assert_eq!(cfg.policy.normal_alpha, 127, "50% → 127");
+        assert_eq!(cfg.policy.border_hover_alpha, alpha_pct_to_u8(30));
+        assert_eq!(cfg.policy.border_selected_alpha, alpha_pct_to_u8(80));
         assert_eq!(cfg.mode, JudgeMode::Global);
         assert_eq!(cfg.region.icons_anchor, crate::IconsAnchor::Center);
         assert_eq!(cfg.region.icons_width_pct, 60);

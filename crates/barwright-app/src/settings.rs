@@ -127,8 +127,14 @@ pub const ITEM_ATTENTION_ALPHA_70: usize = ITEM_HOVER_ALPHA_70 + 1;
 /// （那 20 个百分点由载荷在运行时补）。所以基础值要迁回 50%。
 pub const ITEM_HOVER_ALPHA_50: usize = ITEM_ATTENTION_ALPHA_70 + 1;
 
+/// 「图标边框·悬停透明度」的下标（追加，默认 50%；悬停已选中图标时载荷 +20）。
+pub const ITEM_BORDER_HOVER_ALPHA: usize = ITEM_HOVER_ALPHA_50 + 1;
+
+/// 「图标边框·选中透明度」的下标（追加，默认 50%）。
+pub const ITEM_BORDER_SELECTED_ALPHA: usize = ITEM_BORDER_HOVER_ALPHA + 1;
+
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_HOVER_ALPHA_50 + 1;
+pub const ITEM_COUNT: usize = ITEM_BORDER_SELECTED_ALPHA + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -222,12 +228,21 @@ impl Settings {
                 let _ = color.set_color(key, argb);
             }
         }
-        // 四个透明度同样追加在末尾；旧配置缺项时保持默认（悬停 50%、其余 0%）。
+        // 四个背景透明度同样追加在末尾；旧配置缺项时保持默认（悬停 50%、其余 0%）。
         for (index, key) in [
             (ITEM_HOVER_ALPHA, "color.bg-hover-alpha"),
             (ITEM_DEFAULT_ALPHA, "color.bg-default-alpha"),
             (ITEM_SELECTED_ALPHA, "color.bg-selected-alpha"),
             (ITEM_ATTENTION_ALPHA, "color.bg-attention-alpha"),
+        ] {
+            if let Some(value) = values.get(index) {
+                let _ = color.set_number(key, *value);
+            }
+        }
+        // 图标边框透明度：旧配置没有这两项，读不到就保持默认 50%。
+        for (index, key) in [
+            (ITEM_BORDER_HOVER_ALPHA, "color.border-hover-alpha"),
+            (ITEM_BORDER_SELECTED_ALPHA, "color.border-selected-alpha"),
         ] {
             if let Some(value) = values.get(index) {
                 let _ = color.set_number(key, *value);
@@ -342,6 +357,9 @@ impl Settings {
         values.push(1);
         // 悬停透明度回迁 50% 的迁移标记（同上）。
         values.push(1);
+        // 图标边框透明度（追加在最后；老配置缺项取默认 50%）。
+        values.push(number_at("color.border-hover-alpha"));
+        values.push(number_at("color.border-selected-alpha"));
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -618,6 +636,40 @@ mod tests {
             Some(70),
             "写过标记后尊重用户的 70%"
         );
+    }
+
+    /// 图标边框透明度：默认 50/50；老配置缺项取默认；新值能原样往返。
+    #[test]
+    fn border_alpha_defaults_and_round_trip() {
+        let defaults = Settings::default();
+        assert_eq!(
+            defaults.color.number("color.border-hover-alpha"),
+            Some(50)
+        );
+        assert_eq!(
+            defaults.color.number("color.border-selected-alpha"),
+            Some(50)
+        );
+
+        let mut s = Settings::default();
+        assert_eq!(s.color.set_number("color.border-hover-alpha", 30), Some(true));
+        assert_eq!(
+            s.color.set_number("color.border-selected-alpha", 80),
+            Some(true)
+        );
+        let parsed = Settings::from_values(&s.to_values());
+        assert_eq!(parsed.color.number("color.border-hover-alpha"), Some(30));
+        assert_eq!(
+            parsed.color.number("color.border-selected-alpha"),
+            Some(80)
+        );
+
+        // 上一版配置没有这两项：末尾缺失时取默认 50%。
+        let mut legacy = s.to_values();
+        legacy.truncate(ITEM_BORDER_HOVER_ALPHA);
+        let old = Settings::from_values(&legacy);
+        assert_eq!(old.color.number("color.border-hover-alpha"), Some(50));
+        assert_eq!(old.color.number("color.border-selected-alpha"), Some(50));
     }
 
     /// 通知透明度迁移：老配置里的 100% 一次性换成 70%。

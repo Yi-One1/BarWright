@@ -87,6 +87,8 @@ fn policy_from_config(c: &Config) -> PolicyCfg {
         default_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S77)),
         selected_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S78)),
         attention_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S79)),
+        border_hover_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S84)),
+        border_selected_alpha: wb_recolor::alpha_pct_to_u8(c.get(SettingKey::S85)),
         ..PolicyCfg::default()
     };
 

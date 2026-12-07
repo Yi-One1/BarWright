@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-07（v1.11.0 之后，**第 1 组第二轮修复已提交，待复验**）。
+> 最后更新：2026-12-07（v1.11.0 之后，**第 1 组已验收；第 2 组已完成、待验收**）。
 > 本文件只保留“新开对话需要立刻知道”的内容；历史细节看 `CHANGELOG.md` 与 `git log`，
 > 需求基线看 `docs/01-requirements.md`，架构看 `docs/02-architecture.md`，改色机制看
 > `docs/03-recolor-mechanism.md`。
@@ -17,11 +17,11 @@
   GitHub 资产的 `digest` 与本地安装包哈希已逐一核对一致。
   **发布资产名必须是英文**（`BarWright_v1.11.0.exe` / `BarWright_v1.11.0_setup.exe` …）：
   自动更新器按 `<英文名>_v<版本>_setup.exe` **精确匹配**资产名，中文名会直接导致更新失败。
-- 测试基线：`cargo test --release --workspace` = **416 passed / 0 failed / 1 ignored**
-  （2026-12-07 含第 1 组改动实测，已全绿）；`payload/build.sh` 编译通过；两产品 release 构建 +
+- 测试基线：`cargo test --release --workspace` = **418 passed / 0 failed / 1 ignored**
+  （2026-12-07 含第 2 组改动实测，已全绿）；`payload/build.sh` 编译通过；两产品 release 构建 +
   五项门禁通过；`tools/check_plate_box.py`、`check_hover_response.py`、`check_inject_retry.py`、
   `check_hover_priority.py` 全 PASS。
-- **工作区干净**：第 1 组（见 §2.0.1）的代码、文档与自检脚本已提交，
+- **工作区干净**：第 1、2 组的代码、文档与自检脚本已提交，
   `tools/check_hover_priority.py` 已入库；`git status` 只剩 gitignore 内的构建产物。
 - 环境：Windows 11 26H2 Build 26300.9974，PowerShell 7，NSIS（`makensis`），Node（前端构建）。
 - 发布方式：`build.ps1 -Product <shadebar|barwright>` 五项门禁 → `dist/` → `gh release create`。
@@ -143,7 +143,7 @@
 ### 2.0.1 第 1 组：悬停优先于选中 + 悬停透明度默认 50（选中图标上 +20）—— **第二轮修复已提交、待复验**
 
 用户提的 3 条需求被拆成两组（2、3 同一处状态判定，合并；1 依赖新默认值，排后）。
-第 1 组代码、文档与自检脚本**已提交，等用户验收**；第 2 组（图标边框透明度滑轨）未开工。
+第 1 组已验收；第 2 组（图标边框透明度滑轨）已完成、待验收。
 
 **用户原始需求（2026-12-07）**
 1. 给图标边框增加透明度调节滑轨，默认值与图标背景一致（例：边框·悬停默认 = 背景·悬停默认）。
@@ -215,13 +215,46 @@
    `ComputePlateTargets`，事件路径与全量扫描共用同一套优先级和 +20 补偿；
    `check_hover_priority.py` 增加"两条路径都必须调用唯一实现"的断言，防止再次分叉。
 
-### 2.0.2 第 2 组：图标边框透明度滑轨 —— **未开工**
+### 2.0.2 第 2 组：图标边框透明度滑轨 —— **已完成、待验收**
 
-- 需求：给【图标边框】加**两个**透明度滑轨（悬停 / 选中），默认值分别与同名图标背景一致
+**需求与口径**
+
+- 给【图标边框】加**两个**透明度滑轨（悬停 / 选中），默认值分别与同名图标背景一致
   （都是 50%）。
-- 已定的口径（见 §2.0.1 确认表）：两个滑轨各自独立；颜色与透明度要打包成 ARGB 下发；
-  边框开关行为不变；默认态与通知态不画边框。
-- 注意：默认值依赖第 1 组的新默认 50，所以必须排在第 1 组之后。
+- 用户确认（2026-12-07）：悬停在已选中图标上时，**边框 alpha 也与背景一样 +20**，
+  封顶 100%（不是只换颜色、不加深）。
+- 边框开关行为不变；默认态与通知态不画边框；颜色与透明度打包成 `0xAARRGGBB` 下发，
+  载荷不单独读 alpha。
+
+**已落地的改动**
+
+- `crates/wb-recolor/src/settings.rs`：新增 `BORDER_HOVER_ALPHA_DEFAULT = 50` /
+  `BORDER_SELECTED_ALPHA_DEFAULT = 50`、`NumberTarget::BorderHoverAlpha/BorderSelectedAlpha`、
+  两个滑块键（`color.border-hover-alpha` / `color.border-selected-alpha`）；`ColorSettings`
+  追加两个字段，`TOTAL_COUNT` +2；`COLOR_PAIRS` 的两个边框行挂上透明度键；
+  `to_runtime_cfg` 把值传给 `PolicyCfg`。
+- `crates/wb-recolor/src/lib.rs`：`PolicyCfg` 新增两个边框 alpha（默认 0x80）；生成
+  `ColorPlan` 时把边框 RGB 与滑轨 alpha 打包成 ARGB（与四态背景同一套 `with_alpha`）。
+- `crates/barwright-app/src/settings.rs`：尾部追加 `ITEM_BORDER_HOVER_ALPHA` /
+  `ITEM_BORDER_SELECTED_ALPHA`（排在所有迁移标记之后，老配置自动取默认 50%，不需要新标记）；
+  读写与测试补齐。
+- `crates/barwright-app/src/ui.rs`：边框行的透明度滑块跟随【图标边框】开关灰显。
+- `crates/shadebar-app/src/config.rs`：追加 `S-84` / `S-85`，`SETTING_COUNT` 72 → 74，
+  默认滑块 50；`recolor.rs` 传入 `PolicyCfg`；`ui.rs` 补数值键映射。
+- `payload/ShadeBarTap.cpp`：`ComputePlateTargets` 的边框分支在 `hv && sel` 时也走
+  `BoostAlpha(ext.borderHover, kHoverOnSelectedBoostPct)`；`check_hover_priority.py`
+  同步锁住这条。
+- 测试：`cargo test --release --workspace` = **418 passed / 0 failed / 1 ignored**
+  （新增栏匠 / 随影各 1 个边框透明度往返 + 老配置默认值测试）。
+
+**验收要点（等用户验收）**
+
+1. 设置 → 颜色自适应 → 配色：两条边框行各出现一个透明度滑块，默认都是 50%。
+2. 打开【图标边框】（默认关），把“边框·悬停 / 边框·选中”设成不同颜色；悬停未选中图标
+   显示悬停边框色与悬停透明度；悬停已选中图标显示悬停边框色且透明度 +20（50 → 70）。
+3. 选中但未悬停的图标显示选中边框色与选中透明度；通知态无边框。
+4. 关掉【图标边框】时，两条边框行（颜色与透明度）一起灰显，底色不受影响。
+5. 回归：背景的悬停优先、+20、通知行为不变；悬停仍然跟手。
 
 ### 2.1 v1.11.0（本版）
 
@@ -298,6 +331,9 @@
     通知仍排第一，是为了不改动已验收的闪烁行为。
 20. **截图先问、装软件先问、PowerShell 只用 7**：红线在
     `G:\50_Dev\Projects\Active\AGENTS.md`，本文件不复制全文。
+21. **图标边框透明度与背景同口径**（2026-12-07 第 2 组）：两个滑轨（悬停 / 选中）默认
+    各 50%，与同名背景一致；悬停已选中图标时边框 alpha 与背景一起 +20（用户确认），
+    封顶 100%。颜色与透明度打包成 ARGB 下发，载荷不单独读 alpha。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -306,8 +342,8 @@
 1. ~~**第 1 组收尾**~~ **已完成（2026-12-07）**：文档口径已改（README / `docs/03` /
    `docs/04` / `CHANGELOG.md`），代码与自检脚本已提交；第二轮修复也已提交，等用户按
    §2.0.1 复验。
-2. **第 1 组验收通过后做第 2 组**：图标边框透明度滑轨（两个：悬停 / 选中，默认各 50%）。
-   口径见 §2.0.2。
+2. ~~**第 2 组**~~ **已完成（2026-12-07）**：图标边框透明度两个滑轨（悬停 / 选中，默认
+   各 50%，悬停已选中图标时边框也 +20）；代码与测试已提交，等用户按 §2.0.2 验收。
 3. **两组都验收完后等用户安排收尾**：版本号（SemVer）、CHANGELOG、打包 `dist`、
    建 tag、Release notes、上传 4 个英文名资产。
 4. **载荷日志路径改动的验证**：第 1 组顺带把 `payload.log` 从 `%LOCALAPPDATA%\ShadeBar`
@@ -410,4 +446,4 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | `check_plate_box.py` | 自建层整套抄系统盒模型、禁止硬编码 Stretch、边框厚度折算成外边距 |
 | `check_hover_response.py` | 悬停用 XAML 独立动画、禁止逐帧补间回归 |
 | `check_inject_retry.py` | `ERROR_NOT_FOUND` 立即返回、三档退避都在 |
-| `check_hover_priority.py` | 优先级 通知>悬停>选中>默认（唯一实现 `ComputePlateTargets`）、`BoostAlpha` 封顶、alpha=0 不加深、边框悬停优先、事件路径与全量扫描共用 |
+| `check_hover_priority.py` | 优先级 通知>悬停>选中>默认（唯一实现 `ComputePlateTargets`）、`BoostAlpha` 封顶、alpha=0 不加深、边框悬停优先且悬停已选中也 +20、事件路径与全量扫描共用 |

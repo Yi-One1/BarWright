@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 72;
+pub const SETTING_COUNT: usize = 74;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +138,10 @@ pub enum SettingKey {
     // 已选中图标 70%（那 20 个百分点由载荷在运行时补）。旧配置缺这一项时把 S-66
     // 改回 50%；写过之后尊重用户选择。
     S83,
+    // 7.11 图标边框透明度（2，S-84 ~ S-85）——默认 50% / 50%，与同名背景一致；
+    //      悬停在已选中图标上时两者都由载荷 +20（封顶 100%）。
+    S84,
+    S85,
 }
 
 impl SettingKey {
@@ -215,6 +219,8 @@ impl SettingKey {
         Self::S81,
         Self::S82,
         Self::S83,
+        Self::S84,
+        Self::S85,
     ];
 
     /// 值表下标。
@@ -300,6 +306,8 @@ impl SettingKey {
             Self::S81 => "S-81",
             Self::S82 => "S-82",
             Self::S83 => "S-83",
+            Self::S84 => "S-84",
+            Self::S85 => "S-85",
         }
     }
 
@@ -389,6 +397,9 @@ impl SettingKey {
             Self::S81 => SettingMeta::toggle(1),
             Self::S82 => SettingMeta::toggle(1),
             Self::S83 => SettingMeta::toggle(1),
+            // 图标边框透明度：默认 50%，与同名背景一致。
+            Self::S84 => SettingMeta::slider(50, 0, 100, 1),
+            Self::S85 => SettingMeta::slider(50, 0, 100, 1),
         }
     }
 
@@ -736,6 +747,33 @@ mod tests {
             seen[k.index()] = true;
         }
         assert!(seen.iter().all(|&b| b));
+    }
+
+    #[test]
+    fn border_alpha_defaults_and_round_trip() {
+        let c = Config::default();
+        assert_eq!(c.get(SettingKey::S84), 50, "边框·悬停透明度默认 50%");
+        assert_eq!(c.get(SettingKey::S85), 50, "边框·选中透明度默认 50%");
+
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S84, 30));
+        assert!(c.set(SettingKey::S85, 80));
+        let back = Config::from_json(&c.to_json()).expect("落盘后必须能读回");
+        assert_eq!(back.get(SettingKey::S84), 30);
+        assert_eq!(back.get(SettingKey::S85), 80);
+
+        // 上一版配置没有这两项：尾部缺失按默认 50% 补齐。
+        let mut values: Vec<i64> = (0..SETTING_COUNT)
+            .map(|i| back.get(SettingKey::ALL[i]))
+            .collect();
+        values.truncate(SettingKey::S84.index());
+        let legacy = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let old = Config::from_json(&legacy).expect("旧文件必须能读");
+        assert_eq!(old.get(SettingKey::S84), 50);
+        assert_eq!(old.get(SettingKey::S85), 50);
     }
 
     #[test]
