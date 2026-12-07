@@ -38,6 +38,9 @@
 
   /* 交互态与装饰色也走变量：深色档与自定义色只换这些值，组件规则一行不用改。 */
   --hover: rgba(0, 0, 0, 0.045);
+  /* 分段控件：槽底 = 7% 文字色，选中块 = 白（深色档另给一组）。 */
+  --seg-track: rgba(26, 26, 26, 0.07);
+  --seg-selected: #ffffff;
   --btn-hover: #f7f7f7;
   --btn-active: #eeeeee;
   --switch-off: #c9c9c9;
@@ -206,6 +209,8 @@ body {
   --danger-line: #5a3439;
 
   --hover: rgba(255, 255, 255, 0.06);
+  --seg-track: rgba(245, 245, 245, 0.07);
+  --seg-selected: #333333;
   --btn-hover: #323232;
   --btn-active: #3a3a3a;
   --switch-off: #4a4a4a;
@@ -1340,50 +1345,56 @@ body {
   opacity: 0.45;
 }
 
-/* 分段控件：2~4 个短选项平铺，选中项用强调色浅底 + 描边。
+/* 分段控件：2~4 个短选项平铺，外观与曲栏 Barline 同一套（Win11 设置页同款）。
 
-   与下拉同一套语义（都发 setChoice），只是少一次展开。宽度按内容走，
-   不撑满右侧——两个字的选项撑满整行会显得很空。 */
+   要点：容器是**灰色凹槽**（浅色下 7% 黑、深色下 7% 白），选中项是嵌在槽里的
+   **白底小块**（深色下换成 #333）+ 1px 描边 + 轻阴影，靠"浮起"表达选中，
+   不做整块染色——整块染色会让整排按钮看起来都像被按下。
+   容器底色用字面 rgba 而不是 color-mix：两档主题各一组值，不依赖内核支持。 */
 .segmented {
   display: inline-flex;
+  align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--line-strong);
+  background: var(--seg-track);
+  border: 1px solid var(--line);
   border-radius: var(--radius-ctl);
-  background: var(--card);
 }
 
 .segmented-item {
-  min-width: 64px;
   height: 24px;
-  padding: 0 var(--s3);
+  padding: 0 10px;
   border: 0;
-  border-radius: calc(var(--radius-ctl) - 2px);
+  border-radius: 6px;
   background: transparent;
-  color: var(--ink);
+  color: var(--ink-2);
   font: inherit;
-  font-size: 13px;
-  cursor: default;
+  font-size: 12.5px;
+  cursor: pointer;
   white-space: nowrap;
 }
 
 .segmented-item:hover:not(:disabled):not([aria-checked="true"]) {
   background: var(--hover);
+  color: var(--ink);
 }
 
 .segmented-item[aria-checked="true"] {
-  background: var(--accent-wash);
-  color: var(--accent-ink);
+  background: var(--seg-selected);
+  color: var(--ink);
   font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .segmented-item:disabled {
   opacity: 0.45;
+  cursor: default;
 }
 
+/* 焦点环画在按钮内部，不推到容器外（推进去会撑开整排按钮的视觉宽度）。 */
 .segmented-item:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 /* 并排两格颜色：暗底 / 亮底 */
