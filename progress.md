@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-07（v1.12.0 收尾；两组需求已验收）。
+> 最后更新：2026-12-08（v1.12.0 已发布；文档与取证脚本漂移已清理）。
 > 本文件只保留“新开对话需要立刻知道”的内容；历史细节看 `CHANGELOG.md` 与 `git log`，
 > 需求基线看 `docs/01-requirements.md`，架构看 `docs/02-architecture.md`，改色机制看
 > `docs/03-recolor-mechanism.md`。
@@ -143,6 +143,25 @@
   `payload/build/ShadeBarTap.dll`（构建必需）；`.trae/`、`.workbuddy/`；
   `target/` 与 `node_modules`（构建缓存，删后需重编译 / 重新安装依赖）。
 - 项目外可选：`%LOCALAPPDATA%\ShadeBar` 的旧日志与旧载荷 DLL，本次未动。
+
+### 4.3 文档 / 取证脚本漂移（2026-12-08 已清理）
+
+1. **Q-1 归档闭合**：需求文档仍记「manifest 注释残留 `runas`」为待办，实际两份 manifest
+   早已是 `asInvoker`，全仓 grep `runas` 0 命中。`docs/01-requirements.md` §4.7 / §11 已加
+   闭合标注并追加变更记录 1.7。
+2. **取证脚本日志路径**：`check_payload_sync` / `check_indicator_restore` /
+   `check_indicator_coldboot` / `check_chevron_diag` / `check_hittest_probe` 原来固定读
+   `%LOCALAPPDATA%\ShadeBar\payload.log`，而 1.12.0 起日志在载荷 DLL 旁边（预览/便携 =
+   `dist\data\payload.log`）。现改为候选列表挑**最新存在**的一份：
+   `--log` → `SHADEBAR_PAYLOAD_LOG` → `dist\data` → 仓库 `data` → `%LOCALAPPDATA%\ShadeBar`
+   → `%LOCALAPPDATA%\BarWright`。五个脚本仍是「有真机日志才有结论」，没日志时老实报
+   「日志不存在」而不是给出假结论。
+3. **`check_reconnect_logic.py` R7 断言过期**：原断 `g_restore.indSelectedBrush`，该字段在
+   自建背景层改造后已删。改断当前真实缓存：`ResetSharedBrush()`、`g_chevronHandle = 0`、
+   `g_atCache` / `g_indSelState` / `g_hoverActiveCache` / `g_bgStateCache` 全清。
+   `--self-test` 反向自测同时通过（改坏会红）。
+4. **`dist` 残留**：4 个 `*_v1.11.0*.new.exe`（合计 10.04 MiB）属历史打包中间件，
+   本次处理结果见 §4.2 之后追加条。
 
 ## 5. 踩坑记录
 
