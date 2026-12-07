@@ -360,7 +360,7 @@ crates/shadebar-app/      随影主程序：组装 wb-recolor 与 wb-ui、托盘
 crates/barwright-app/     栏匠主程序：常驻托盘、单窗口（功能页 / 设置页）、两个功能开关
 payload/                  C++ 注入载荷（ShadeBarTap：着色 + 隐藏标签），由 build.sh 构建；GlomTap 源码仅作历史保留
 resources/                图标（两产品统一用 `barwright.ico` 及生成脚本）、清单、Win32 资源脚本
-tools/                    回归检查（check_payload_sync.py / check_reconnect_logic.py）、探针与验证脚本
+tools/                    回归检查（check_plate_box / check_hover_priority / check_hover_response / check_inject_retry / check_log_isolation）、探针与验证脚本
 docs/00-repo-layout.md    家族仓库的目录与依赖规则（唯一定义）
 docs/03-recolor-mechanism.md  改色机制、元素定位表与全部踩坑记录（技术向）
 docs/04-recolor-guide.md      任务栏改色说明书——大白话解释每个区域怎么改、出问题怎么查

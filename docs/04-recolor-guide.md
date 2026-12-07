@@ -245,7 +245,10 @@
 | 四态优先级 / 悬停 +20 | `payload/ShadeBarTap.cpp`；自检 `tools/check_hover_priority.py` |
 | 设置界面（哪一行、哪个控件） | `crates/barwright-app/src/ui.rs`、`crates/shadebar-app/src/ui.rs` |
 | 悬停链路的"不许回退"自检 | `tools/check_hover_response.py` |
+| 背景块尺寸 / 边框开关的布局盒 | `payload/ShadeBarTap.cpp`（`ApplyPlateGeometry`）；自检 `tools/check_plate_box.py` |
 
 > 改完跑一遍 `cargo test --release --workspace`、`python tools/check_hover_response.py`
 > 与 `python tools/check_hover_priority.py`。前者管"颜色算得对不对"，后两个管"悬停链条有没有
-> 被人改回逐帧补间"和"四态优先级有没有被改回去"。
+> 被人改回逐帧补间"和"四态优先级有没有被改回去"。改了尺寸 / 边框几何再跑
+> `python tools/check_plate_box.py`；改了一键预览或日志出口再跑
+> `python tools/check_log_isolation.py`。
