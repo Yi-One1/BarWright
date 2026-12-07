@@ -50,6 +50,21 @@ fn exe_path() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok()
 }
 
+/// 开机自启专用标志：注册表 Run 项里的命令带它。
+///
+/// 没有这个标志就分不出"用户双击"和"登录时系统拉起"——Windows 不给可靠信号，
+/// 只能自己加一个参数。`main` 看到它就允许按「启动时最小化」只留托盘；
+/// 手动启动一律开主界面（2026-12-08 用户要求）。
+pub const AUTOSTART_FLAG: &str = "--autostart";
+
+/// 注册表里应该写的完整命令行（路径带引号，含自启标志）。
+///
+/// 更新器按完整字符串比对，所以**改这里等于改判据**：老版本写下的不带标志的命令
+/// 会在下一次启动时被自动改写（`reconcile` 发现不一致就重写）。
+fn startup_command(exe: &std::path::Path) -> String {
+    format!("\"{}\" {}", exe.display(), AUTOSTART_FLAG)
+}
+
 /// 开启或关闭开机自启动。
 ///
 /// # Errors
@@ -68,8 +83,8 @@ pub fn apply(enabled: bool) -> Result<(), String> {
         let name = wide(VALUE_NAME);
         if enabled {
             let exe = exe_path().ok_or_else(|| "取不到当前 exe 路径".to_string())?;
-            // 带引号：路径含空格时注册表启动才不会截断。
-            let value = format!("\"{}\"", exe.display());
+            // 带引号：路径含空格时注册表启动才不会截断；末尾带自启标志。
+            let value = startup_command(&exe);
             let mut data: Vec<u16> = value.encode_utf16().collect();
             data.push(0);
             let cb = (data.len() * 2) as u32;
@@ -130,7 +145,7 @@ pub fn current_command() -> Option<String> {
 ///
 /// 返回是否真的做了改动，便于日志区分"无事发生"和"修复了漂移"。
 pub fn reconcile(want_enabled: bool) -> bool {
-    let want_cmd = exe_path().map(|p| format!("\"{}\"", p.display()));
+    let want_cmd = exe_path().map(|p| startup_command(&p));
     let have = current_command();
     match (want_enabled, have.as_deref(), want_cmd.as_deref()) {
         (true, Some(h), Some(w)) if h.eq_ignore_ascii_case(w) => false,
@@ -147,6 +162,18 @@ mod tests {
     fn run_key_path_and_value_name_are_stable() {
         assert_eq!(RUN_KEY, "Software\\Microsoft\\Windows\\CurrentVersion\\Run");
         assert_eq!(VALUE_NAME, "BarWright", "两个产品的启动项名字必须不同");
+    }
+
+    /// 注册表里写的命令必须带 `--autostart`，否则开机启动会被当成手动启动开窗。
+    #[test]
+    fn startup_command_quotes_path_and_sets_flag() {
+        let cmd = startup_command(std::path::Path::new("C:\\Program Files\\App\\app.exe"));
+        assert_eq!(
+            cmd,
+            "\"C:\\Program Files\\App\\app.exe\" --autostart",
+            "路径必须带引号，末尾必须带自启标志"
+        );
+        assert!(cmd.ends_with(AUTOSTART_FLAG), "标志必须在末尾，便于比对");
     }
 
     #[test]

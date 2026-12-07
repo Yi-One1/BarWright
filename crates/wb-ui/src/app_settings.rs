@@ -421,7 +421,7 @@ pub fn app_group(values: &AppValues) -> Group {
                     "启动时最小化",
                     values.start_minimized,
                 )
-                .with_hint("打开程序时不显示窗口，只留托盘图标。"),
+                .with_hint("只在开机自启动时生效：不显示窗口，只留托盘图标；手动打开软件仍会显示主界面。"),
             ),
             Row::Field(Field::choice(
                 ItemId::new(CLOSE_ACTION_KEY),

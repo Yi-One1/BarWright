@@ -109,13 +109,15 @@ fn main() -> ExitCode {
 
     let mut args = raw.into_iter();
     match args.next().as_deref() {
-        // 无参数 = 常驻托盘（双击 exe 的默认形态）。
-        None => run_app(id, None),
+        // 无参数 = 用户手动启动：**一定**打开主界面（「启动时最小化」只管开机自启）。
+        None => run_app(id, None, false),
+        // 由注册表 Run 项调用（开机自启）：这时才允许按「启动时最小化」只留托盘。
+        Some("--autostart") => run_app(id, None, true),
         // 带着功能页启动。预览脚本与「只看主界面」的快捷方式用。
-        Some("--main") => run_app(id, Some(ui::WindowView::Main)),
+        Some("--main") => run_app(id, Some(ui::WindowView::Main), false),
         // 带着设置窗口启动。给快捷方式用：用户可以把「设置」钉到任务栏，
         // 一键直达，不必先去点托盘图标。
-        Some("--settings") => run_app(id, Some(ui::WindowView::Settings)),
+        Some("--settings") => run_app(id, Some(ui::WindowView::Settings), false),
         Some("--help" | "-h") => {
             println!("{}", help_text(id));
             ExitCode::SUCCESS
@@ -154,8 +156,12 @@ fn main() -> ExitCode {
 /// 常驻形态：单实例守卫 → 隐藏窗口 → 托盘 → 消息循环。
 ///
 /// `open_view` 有值时，启动完就把对应窗口打开（`--settings` 走这条路）；
-/// 无参数启动时按「启动时最小化」决定要不要打开主界面。
-fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> ExitCode {
+/// 无参数与 `--autostart` 走 [`startup_view`] 的判定。
+fn run_app(
+    id: &'static ProductIdentity,
+    open_view: Option<ui::WindowView>,
+    autostart_launch: bool,
+) -> ExitCode {
     // 守卫必须活到消息循环结束；提前 drop 等于放弃单实例。
     let Some(_guard) = single_instance::acquire(id.mutex) else {
         // 第二实例：唤醒既有窗口后立即退出。窗口可能尚未建好，投递失败也照常退出。
@@ -186,14 +192,8 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
     // 窗口必须在消息循环**之前**开：`Host::run` 一旦进去就不再返回，
     // 之后再也没有机会在本线程上执行启动逻辑。
     //
-    // 无参数启动时按「启动时最小化」决定：开（默认）就只留托盘。
-    let view = open_view.or_else(|| {
-        if app.lock().start_minimized() {
-            None
-        } else {
-            Some(ui::WindowView::Main)
-        }
-    });
+    // 无参数启动：只有**开机自启**那次才允许按「启动时最小化」只留托盘。
+    let view = startup_view(open_view, autostart_launch, app.lock().start_minimized());
     if let Some(view) = view {
         app.open_view(view);
     }
@@ -577,6 +577,23 @@ fn on_off_text(value: bool) -> &'static str {
 }
 
 /// `--help` 的全文。纯函数，便于测试断言"用法里列出了所有支持的参数"。
+/// 启动时该开哪个窗口。
+///
+/// 显式参数（`--main` / `--settings`）永远优先；无参数时只有**开机自启**那一次才看
+/// 「启动时最小化」开关——用户手动双击 exe，开关开不开都必须看到主界面
+/// （2026-12-08 用户要求）。
+fn startup_view(
+    explicit: Option<ui::WindowView>,
+    autostart_launch: bool,
+    start_minimized: bool,
+) -> Option<ui::WindowView> {
+    explicit.or(if autostart_launch && start_minimized {
+        None
+    } else {
+        Some(ui::WindowView::Main)
+    })
+}
+
 fn help_text(id: &ProductIdentity) -> String {
     format!(
         "{name} v{version}\n\
@@ -587,6 +604,7 @@ fn help_text(id: &ProductIdentity) -> String {
          \x20 barwright-app             启动并常驻托盘\n\
          \x20 barwright-app --main      启动并直接进入功能页（预览脚本用）\n\
          \x20 barwright-app --settings  启动并直接进入设置页（适合做快捷方式）\n\
+         \x20 barwright-app --autostart 由开机自启调用：按「启动时最小化」只留托盘\n\
          \x20 barwright-app --version   打印产品名与版本\n\
          \x20 barwright-app --status    打印数据目录 / 互斥体 / 管道名 / 功能可用性\n\
          \x20 barwright-app --check-update  查一次更新（联网，不打开窗口）\n\
@@ -705,12 +723,28 @@ mod tests {
         }
     }
 
+    /// 启动形态：「启动时最小化」只在开机自启时生效，手动启动一律开主界面。
+    #[test]
+    fn startup_view_minimizes_only_on_autostart() {
+        use crate::ui::WindowView::{Main, Settings};
+        // 手动启动：开关不管怎么设，都要看到主界面。
+        assert_eq!(startup_view(None, false, true), Some(Main));
+        assert_eq!(startup_view(None, false, false), Some(Main));
+        // 开机自启：按开关决定（开 = 只留托盘）。
+        assert_eq!(startup_view(None, true, true), None);
+        assert_eq!(startup_view(None, true, false), Some(Main));
+        // 显式参数永远优先，自启与开关都不影响。
+        assert_eq!(startup_view(Some(Settings), true, true), Some(Settings));
+        assert_eq!(startup_view(Some(Main), false, true), Some(Main));
+    }
+
     #[test]
     fn help_text_lists_every_supported_flag() {
         let help = help_text(&BARWRIGHT);
         for flag in [
             "--main",
             "--settings",
+            "--autostart",
             "--version",
             "--status",
             "--check-update",

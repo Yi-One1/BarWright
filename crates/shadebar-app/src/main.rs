@@ -89,15 +89,17 @@ fn main() -> ExitCode {
 
     let mut args = std::env::args_os().skip(1);
     match args.next() {
-        // 无参数 = 常驻托盘；「启动时最小化」决定是否顺带打开窗口。
-        None => run_app(id, None),
+        // 无参数 = 用户手动启动：**一定**打开主界面（「启动时最小化」只管开机自启）。
+        None => run_app(id, None, false),
         Some(raw) => match raw.to_str() {
             Some("--version" | "-V") => print_version(id),
             Some("--help" | "-h" | "/?") => print_usage(id),
+            // 由注册表 Run 项调用（开机自启）：这时才允许按「启动时最小化」只留托盘。
+            Some("--autostart") => run_app(id, None, true),
             // 直接打开主界面；预览脚本与「只看主界面」的快捷方式用。
-            Some("--main") => run_app(id, Some(ui::WindowView::Main)),
+            Some("--main") => run_app(id, Some(ui::WindowView::Main), false),
             // 直接打开设置页；参数名与栏匠一致，快捷方式可以照抄。
-            Some("--settings") => run_app(id, Some(ui::WindowView::Settings)),
+            Some("--settings") => run_app(id, Some(ui::WindowView::Settings), false),
             Some("--status") => print_status(id),
             Some("--check-update") => print_update(),
             #[cfg(feature = "verify")]
@@ -108,7 +110,13 @@ fn main() -> ExitCode {
 }
 
 /// 常驻形态：单实例守卫 → 宿主窗口 → 托盘 → 消息循环。
-fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> ExitCode {
+///
+/// `open_view` 有值时启动完就打开对应窗口；无参数与 `--autostart` 走 [`startup_view`]。
+fn run_app(
+    id: &'static ProductIdentity,
+    open_view: Option<ui::WindowView>,
+    autostart_launch: bool,
+) -> ExitCode {
     // 守卫必须活到消息循环结束；提前 drop 等于放弃单实例。
     let Some(_guard) = single_instance::acquire(id.mutex) else {
         // 第二实例：唤醒既有实例后立即退出。
@@ -139,13 +147,8 @@ fn run_app(id: &'static ProductIdentity, open_view: Option<ui::WindowView>) -> E
     app.start_update_check();
 
     // 窗口必须在消息循环**之前**开：`Host::run` 一旦进去就不再返回。
-    let view = open_view.or_else(|| {
-        if app.lock().start_minimized() {
-            None
-        } else {
-            Some(ui::WindowView::Main)
-        }
-    });
+    // 无参数启动：只有**开机自启**那次才允许按「启动时最小化」只留托盘。
+    let view = startup_view(open_view, autostart_launch, app.lock().start_minimized());
     if let Some(view) = view {
         app.open_view(view);
     }
@@ -477,6 +480,23 @@ fn update_lines(status: &update::Status) -> Vec<String> {
 }
 
 /// `--help` 的全文。纯函数，便于测试断言"用法里列出了所有支持的参数"。
+/// 启动时该开哪个窗口。
+///
+/// 显式参数（`--main` / `--settings`）永远优先；无参数时只有**开机自启**那一次才看
+/// 「启动时最小化」开关——用户手动双击 exe，开关开不开都必须看到主界面
+/// （2026-12-08 用户要求）。
+fn startup_view(
+    explicit: Option<ui::WindowView>,
+    autostart_launch: bool,
+    start_minimized: bool,
+) -> Option<ui::WindowView> {
+    explicit.or(if autostart_launch && start_minimized {
+        None
+    } else {
+        Some(ui::WindowView::Main)
+    })
+}
+
 fn help_text(id: &ProductIdentity) -> String {
     format!(
         "{name} v{version}\n\
@@ -487,6 +507,7 @@ fn help_text(id: &ProductIdentity) -> String {
          \x20 shadebar-app             启动并常驻托盘\n\
          \x20 shadebar-app --main      启动并直接进入功能页（预览脚本用）\n\
          \x20 shadebar-app --settings  启动并直接进入设置页（适合做快捷方式）\n\
+         \x20 shadebar-app --autostart 由开机自启调用：按「启动时最小化」只留托盘\n\
          \x20 shadebar-app --version   打印产品名与版本\n\
          \x20 shadebar-app --status    打印数据目录 / 互斥体 / 管道名 / 关键开关\n\
          \x20 shadebar-app --check-update  查一次更新（联网，不打开窗口）\n\
@@ -565,12 +586,28 @@ mod tests {
     }
 
     /// 命令行内容与栏匠同一套：设置页参数同名，帮助里列出全部支持的参数。
+    /// 启动形态：「启动时最小化」只在开机自启时生效，手动启动一律开主界面。
+    #[test]
+    fn startup_view_minimizes_only_on_autostart() {
+        use crate::ui::WindowView::{Main, Settings};
+        // 手动启动：开关不管怎么设，都要看到主界面。
+        assert_eq!(startup_view(None, false, true), Some(Main));
+        assert_eq!(startup_view(None, false, false), Some(Main));
+        // 开机自启：按开关决定（开 = 只留托盘）。
+        assert_eq!(startup_view(None, true, true), None);
+        assert_eq!(startup_view(None, true, false), Some(Main));
+        // 显式参数永远优先，自启与开关都不影响。
+        assert_eq!(startup_view(Some(Settings), true, true), Some(Settings));
+        assert_eq!(startup_view(Some(Main), false, true), Some(Main));
+    }
+
     #[test]
     fn help_lists_every_supported_flag() {
         let text = help_text(&SHADEBAR);
         for flag in [
             "--main",
             "--settings",
+            "--autostart",
             "--version",
             "--status",
             "--check-update",
