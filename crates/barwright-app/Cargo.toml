@@ -12,7 +12,8 @@ description = "栏匠 BarWright 主程序（Windows 11 任务栏综合工具）"
 # 1.11.0：主题磁贴、日志轮转、崩溃留证（MINOR）。
 # 1.12.0：悬停优先、边框透明度、尺寸与预览日志修复（MINOR）。
 # 1.13.0：分段控件、图标区宽度默认 33%、启动时最小化只对自启生效（MINOR）。
-version = "1.13.0"
+# 1.13.1：界面数值对齐官方（字号/圆角/色块/阴影）、前端契约测试（PATCH，无功能变化）。
+version = "1.13.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

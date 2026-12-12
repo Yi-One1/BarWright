@@ -33,7 +33,7 @@ Unicode true
 !define ICON "${__FILEDIR__}\..\resources\barwright.ico"
 
 Name "${APP_NAME} v${VERSION}"
-OutFile "${OUTDIR}\随影ShadeBar_v${VERSION}_setup.exe"
+OutFile "${OUTDIR}\随影ShadeBar-v${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\ShadeBar"
 ; 升级时沿用上一次的安装目录（静默安装 /S 不会弹目录页）。
 InstallDirRegKey HKCU "${REG_KEY}" "InstallDir"

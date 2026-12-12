@@ -159,23 +159,28 @@ $enNames = @{
 }
 $productCn = $cnNames[$Product]
 $productEn = $enNames[$Product]
-# Artifact names (BOTH products, same scheme):
-#   <cn product name><en product name>_v<version>.exe        portable
-#   <cn product name><en product name>_v<version>_setup.exe  NSIS installer
-# No underscore between the Chinese and English halves, so it matches the
-# already-published asset names and the documented download names.
-# The updater verifies the setup exe against the GitHub asset "digest" (sha256);
-# no .sha256 sidecar is generated or published.
+# Artifact names (BOTH products, same scheme, changed in 1.13.1):
+#   <cn><en>-v<version>-portable.exe   portable
+#   <cn><en>-v<version>-setup.exe      NSIS installer
+# PLUS a legacy-name copy of the installer:
+#   <cn><en>_v<version>_setup.exe
+# The legacy copy is NOT cosmetic: wb-shell/src/update.rs builds the asset name
+# as "<prefix>_v<version>_setup.exe" and matches it EXACTLY. Without the legacy
+# copy, every client up to 1.13.1 stops auto-updating. Keep it until the
+# updater's naming rule is changed (next release), then it can be dropped.
 # The installer file name is also produced by installer\<product>.nsi (OutFile),
 # so $setupName below must stay in sync with those two scripts.
-$productBase = "${productCn}${productEn}_v$version"
-$setupName = "${productBase}_setup.exe"
+$portableName = "${productCn}${productEn}-v$version-portable.exe"
+$setupName = "${productCn}${productEn}-v$version-setup.exe"
+# ${version} needs braces: "$version_setup" would be parsed as one variable name.
+$legacySetupName = "${productCn}${productEn}_v${version}_setup.exe"
 
 $distDir = Join-Path $Root 'dist'
-$distExe = Join-Path $distDir "$productBase.exe"
+$distExe = Join-Path $distDir $portableName
 $distSetup = Join-Path $distDir $setupName
+$distLegacySetup = Join-Path $distDir $legacySetupName
 $verifyDir = Join-Path $distDir 'verify'
-$verifyExe = Join-Path $verifyDir "${productBase}_verify.exe"
+$verifyExe = Join-Path $verifyDir "${productCn}${productEn}-v$version-verify.exe"
 
 # ---------------------------------------------------------------------------
 # 2. toolchain environment
@@ -313,7 +318,7 @@ Write-Step 'Copy to dist\'
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | Out-Null }
 $keptExisting = $false
 if (Test-Path $distExe) {
-    $newExe = Join-Path $distDir "$productBase.new.exe"
+    $newExe = Join-Path $distDir "$portableName.new.exe"
     Copy-Item $built $newExe -Force
     Write-Host "    [keep] same-version artifact already exists, keeping the original: $distExe"
     Write-Host "    [new ] this build was saved as: $newExe"
@@ -445,13 +450,22 @@ if (-not $SkipInstaller) {
     if (-not (Test-Path $setupNew)) { Fail "installer not produced: $setupNew" }
 
     if (Test-Path $distSetup) {
-        $setupKept = Join-Path $distDir "$($productBase)_setup.new.exe"
+        $setupKept = Join-Path $distDir "$($setupName).new.exe"
         Copy-Item $setupNew $setupKept -Force
         Write-Host "    [keep] same-version installer already exists: $distSetup"
         Write-Host "    [new ] this build was saved as: $setupKept"
     } else {
         Copy-Item $setupNew $distSetup -Force
         Write-Host "    $distSetup"
+    }
+    $setupDist = $distSetup
+
+    # Legacy-name copy for the updater (see the naming note above).
+    if (Test-Path $distLegacySetup) {
+        Write-Host "    [keep] legacy-name installer already exists: $distLegacySetup"
+    } else {
+        Copy-Item $setupNew $distLegacySetup -Force
+        Write-Host "    [compat] $distLegacySetup"
     }
 }
 

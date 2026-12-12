@@ -39,7 +39,7 @@ exclude = [
 # build.ps1 按 -Product 读取对应产品 crate 的 [package] version，
 # 不再从这里抓首条 version（多 crate 后那样会抓错）。
 [workspace.package]
-version = "1.13.0"
+version = "1.13.1"
 edition = "2021"
 rust-version = "1.99"
 license = "MIT"

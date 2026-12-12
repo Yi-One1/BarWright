@@ -31,7 +31,7 @@ Unicode true
 !define ICON "${__FILEDIR__}\..\resources\barwright.ico"
 
 Name "${APP_NAME} v${VERSION}"
-OutFile "${OUTDIR}\栏匠BarWright_v${VERSION}_setup.exe"
+OutFile "${OUTDIR}\栏匠BarWright-v${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\BarWright"
 ; 升级时沿用上一次的安装目录（静默安装 /S 不会弹目录页）。
 InstallDirRegKey HKCU "${REG_KEY}" "InstallDir"

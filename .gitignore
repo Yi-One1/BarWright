@@ -11,6 +11,9 @@
 
 # 发布产物走 GitHub Releases，不提交 exe
 /dist/*.exe
+# dist 整个目录都不入库：历史版本 exe 合计 100+ MB，误 add 一次就再难移除
+/dist/
+
 # 历史版本留下的 .sha256 仅作本地存档，不入库（1.10.1 起不再生成）
 /dist/*.sha256
 # build.ps1 每次打包都会重新生成的门禁对照产物
