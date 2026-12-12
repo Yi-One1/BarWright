@@ -52,10 +52,16 @@
   --scroll-thumb: #c9c9c9;
   --scroll-thumb-hover: #b0b0b0;
 
-  /* 两级圆角，与 Win11 官方一致：8 = 顶层容器（卡片、对话框、浮层），
-     4 = 页面内元素（按钮、输入框、列表项）。`ControlCornerRadius` 4 / `OverlayCornerRadius` 8。 */
-  --radius-card: 8px;
-  --radius-ctl: 4px;
+  /* 两级圆角：12 = 容器（卡片、对话框），6 = 页面内元素（按钮、输入框、分段、色块）。
+     这不是 WinUI 的 4/8 原值，是有意偏离，理由与核对记录见 PROJECT-DESIGN.md §3：
+       - 圆角是否合适看它占元素尺寸的比例，不看绝对值。本界面内容区 719px 宽，
+         12/719 = 1.7%，与微软 ContentDialog（约 500px 宽、8px 圆角、1.6%）同一比例；
+         按 WinUI 的 8px 只有 1.1%，大面板上会显得方硬。
+       - 控件 6px：按钮 32 高时 18.8%，介于 WinUI 的 12.5% 与 macOS 的 21% 之间；
+         若用 8px，24px 高的分段选中块会到 33%，接近胶囊。
+     改这两个值会同时影响全站，改前先读 geometry.test.ts 的断言。 */
+  --radius-card: 12px;
+  --radius-ctl: 6px;
 
   /* 五个主题色的**原始色**：色块按钮与「自定义」磁贴的预览点共用这一组，
      改色只改这里，两处不会一个橙一个红。 */
@@ -1368,7 +1374,7 @@ body {
 
 .color-ctl::-webkit-color-swatch {
   border: 0;
-  border-radius: 2px;
+  border-radius: 4px;
 }
 
 .choice-ctl {

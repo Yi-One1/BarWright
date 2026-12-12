@@ -1,9 +1,16 @@
 /*
- * 几何契约测试（组 3）。
+ * 几何契约测试。
  *
- * Windows 官方只有两级圆角：8px（顶层容器：窗口、Flyout、Dialog、卡片）与 4px
- * （页内元素：按钮、输入框、列表项、条状控件）。出处：
- * learn.microsoft.com/windows/apps/design/signature-experiences/geometry
+ * Windows 官方（learn.microsoft.com/windows/apps/design/signature-experiences/geometry）
+ * 只有两级圆角：8px（顶层容器：窗口、Flyout、Dialog）与 4px（页内元素：按钮、输入框、
+ * 列表背板、条状控件），由 ControlCornerRadius / OverlayCornerRadius 两个变量控制。
+ *
+ * 本项目有意偏离为 12 / 6，理由不是"看着更柔和"，而是按元素尺寸算出的比例：
+ *   - 内容区宽 719px，12/719 = 1.7%，与微软 ContentDialog（约 500px 宽、8px、1.6%）
+ *     同一比例；沿用官方的 8px 只有 1.1%，在这么大的面板上偏方硬。
+ *   - 按钮 32px 高，6/32 = 18.8%，落在 WinUI 的 12.5% 与 macOS 的 21% 之间；
+ *     用 8px 时 24px 高的分段选中块会到 33%，接近胶囊。
+ * 这是登记过的例外，写在 PROJECT-DESIGN.md §3。改值要同时改这里，并且先改记录。
  *
  * 落地前这里混了 5 / 6 / 7 / 10 / 12 五个值——单看每一处都"更柔和"，
  * 合起来就成了第三套规范。这个测试把两级钉死，并顺带看住间距网格。
@@ -84,24 +91,44 @@ function rule(selector: string): Record<string, string> {
   return found.decls;
 }
 
-/** 官方只认 8 / 4；圆与胶囊（999 / 50%）和小细节（2px）另行放行。
- *  字面量 4px / 8px 与走变量的写法等价——写死时只要值对就行。 */
-const OFFICIAL_RADIUS = ["var(--radius-card)", "var(--radius-ctl)", "8px", "4px"];
-const ALLOWED_LITERAL_RADIUS = new Set(["999px", "50%", "2px"]);
+/** 二级圆角 + 胶囊/圆/细条。字面量与走变量的写法等价——写死时只要值对就行。 */
+const ALLOWED_RADIUS = new Set([
+  "var(--radius-card)",
+  "var(--radius-ctl)",
+  "12px",
+  "6px",
+  "999px",
+  "50%",
+  "2px",
+]);
 
-describe("圆角只有官方两级", () => {
-  it("--radius-card = 8、--radius-ctl = 4", () => {
-    expect(ROOT["--radius-card"]).toBe("8px");
-    expect(ROOT["--radius-ctl"]).toBe("4px");
+/** 4px 只留给"比控件更小的内嵌小件"：
+ *  18px / 26px 的图标、取色器内填充（外 6 内 4 才不出现角上的白月牙）、
+ *  磁贴里模拟任务栏的小色块（缩略图内部的演示件，不是真控件）。
+ *  除此之外出现 4px 就说明有元素在偷偷用第三档。 */
+const SMALL_PART_SELECTORS = new Set([
+  ".titlebar-logo",
+  ".brand img",
+  ".color-ctl::-webkit-color-swatch",
+  ".theme-preview::after",
+]);
+
+describe("圆角只有两级（12 容器 / 6 控件）", () => {
+  it("--radius-card = 12、--radius-ctl = 6（有意偏离官方的 8/4，见文件头）", () => {
+    expect(ROOT["--radius-card"]).toBe("12px");
+    expect(ROOT["--radius-ctl"]).toBe("6px");
   });
 
-  it("不存在第三级圆角（5/6/7/10/12 全部禁止）", () => {
+  it("不出现第三级圆角，4px 只能落在内嵌小件上", () => {
     const offenders = RULES.flatMap((r) => {
       const value = r.decls["border-radius"];
       if (value === undefined) {
         return [];
       }
-      if (OFFICIAL_RADIUS.includes(value) || ALLOWED_LITERAL_RADIUS.has(value)) {
+      if (ALLOWED_RADIUS.has(value)) {
+        return [];
+      }
+      if (value === "4px" && SMALL_PART_SELECTORS.has(r.selector)) {
         return [];
       }
       return [`${r.selector} → border-radius: ${value}`];
