@@ -63,6 +63,15 @@
   --radius-card: 12px;
   --radius-ctl: 6px;
 
+  /* 三档字体族，理由见 body 上方注释。中文一律回退 Microsoft YaHei UI，
+     所以换档主要影响数字与拉丁字符；界面以中文为主时观感变化很小。 */
+  --font-text: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "PingFang SC", system-ui, sans-serif;
+  --font-small: "Segoe UI Variable Small", "Segoe UI", "Microsoft YaHei UI",
+    "PingFang SC", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI",
+    "PingFang SC", system-ui, sans-serif;
+
   /* 五个主题色的**原始色**：色块按钮与「自定义」磁贴的预览点共用这一组，
      改色只改这里，两处不会一个橙一个红。 */
   --raw-orange: #ff8000;
@@ -94,14 +103,14 @@ body,
 body {
   background: var(--bg);
   color: var(--ink);
-  /* 字体族只有一个：Windows 只注册了 `Segoe UI Variable` 一个族（单一变量字体，
-     带 wght 与 opsz 两个轴）。早先写的 "Segoe UI Variable Text" 不是存在的族名，
-     等于把整站交给了回退的 Segoe UI。
-     光学尺寸交给字体自己：12px 自动取 Small 的字形（字腔更大、笔画更松），
-     20px 以上自动取 Display 的字形（笔画收紧、更精神）。写死一个族就吃不到这层切换。 */
-  font-family: "Segoe UI Variable", "Segoe UI Variable Text", "Segoe UI",
-    "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-  font-optical-sizing: auto;
+  /* 字体族：Segoe UI Variable 是可变字体，但 Windows 11 把它按光学尺寸暴露成三个
+     **静态族名**（Small / Text / Display），裸名 `"Segoe UI Variable"` 在浏览器里
+     解析不到——实测它与不存在的字体名同宽，给裸名加 serif / Arial 回退时宽度完全
+     跟着回退走（GDI 枚举也只能看到这三个带后缀的族，没有裸名）。
+     系统自带的这版也没有可用的 opsz 轴：`font-optical-sizing` 与
+     `font-variation-settings:'opsz'` 实测都是零变化，所以只能按字号选族。
+     官方类型梯度正好对应三档：Small 12/16、Text 14/20 与 18/24、Display 20/28 起。 */
+  font-family: var(--font-text);
   font-size: 14px;
   line-height: 20px;
   -webkit-font-smoothing: antialiased;
@@ -310,6 +319,7 @@ body {
 
 .titlebar-version {
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
@@ -335,6 +345,7 @@ body {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -350,6 +361,7 @@ body {
   color: #fff;
   font: inherit;
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   font-weight: 600;
   cursor: default;
@@ -448,6 +460,7 @@ body {
 
 .brand-sub {
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   color: var(--ink-3);
   white-space: nowrap;
@@ -611,6 +624,7 @@ body {
   padding: var(--s2);
   color: var(--ink-3);
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
 }
 
@@ -645,6 +659,7 @@ body {
   line-height: 28px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  font-family: var(--font-display);
 }
 
 .page-sub {
@@ -744,6 +759,7 @@ body {
 .row-hint {
   margin-top: var(--s1);
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   color: var(--ink-3);
 }
@@ -758,6 +774,7 @@ body {
 .row-reason {
   margin-top: var(--s1);
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   color: var(--warn);
 }
@@ -837,6 +854,7 @@ body {
 
 .about-key {
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   color: var(--ink-3);
 }
@@ -921,6 +939,7 @@ body {
   color: var(--ink);
   font: inherit;
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   text-align: left;
   cursor: pointer;
@@ -1018,6 +1037,7 @@ body {
 
 .theme-name {
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
 }
 
@@ -1072,6 +1092,7 @@ body {
 .about-notes-title {
   margin-bottom: var(--s2);
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   color: var(--ink-3);
 }
@@ -1114,6 +1135,7 @@ body {
   height: 24px;
   padding: 0 var(--s3);
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
 }
 
@@ -1190,6 +1212,7 @@ body {
   background: var(--danger-wash);
   color: var(--danger);
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   box-shadow: 0 6px 20px rgba(var(--shadow-rgb), 0.1);
 }
@@ -1420,6 +1443,7 @@ body {
   color: var(--ink-2);
   font: inherit;
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   cursor: pointer;
   white-space: nowrap;
@@ -1472,6 +1496,7 @@ body {
 
 .swatch-caption {
   font-size: 12px;
+  font-family: var(--font-small);
   line-height: 16px;
   color: var(--ink-3);
   white-space: nowrap;

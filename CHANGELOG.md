@@ -8,13 +8,26 @@ exe VERSIONINFO。任一产品有变更，两个产品一起按最高影响级�
 workspace 版本只覆盖内部库，同样随家族版本同步。
 1.7.0 之前的栏匠条目见文末「栏匠 BarWright」一节。
 
+## [未发布]
+
+### Fixed
+
+- **字体族写法改对了**：v1.13.1 写成裸名 `"Segoe UI Variable"` + `font-optical-sizing: auto`，
+  实测两者都不起作用——裸名在浏览器里**解析不到**（宽度与一个不存在的字体名逐位相同，
+  加 `serif`/`Arial` 回退时完全跟着回退走），系统这版也没有可用的 opsz 轴
+  （`font-optical-sizing` 与 `font-variation-settings:'opsz'` 实测都是零变化）。
+  之前全站实际是靠回退链里的第二个名字 `"Segoe UI Variable Text"` 生效的。
+  现改为**按字号选三档族名**：12px `Small`、14/18px `Text`、20px `Display`，
+  与官方类型梯度（Small 12/16、Text 14/20 与 18/24、Display 20/28 起）一一对应。
+  影响范围：只有数字与拉丁字符的字形，中文仍回退 `Microsoft YaHei UI`，观感变化很小。
+
 ## [1.13.1] - 2026-12-12
 
 ### Changed
 
 - **界面数值归位到 Windows 官方梯度**：正文 13.5 → 14、说明 12.5 → 12、组标题 14.5 → 14；
   字重只保留 400 / 600（原 650 / 500 / 700）；每处字号补上官方配对行高（12/16、14/20、18/24、20/28）。
-- **字体族改为官方写法** `"Segoe UI Variable"` + `font-optical-sizing: auto`。
+- **字体族改为** `"Segoe UI Variable"` + `font-optical-sizing: auto`（**这两项后被证伪，见「未发布」**）。
 - **圆角定档 12 / 6**（容器 / 控件），内嵌小件 4。判据是「圆角 ÷ 元素短边」的比例，
   不是官方 8 / 4 的绝对值：719px 宽的卡片用 8px 只有 1.1%，比微软 ContentDialog（1.6%）
   还方；24px 高的分段块用 4px 近乎直角。核算见 `PROJECT-DESIGN.md` §3.1。

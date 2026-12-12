@@ -13,7 +13,7 @@
   无功能变更、无配置结构变更，不需要迁移标记。
 - 测试基线（2026-12-12 实测）：
   - `cargo test --release --workspace` = **426 passed / 0 failed / 1 ignored**
-  - `npm test`（`crates/wb-ui/ui`）= **30 passed / 4 个文件**（字号、排版预算、几何、颜色四份契约）
+  - `npm test`（`crates/wb-ui/ui`）= **31 passed / 4 个文件**（字号、排版预算、几何、颜色四份契约）
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
 - 发布资产命名（**自 1.13.1 起变更**）：
@@ -31,8 +31,11 @@
 界面评审（`docs/05-design-review.md`，对照 Microsoft Learn 官方 Type ramp / Geometry / Title bar）
 发现数值成体系偏离，按五组整改，结论如下：
 
-- **字体**：族名改 `"Segoe UI Variable"` + `font-optical-sizing: auto`；字号归位 12/14/18/20
-  （原 13.5 / 12.5 / 11.5 / 14.5 等半档）；字重只留 400/600（原 650/500/700）；每条声明补官方配对行高。
+- **字体**：字号归位 12/14/18/20（原 13.5 / 12.5 / 11.5 / 14.5 等半档）；字重只留 400/600
+  （原 650/500/700）；每条声明补官方配对行高。族名**按字号选三档**：`Segoe UI Variable Small`
+  （12px）/ `Text`（14、18px）/ `Display`（20px）——裸名 `"Segoe UI Variable"` 在浏览器里
+  解析不到（实测与不存在的字体名同宽、完全跟随 serif/Arial 回退），系统这版也没有可用的
+  opsz 轴（`font-optical-sizing` / `font-variation-settings:'opsz'` 实测零变化），已删。
 - **排版**：无头浏览器实测量盒子，880 / 720 两档横向溢出 **0 处**，标签与控件间距恒为 16px。
 - **几何**：卡片圆角 **12**、控件 **6**、内嵌件 4（先按官方 8/4 落地，验收后按比例复核改为 12/6，
   依据见 `PROJECT-DESIGN.md` §3.1）；主题色块 22×22 方块 → **44×26**；组间距 22 → 12；按钮 30 → 32。

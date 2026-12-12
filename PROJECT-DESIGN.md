@@ -11,7 +11,7 @@
 | 选用设计系统 | **Fluent 2 / Windows 11（WinUI 3）**，零组件库、自绘近似 |
 | 官方入口 | 排版 learn.microsoft.com/windows/apps/design/style/typography<br>几何 learn.microsoft.com/windows/apps/design/signature-experiences/geometry<br>标题栏 learn.microsoft.com/windows/apps/design/basics/titlebar-design<br>颜色 learn.microsoft.com/windows/apps/design/signature-experiences/color<br>Fluent 2 fluent2.microsoft.design |
 | 核对日期 | 2026-12-12 |
-| 品牌字体 | `"Segoe UI Variable"`（系统字体，不打包）；等宽 `Cascadia Mono` → `Consolas`；图标 `Segoe Fluent Icons` |
+| 品牌字体 | **三档光学尺寸**：正文 `"Segoe UI Variable Text"`、≤12px `"… Small"`、≥20px `"… Display"`。裸名 `"Segoe UI Variable"` **禁用**——浏览器解析不到它（实测与不存在的字体名同宽），写了等于白写；等宽 `Cascadia Mono` → `Consolas`；图标 `Segoe Fluent Icons` |
 | 品牌色 | 无独立品牌色。前三档主题用 Win11 系统蓝（浅 `#0067c0` / 深 `#4cc2ff`）；自定义档提供橙 / 粉 / 绿 / 蓝 / 紫五套，只改 `--accent*` 与相关 tint |
 | 负责人 | 毅One |
 | 相关文档 | 评审报告 `docs/05-design-review.md`；界面规范 `win11-desktop-ui-standards`（用户级 skill） |
@@ -72,7 +72,7 @@ macOS 面板 10–12。所以 12/6 落在主流区间内，不是自造值。
 
 | 文件 | 锁住的东西 |
 |---|---|
-| `type-scale.test.ts` | 字号白名单、字号下限 12、字重 400/600、字号与行高配对、字体族唯一、骨架位置字号 |
+| `type-scale.test.ts` | 字号白名单、字号下限 12、字重 400/600、字号与行高配对、三档字体族各自以正确族名开头、裸名禁令、12px 必须挂 Small、页标题必须挂 Display |
 | `layout-budget.test.ts` | 固定高度控件装得下文字行高、最小窗口下标签宽度、页面骨架尺寸 |
 | `geometry.test.ts` | 容器 12 / 控件 6 两级、4px 只准出现在内嵌小件、色块与取色器同尺寸、间距 4 的网格 |
 | `color.test.ts` | 阴影走变量、无暖棕残留、深色档配色齐全 |
@@ -81,6 +81,19 @@ macOS 面板 10–12。所以 12/6 落在主流区间内，不是自造值。
 
 ## 五、本次（2026-12-12）做了什么
 
-见 `docs/05-design-review.md` 与 `progress.md` §8：字号归位官方梯度、字体族改为
-`"Segoe UI Variable"`、圆角定档为 12/6（先按 8/4 落地，验收时按观感与比例复核后调整）、
-主题色块 22×22 → 44×26、阴影中性化、组间距 22 → 12。
+见 `docs/05-design-review.md` 与 `progress.md` §8：字号归位官方梯度、圆角定档为 12/6
+（先按 8/4 落地，验收时按观感与比例复核后调整）、主题色块 22×22 → 44×26、阴影中性化、
+组间距 22 → 12。
+
+**字体族经过三次修正才定论**（每次都以实测推翻上一次）：
+
+1. 最初全站写 `"Segoe UI Variable Text"`；
+2. 评审时改成裸名 `"Segoe UI Variable"` + `font-optical-sizing: auto`，理由是「官方说 opsz 自动」；
+3. 实测发现裸名在浏览器里**解析不到**——它与不存在的字体名同宽，且完全跟随 `serif` / `Arial`
+   回退；GDI 枚举也只给出 `Small / Text / Display` 三个带后缀的族名，没有裸名。
+   微软自家设计系统（`microsoft/atlas-design` PR #607）原文印证：「不能在 CSS 里直接用
+   Segoe UI Variable，必须用 Segoe UI Variable Text」。系统自带这版也没有可用的 opsz 轴，
+   `font-optical-sizing` 与 `font-variation-settings:'opsz'` 实测都是零变化。
+
+最终改为**按字号选族**：`--font-text`（14/18）、`--font-small`（12）、`--font-display`（20），
+正好对应官方类型梯度 Small 12/16、Text 14/20 与 18/24、Display 20/28 起。

@@ -191,7 +191,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 ```bash
 cd crates/wb-ui/ui && npm ci && npm run build   # 改完把 dist 一起提交
-npm test                                        # 30 项契约测试
+npm test                                        # 31 项契约测试
 ```
 
 改界面前先读 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)（选了哪套设计系统、哪些地方与 Windows 官方不同及理由）与 `crates/wb-ui/ui/src/styles.css` 顶部的主题分工注释。`npm test` 锁住字号梯度、圆角两级、间距网格与阴影变量；红了先看是不是「改了值却没登记例外」。

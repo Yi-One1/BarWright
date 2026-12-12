@@ -183,16 +183,41 @@ describe("字体梯度", () => {
     expect(offenders, offenders.join("\n")).toEqual([]);
   });
 
-  it("字体族只有两处：正文用 Segoe UI Variable，等宽只给 .mono", () => {
-    const families = RULES.filter((rule) => rule.decls["font-family"] !== undefined);
-    // 全站只有一个 UI 字体族；唯一允许的第二个是等宽（版本号、路径、仓库地址）。
-    expect(families.map((rule) => rule.selector).sort()).toEqual([".mono", "body"]);
-    expect(families.find((rule) => rule.selector === "body")?.decls["font-family"]).toMatch(
-      /^"Segoe UI Variable"/,
-    );
-    expect(families.find((rule) => rule.selector === ".mono")?.decls["font-family"]).toMatch(
-      /^"Cascadia Mono"/,
-    );
+  it("字体族按光学尺寸分三档，且不出现裸名", () => {
+    // Windows 11 把 Segoe UI Variable 暴露成三个**静态族名**；裸名
+    // `"Segoe UI Variable"` 在浏览器里解析不到（实测与不存在的字体名同宽、
+    // 完全跟随 serif / Arial 回退）。所以三档变量各自必须以带后缀的族名开头。
+    const root = ruleOf(":root");
+    expect(root?.["--font-text"], "正文族").toMatch(/^"Segoe UI Variable Text"/);
+    expect(root?.["--font-small"], "小字族").toMatch(/^"Segoe UI Variable Small"/);
+    expect(root?.["--font-display"], "标题族").toMatch(/^"Segoe UI Variable Display"/);
+
+    for (const key of ["--font-text", "--font-small", "--font-display"]) {
+      // 裸名 = 白写，且会让后来人以为光学尺寸靠写这一个名字就能生效。
+      expect(root?.[key], key).not.toMatch(/^"Segoe UI Variable"/);
+    }
+
+    expect(ruleOf("body")?.["font-family"]).toBe("var(--font-text)");
+    expect(ruleOf(".page-title")?.["font-family"]).toBe("var(--font-display)");
+    expect(ruleOf(".mono")?.["font-family"]).toMatch(/^"Cascadia Mono"/);
+
+    // 系统自带的这版没有可用的 opsz 轴：font-optical-sizing 实测零变化，别留着装样子。
+    expect(CSS).not.toMatch(/font-optical-sizing\s*:/);
+  });
+
+  it("所有 12px 的 UI 文字都走 Small 档", () => {
+    // 按官方类型梯度，12/16 就是 Small 档。漏挂的会退回 body 的 Text，
+    // 在小字号上字腔偏紧——这正是这次要治的问题，所以逐条钉住。
+    const missing = RULES.filter((rule) => {
+      if (px(rule.decls["font-size"]) !== 12) {
+        return false;
+      }
+      if (rule.selector === ".mono") {
+        return false; // 等宽有自己的族
+      }
+      return rule.decls["font-family"] !== "var(--font-small)";
+    }).map((rule) => rule.selector);
+    expect(missing, missing.join("\n")).toEqual([]);
   });
 
   it("关键位置的字号钉死在官方档位", () => {
