@@ -23,7 +23,7 @@
   <img src="docs/images/barwright-main.png" width="780" alt="栏匠主界面：左侧导航与卡片式设置项">
 </p>
 
-<p align="center"><sub>主界面。图为自定义主题（橙色强调色），默认跟随系统时是标准浅色或深色。</sub></p>
+<p align="center"><sub>主界面（浅色主题，跟随系统）。深色与自定义强调色在设置 →「外观」里切换。</sub></p>
 
 ## 下载
 
