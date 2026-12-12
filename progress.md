@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-12（v1.13.2，字体族修正版）。
+> 最后更新：2026-12-12（v1.13.3，发布命名收敛版）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -9,24 +9,39 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.13.2**（上一版 1.13.1，同一天发布）。本版为 **PATCH**：只修字体族写法，
-  无功能变更、无配置结构变更，不需要迁移标记。
+- 版本：**1.13.3**（同日第三版）。本版为 **PATCH**：只改更新器的资产名匹配规则，
+  无界面变化、无配置结构变更，不需要迁移标记。
 - 测试基线（2026-12-12 实测）：
-  - `cargo test --release --workspace` = **427 passed / 0 failed / 1 ignored**
+  - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
   - `npm test`（`crates/wb-ui/ui`）= **31 passed / 4 个文件**（字号、排版预算、几何、颜色四份契约）
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
-- 发布资产命名（**自 1.13.1 起变更**）：
-  - 新格式：`栏匠BarWright-v<ver>-setup.exe` / `-portable.exe`（随影同理）
-  - **兼容副本**：额外上传 `栏匠BarWright_v<ver>_setup.exe`。更新器
-    （`wb-shell/src/update.rs`）按 `<英文名>_v<版本>_setup.exe` **精确匹配**，少了它，
-    1.13.1 及以前的客户端会断更。**这份副本要一直留到用旧名的客户端换完**（不是留一个版本就行）。
+- 发布资产命名（**1.13.3 起只有一种**）：`栏匠BarWright-v<ver>-setup.exe` /
+  `-portable.exe`（随影同理）。更新器（`wb-shell/src/update.rs` 的 `setup_asset_name`）
+  按 `<英文名>-v<版本>-setup.exe` **精确匹配**，不再认 `_v<版本>_setup.exe`。
+- **但历史的 Release 不动**：1.13.2 及更早的 Release 继续保留下划线资产。那是给当时装出去的
+  客户端用的，匹配规则固化在它们的二进制里；删掉等于让那批客户端彻底失去升级路径。
+  代价：这类旧安装版能自动升到 1.13.2，升不到 1.13.3，需手工重装一次。
 - 预览：`1. 栏匠BarWright一键启动预览.bat` / `2. 随影ShadeBar一键启动预览.bat`，
   自动停旧实例、按载荷哈希决定是否重启 Explorer、只跟随本次实例的日志、关闭窗口即退出。
 
 ## 2. 已完成的事项
 
-### 2.1 v1.13.2（本版）：字体族修正
+### 2.1 v1.13.3（本版）：发布命名收敛为短横线单一写法
+
+**问题**：资产名有两套——1.13.1 起发布端产 `栏匠BarWright-v<ver>-setup.exe`，而更新器
+匹配的是 `<英文名>_v<版本>_setup.exe`（下划线），于是每版都得额外传一份旧名副本续命。
+两套名字长期并存，「该传哪个」永远说不清，还容易漏传导致断更。
+
+**改法**：更新器只认短横线一种命名，删除旧名兜底分支与配套测试夹具；`build.ps1` 不再生成
+兼容副本。**历史的 Release 保持原样**：1.13.2 及更早那几份下划线资产不动——它们对应的是
+当时那批客户端的匹配规则，删了会让那批机器彻底无路可升。
+
+**代价（已确认接受）**：1.13.2 及以前装出去的安装版，其匹配规则固化在各自二进制里，
+改发布端救不了——它们需要手工重装一次 1.13.3 才回到自动更新链。发布时各版本下载量
+均为 0–1（几乎只有开发机），实际影响可忽略。
+
+### 2.2 v1.13.2：字体族修正
 
 **问题**：v1.13.1 把字体族写成裸名 `"Segoe UI Variable"` + `font-optical-sizing: auto`，
 两者都不起作用。全站当时是靠回退链里第二个名字 `"Segoe UI Variable Text"` 侥幸生效的，
@@ -58,7 +73,7 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 **坑**：`document.fonts.check()` 对任何族名都返回 `true`（连乱写的名字也 true），
 不能用它判断系统字体是否存在；判命中要**比宽度**（目标族名 vs 一个绝对不存在的名字）。
 
-### 2.2 v1.13.1：界面数值对齐 + 前端契约测试
+### 2.3 v1.13.1：界面数值对齐 + 前端契约测试
 
 界面评审（`docs/05-design-review.md`，对照 Microsoft Learn 官方 Type ramp / Geometry / Title bar）
 发现数值成体系偏离，按五组整改，结论如下：
@@ -76,7 +91,7 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 - **文档**：新建 `PROJECT-DESIGN.md`（设计系统基准 + 例外清单 + 圆角比例表）；同步修正用户级 skill
   `win11-desktop-ui-standards`（原来把官方 8/4 当唯一答案，且色块圆角在两处写法矛盾）。
 
-### 2.3 更早里程碑（摘要）
+### 2.4 更早里程碑（摘要）
 
 - **1.13.0**：分段控件替代下拉（4 处）、图标区宽度默认 33%（带迁移标记）、
   「启动时最小化」只对 `--autostart` 生效、分段取值回归修复。
@@ -157,8 +172,9 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 - **Windows 10**：未验证；栏匠「隐藏标签」要求 Win11 Build ≥ 22631。
 - **图标边框**：只改颜色，复用系统 1px 槽位，不改厚度。
 - **通知「静态红底」**：底色默认 70%；换主题 / 强调色可能需要重采样。
-- **更新器资产匹配**：仍只认 `_v<版本>_setup.exe`，1.13.x 靠兼容副本续命。改成「两种命名都认」
-  属于更新链路改动，必须真机验证自动更新全程，**留到单独一轮做**，别混在收尾里。
+- **自动更新链路未真机验证**：1.13.3 起只认短横线资产名，逻辑有单测（`only_dash_asset_name_is_installable`），
+  但「下载 → 校验 digest → 静默安装 → 拉起新版」全程还没在真机跑通过（本机 WebView2 白屏，
+  见下条）。下次能正常启动时，建议专门验证一次。
 
 ### 4.2 待验证
 
@@ -232,7 +248,7 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | 文档 | 用途 |
 |---|---|
 | `README.md` | 面向用户：功能、下载、安装、开发构建 |
-| `CHANGELOG.md` | 版本变更历史（当前 1.13.2） |
+| `CHANGELOG.md` | 版本变更历史（当前 1.13.3） |
 | `PROJECT-DESIGN.md` | **设计记录**：设计系统基准、官方入口与核对日期、例外清单、圆角比例表 |
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现、历次裁定） |
@@ -240,7 +256,7 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.13.2.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.13.3.md` | 本次 GitHub Release 文案 |
 | `docs/release-notes-v1.13.0.md` 及更早 | 历史 Release 文案（只读，不改写） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 

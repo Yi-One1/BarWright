@@ -33,7 +33,6 @@ pub const POLICY: Policy = Policy {
     // GitHub 会滤掉 Release 资产名里的中文（本地/发布说明仍用中文名），
     // 因此匹配名只保留英文部分。
     asset_prefix: "BarWright",
-    asset_suffix: "_setup.exe",
     exe_name: "barwright-app.exe",
     user_agent: "BarWright",
     temp_prefix: "barwright-update",

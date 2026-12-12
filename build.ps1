@@ -159,26 +159,20 @@ $enNames = @{
 }
 $productCn = $cnNames[$Product]
 $productEn = $enNames[$Product]
-# Artifact names (BOTH products, same scheme, changed in 1.13.1):
+# Artifact names (BOTH products, same scheme):
 #   <cn><en>-v<version>-portable.exe   portable
 #   <cn><en>-v<version>-setup.exe      NSIS installer
-# PLUS a legacy-name copy of the installer:
-#   <cn><en>_v<version>_setup.exe
-# The legacy copy is NOT cosmetic: wb-shell/src/update.rs builds the asset name
-# as "<prefix>_v<version>_setup.exe" and matches it EXACTLY. Without the legacy
-# copy, every client up to 1.13.1 stops auto-updating. Keep it until the
-# updater's naming rule is changed (next release), then it can be dropped.
+# Only this spelling exists. wb-shell/src/update.rs matches the installer name
+# EXACTLY as "<prefix>-v<version>-setup.exe", so do not add an underscore
+# variant: an extra alias nobody looks up is just a way to publish a stale file.
 # The installer file name is also produced by installer\<product>.nsi (OutFile),
 # so $setupName below must stay in sync with those two scripts.
 $portableName = "${productCn}${productEn}-v$version-portable.exe"
 $setupName = "${productCn}${productEn}-v$version-setup.exe"
-# ${version} needs braces: "$version_setup" would be parsed as one variable name.
-$legacySetupName = "${productCn}${productEn}_v${version}_setup.exe"
 
 $distDir = Join-Path $Root 'dist'
 $distExe = Join-Path $distDir $portableName
 $distSetup = Join-Path $distDir $setupName
-$distLegacySetup = Join-Path $distDir $legacySetupName
 $verifyDir = Join-Path $distDir 'verify'
 $verifyExe = Join-Path $verifyDir "${productCn}${productEn}-v$version-verify.exe"
 
@@ -459,14 +453,6 @@ if (-not $SkipInstaller) {
         Write-Host "    $distSetup"
     }
     $setupDist = $distSetup
-
-    # Legacy-name copy for the updater (see the naming note above).
-    if (Test-Path $distLegacySetup) {
-        Write-Host "    [keep] legacy-name installer already exists: $distLegacySetup"
-    } else {
-        Copy-Item $setupNew $distLegacySetup -Force
-        Write-Host "    [compat] $distLegacySetup"
-    }
 }
 
 # ---------------------------------------------------------------------------
