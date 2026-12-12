@@ -299,8 +299,8 @@ target/x86_64-pc-windows-msvc/release/barwright-app.exe
 编译 `installer\<产品>.nsi`；本机没有 makensis 时脚本会明确报错，不会静默跳过。
 
 打包用 `.\build.ps1 -Product shadebar` 或 `.\build.ps1 -Product barwright`；
-`dist\` 根目录**只放当前版本**（新打的包直接落在根目录），`dist\old-versions\` 存历史版本，
-同名不覆盖。换版本后把上一版挪进 `old-versions\`，根目录始终一眼能看出最新版是哪几份。
+`dist\` 根目录**只放当前版本**（新打的包直接落在根目录），`dist\历史版本\` 存历史版本，
+同名不覆盖。换版本后把上一版挪进 `历史版本\`，根目录始终一眼能看出最新版是哪几份。
 
 产品版本只有一个来源：各产品 crate 的 `[package] version`（`crates/shadebar-app/Cargo.toml`
 与 `crates/barwright-app/Cargo.toml`）。workspace 的 `[workspace.package] version` 只管内部库
@@ -346,7 +346,7 @@ docs/spike-glom-feasibility.md 栏匠首个功能的可行性调研与实测结�
 progress.md               当前进度、关键决策与未完成待办
 evidence/recolor-spike/   真机证据（改色/还原截图 + 载荷日志）
 dist/                     发布产物（不进仓库，只走 GitHub Releases；根目录只放当前版本，同名不覆盖）
-dist/old-versions/        历史版本发布件（按版本号命名，发新版后从根目录挪进来）
+dist/历史版本/        历史版本发布件（按版本号命名，发新版后从根目录挪进来）
 ```
 
 ## 许可
