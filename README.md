@@ -19,6 +19,12 @@
 > 目录划分与新增功能的落位规则见 [`docs/00-repo-layout.md`](docs/00-repo-layout.md)，
 > 接手进度与决策见 [`progress.md`](progress.md)。
 
+<p align="center">
+  <img src="docs/images/barwright-main.png" width="780" alt="栏匠主界面：左侧导航与卡片式设置项">
+</p>
+
+<p align="center"><sub>主界面。图为自定义主题（橙色强调色），默认跟随系统时是标准浅色或深色。</sub></p>
+
 ## 下载
 
 最新版：[**v1.13.1**](https://github.com/Yi-One1/BarWright/releases/latest)。每个产品两份，按用途挑一份即可：
