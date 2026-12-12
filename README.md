@@ -302,6 +302,11 @@ C 组起**删除了实时预览、诊断页、诊断包导出与配置导入导�
 **前端不用装 Node 也能编**：`crates/wb-ui/ui/dist` 已入库。只有要改界面时才需要
 `cd crates/wb-ui/ui && npm ci && npm run build`，改完把 `dist` 一起提交。
 
+改界面前先读两份文件：`PROJECT-DESIGN.md`（选了哪套设计系统、哪些地方和 Windows 官方
+不同及理由）、`crates/wb-ui/ui/src/styles.css` 顶部的主题分工注释。改完跑
+`npm test`（30 项契约测试，锁住字号梯度、圆角两级、间距网格、阴影变量），红了先看是
+不是"改了值却没登记例外"。
+
 ```bash
 # 1) 先编 C++ 载荷：产出 ShadeBarTap.dll（着色 + 隐藏标签，两产品共用）
 cd payload && bash build.sh && cd ..

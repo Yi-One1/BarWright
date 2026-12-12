@@ -221,6 +221,8 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/release-notes-v1.13.0.md` | 本次 GitHub Release 文案 |
+| `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
+| `PROJECT-DESIGN.md` | **设计记录**：选用哪套设计系统、官方入口与核对日期、例外清单 |
 | `progress.md` | 本文件：接手用进度与决策 |
 
 自检脚本（`tools/`，纯源码文本检查，不跑程序）：
@@ -254,7 +256,7 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | 2 | 排版复核：字号变大后逐处核对挤压、换行、截断、垂直居中 | ✅ 完成 |
 | 3 | 几何归位：卡片 12→8、控件 8→4、主题色块 44×26、间距收 4 的倍数 | ✅ 完成 |
 | 4 | 颜色：6 处硬编码暖棕阴影收进变量，随主题切换 | ✅ 完成 |
-| 5 | 文档：新建 `PROJECT-DESIGN.md`（登记例外）、更新 README 与本文件 | 待办 |
+| 5 | 文档：新建 `PROJECT-DESIGN.md`（登记例外）、更新 README 与本文件 | ✅ 完成 |
 
 ### 8.1 组 1 已落地（字体基线）
 
@@ -328,3 +330,13 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 - **新增** `tests/color.test.ts`（5 项）：`--shadow-rgb` 为中性黑、样式表不再出现
   `rgba(32, 29, 25`、每个非 inset 阴影都引用变量、深色档换齐底色/卡片/三级文字/边框。
   四份测试共 **30 项**全绿；粉色主题下复测横向溢出 0 处，选中态全部为粉色。
+
+### 8.5 组 5 已落地（文档）
+
+- 新建 **`PROJECT-DESIGN.md`**：平台、技术栈、选用的设计系统（Fluent 2 / WinUI 3，自绘近似）、
+  五个官方入口与核对日期、与官方一致的部分（不许改回去）、**8 条例外清单**（标题栏 40px、
+  窗口图标 18px、产品名 14/600、左栏 186 / 内容区 720、开关 40×23、紧凑按钮 24、
+  分段内边距 10、关闭态灰 `#c9c9c9`）、四份契约测试的分工。
+- `README.md` 构建段加"改界面前先读什么、改完跑什么"。
+- 本文件文档索引补 `PROJECT-DESIGN.md` 与 `docs/05-design-review.md`。
+- **未动**：版本号、`CHANGELOG.md`、两个 crate 的 `Cargo.toml` 注释——按用户要求留到收尾阶段。
