@@ -238,3 +238,35 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 取证脚本（需真机日志，没日志时只会老实报“日志不存在”）：`check_payload_sync` /
 `check_indicator_restore` / `check_indicator_coldboot` / `check_chevron_diag` / `check_hittest_probe`，
 默认日志路径按候选挑最新，不再固定读 `%LOCALAPPDATA%\ShadeBar`。
+
+## 8. 进行中的界面优化（2026-12-12，未定版）
+
+> 背景：v1.13.0 评审（`docs/05-design-review.md`）发现界面数值成体系偏离 Windows 官方
+> 类型梯度。用户拍板“全套改”，并按官方修正了 `win11-desktop-ui-standards`（新增 §0.1
+> 官方基准硬值表与偏离登记制度）。
+> **版本号、`CHANGELOG.md` 未动**，等收尾阶段再由用户决定升版口径。
+
+分五组推进，每组独立跑测试并提交：
+
+| 组 | 内容 | 状态 |
+|---|---|---|
+| 1 | 字体基线：字体族 `Segoe UI Variable`、字号 12/14/18/20、字重只 400/600、行高按官方配对 | ✅ 完成 |
+| 2 | 排版复核：字号变大后逐处核对挤压、换行、截断、垂直居中 | 待办 |
+| 3 | 几何归位：卡片 12→8、控件 8→4、主题色块 44×26、间距收 4 的倍数 | 待办 |
+| 4 | 颜色：6 处硬编码暖棕阴影收进变量，随主题切换 | 待办 |
+| 5 | 文档：新建 `PROJECT-DESIGN.md`（登记例外）、更新 README 与本文件 | 待办 |
+
+### 8.1 组 1 已落地（字体基线）
+
+- **字体族原来是错的**：`"Segoe UI Variable Text"` 不是存在的族名——注册表
+  `HKLM\...\Fonts` 里只有一条 `Segoe UI Variable`（单一变量字体，含 wght 与 opsz 两个轴）。
+  写错族名等于整站回退到 `Segoe UI`，此前“用上了 Variable 字体”的说法都不成立。
+  现改为 `"Segoe UI Variable"` + `font-optical-sizing: auto`，保留旧名与 `Segoe UI` 作回退。
+- 字号归位：13.5→14、13→14、12.5→12、11.5→12、11→12；对话框标题 16→18（16 不在官方梯度上）。
+- 字重：组标题 650→600、行标签 500→400、`·` 前缀 700→600；全站只剩 400/600。
+- 行高：每个设了 `font-size` 的规则都补了官方配对行高（12/16、14/20、18/24、20/28），
+  只有 `about-notes-body` 保留比值 1.7（长文阅读面板，已列入测试白名单）。
+- **新增前端测试**：`crates/wb-ui/ui/tests/type-scale.test.ts`（vitest，6 项）锁住字号白名单、
+  字号下限 12、字重 400/600、行高配对、字体族唯一、六个骨架位置的字号。用 `npm test` 跑。
+- 顺带修掉两处：`toast-close` 的 `line-height: 1`（14px 文字配 1px 行高会把 × 挤变形）、
+  `.row` 注释里过期的 13.5px 字样。

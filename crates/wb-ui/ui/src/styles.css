@@ -82,10 +82,16 @@ body,
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
-    "PingFang SC", system-ui, sans-serif;
-  font-size: 13.5px;
-  line-height: 1.5;
+  /* 字体族只有一个：Windows 只注册了 `Segoe UI Variable` 一个族（单一变量字体，
+     带 wght 与 opsz 两个轴）。早先写的 "Segoe UI Variable Text" 不是存在的族名，
+     等于把整站交给了回退的 Segoe UI。
+     光学尺寸交给字体自己：12px 自动取 Small 的字形（字腔更大、笔画更松），
+     20px 以上自动取 Display 的字形（笔画收紧、更精神）。写死一个族就吃不到这层切换。 */
+  font-family: "Segoe UI Variable", "Segoe UI Variable Text", "Segoe UI",
+    "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  font-optical-sizing: auto;
+  font-size: 14px;
+  line-height: 20px;
   -webkit-font-smoothing: antialiased;
   /* 窗口不能滚动整页：只有内容区滚，左栏固定在原地。 */
   overflow: hidden;
@@ -282,14 +288,17 @@ body {
 }
 
 .titlebar-name {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
 .titlebar-version {
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -313,7 +322,9 @@ body {
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -327,7 +338,9 @@ body {
   background: var(--accent);
   color: #fff;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   font-weight: 600;
   cursor: default;
   transition: background-color 120ms ease, opacity 120ms ease;
@@ -414,7 +427,8 @@ body {
 }
 
 .brand-name {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -423,7 +437,8 @@ body {
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--ink-3);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -447,7 +462,8 @@ body {
   background: transparent;
   color: var(--ink-2);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   text-align: left;
   cursor: default;
   transition: background-color 120ms ease, color 120ms ease;
@@ -511,7 +527,8 @@ body {
   background: var(--card);
   color: var(--ink-2);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   text-align: left;
   cursor: default;
   transition: background-color 120ms ease, color 120ms ease;
@@ -555,7 +572,8 @@ body {
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   user-select: text;
 }
 
@@ -583,6 +601,7 @@ body {
   padding: var(--s2);
   color: var(--ink-3);
   font-size: 12px;
+  line-height: 16px;
 }
 
 /* ---------------------------------------------------------------- 内容区 */
@@ -613,13 +632,15 @@ body {
 .page-title {
   margin: 0;
   font-size: 20px;
+  line-height: 28px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .page-sub {
   margin: var(--s1) 0 0;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--ink-3);
 }
 
@@ -647,8 +668,9 @@ body {
 
 .group-title {
   margin: 0;
-  font-size: 14.5px;
-  font-weight: 650;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--ink);
 }
@@ -656,7 +678,7 @@ body {
 /* 行：标签与控件**垂直居中对齐**。
 
    早先是 `flex-start`，颜色那几行（色块 26px + 暗底/亮底小字，共 46px）
-   一高，13.5px 的行标题就贴在行顶，读起来是"偏上半个字"。 */
+   一高，14px 的行标题就贴在行顶，读起来是"偏上半个字"。 */
 .row {
   display: flex;
   align-items: center;
@@ -704,13 +726,16 @@ body {
 }
 
 .row-label {
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
 }
 
 .row-hint {
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   color: var(--ink-3);
 }
 
@@ -724,13 +749,14 @@ body {
 .row-reason {
   margin-top: var(--s1);
   font-size: 12px;
+  line-height: 16px;
   color: var(--warn);
 }
 
 .row-reason::before {
   content: "·";
   margin-right: 5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------- 开关 */
@@ -785,7 +811,8 @@ body {
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-card);
   color: var(--ink-3);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   text-align: center;
 }
 
@@ -800,12 +827,15 @@ body {
 }
 
 .about-key {
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   color: var(--ink-3);
 }
 
 .about-val {
-  font-size: 13.5px;
+  font-size: 14px;
+  line-height: 20px;
   word-break: break-all;
   user-select: text;
 }
@@ -882,7 +912,9 @@ body {
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   text-align: left;
   cursor: pointer;
   transition: background-color 0.12s ease, border-color 0.12s ease;
@@ -978,7 +1010,9 @@ body {
 }
 
 .theme-name {
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
 }
 
 /* 主题色：五个纯色圆角按钮，不显示文字；选中态用描边标出。 */
@@ -1031,6 +1065,7 @@ body {
 .about-notes-title {
   margin-bottom: var(--s2);
   font-size: 12px;
+  line-height: 16px;
   color: var(--ink-3);
 }
 
@@ -1040,7 +1075,7 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.7;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ink-2);
   scrollbar-width: thin;
 }
@@ -1071,12 +1106,16 @@ body {
 .btn-compact {
   height: 24px;
   padding: 0 var(--s3);
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
 }
 
 .mono {
   font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
 }
 
 .actions {
@@ -1093,7 +1132,8 @@ body {
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   cursor: default;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
@@ -1144,7 +1184,9 @@ body {
   border-radius: 10px;
   background: var(--danger-wash);
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   box-shadow: 0 6px 20px rgba(32, 29, 25, 0.1);
 }
 
@@ -1155,7 +1197,7 @@ body {
   color: inherit;
   font: inherit;
   font-size: 14px;
-  line-height: 1;
+  line-height: 20px;
   padding: 2px 4px;
   cursor: default;
   opacity: 0.7;
@@ -1173,7 +1215,8 @@ body {
   flex: 1;
   min-height: 0;
   color: var(--ink-3);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 /* ---------------------------------------------------------------- 二次确认 */
@@ -1197,14 +1240,16 @@ body {
 
 .modal-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 600;
 }
 
 .modal-text {
   margin: var(--s2) 0 0;
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .modal-acts {
@@ -1337,7 +1382,8 @@ body {
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   cursor: default;
 }
 
@@ -1369,7 +1415,9 @@ body {
   background: transparent;
   color: var(--ink-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1420,7 +1468,9 @@ body {
 }
 
 .swatch-caption {
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 16px;
+  line-height: 16px;
   color: var(--ink-3);
   white-space: nowrap;
 }
