@@ -27,19 +27,19 @@
 
 ## 下载
 
-最新版：[**v1.13.1**](https://github.com/Yi-One1/BarWright/releases/latest)。每个产品两份，按用途挑一份即可：
+最新版：[**v1.13.2**](https://github.com/Yi-One1/BarWright/releases/latest)。每个产品两份，按用途挑一份即可：
 
 | 你的情况 | 下哪个 | 装到哪 / 怎么更新 |
 |---|---|---|
-| 希望进开始菜单、能自动更新 | `栏匠BarWright-v1.13.1-setup.exe` | 装到 `%LOCALAPPDATA%\Programs\BarWright`（当前用户、不弹 UAC），带开始菜单快捷方式与卸载项；**自动更新**静默下载安装 |
-| 不想安装、放哪都能跑 | `栏匠BarWright-v1.13.1-portable.exe` | 免安装，解压即用；**自动更新**只提示新版本并打开发布页，不替换文件 |
+| 希望进开始菜单、能自动更新 | `栏匠BarWright-v1.13.2-setup.exe` | 装到 `%LOCALAPPDATA%\Programs\BarWright`（当前用户、不弹 UAC），带开始菜单快捷方式与卸载项；**自动更新**静默下载安装 |
+| 不想安装、放哪都能跑 | `栏匠BarWright-v1.13.2-portable.exe` | 免安装，解压即用；**自动更新**只提示新版本并打开发布页，不替换文件 |
 
-随影同理（`随影ShadeBar-v1.13.1-setup.exe` / `-portable.exe`）。
+随影同理（`随影ShadeBar-v1.13.2-setup.exe` / `-portable.exe`）。
 
 四点需要知道：
 
-* **Release 上的文件名是英文**（`BarWright-v1.13.1-setup.exe`），与本地中文名是同一份文件；下载时浏览器可能把中文名转义成一串 `%E6%A0%8F…`，属正常现象。
-* **本版额外多一份** `栏匠BarWright_v1.13.1_setup.exe`（旧格式）。自动更新器按 `_v<版本>_setup.exe` 精确匹配资产名，少这份老客户端会断更——只此一次，下个版本改成新规则后取消。
+* **Release 上的文件名是英文**（`BarWright-v1.13.2-setup.exe`），与本地中文名是同一份文件；下载时浏览器可能把中文名转义成一串 `%E6%A0%8F…`，属正常现象。
+* **本版额外多一份** `栏匠BarWright_v1.13.2_setup.exe`（旧格式）。自动更新器按 `_v<版本>_setup.exe` 精确匹配资产名，少了它 1.13.1 及以前的安装版会断更。这份副本会一直保留，直到用旧名的客户端换完、更新器改成认两种命名。
 * **1.8.1–1.10.0 的安装版需手动装一次 1.10.1 或更新版**：旧更新器只认 `.sha256` 文件，会拒绝自动升级；1.10.1 起已恢复。
 * **栏匠 0.4.0 的旧程序只认 `barwright-v*` tag**，也需手动装一次 1.7.0 或更新版。
 
@@ -154,7 +154,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | `--settings` | 启动并直接打开设置页 |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.13.1`（栏匠打印自己的名字） |
+| `--version` | 打印 `随影 ShadeBar v1.13.2`（栏匠打印自己的名字） |
 | `--help` | 打印用法 |
 
 ## 常见问题
@@ -211,9 +211,9 @@ cargo build --release
 **出包**：`.\build.ps1 -Product shadebar|barwright`，跑完五项门禁后产出到 `dist\`：
 
 ```text
-dist\栏匠BarWright-v1.13.1-portable.exe
-dist\栏匠BarWright-v1.13.1-setup.exe
-dist\栏匠BarWright_v1.13.1_setup.exe        ← 旧格式兼容副本
+dist\栏匠BarWright-v1.13.2-portable.exe
+dist\栏匠BarWright-v1.13.2-setup.exe
+dist\栏匠BarWright_v1.13.2_setup.exe        ← 旧格式兼容副本
 ```
 
 `dist\` 根目录**只放当前版本**，历史件在 `dist\历史版本\`，同名不覆盖。换版本后把上一版挪进去。

@@ -14,8 +14,8 @@ BarWright/                     家族仓库：两个产品共用一份代码；�
 ├─ crates/
 │  ├─ wb-core/                 # 现状 纯逻辑核心：color/engine/win/error + identity + data_dir + feature 契约；将来只加"两产品都要"的东西，不加 UI 与窗口
 │  ├─ wb-glom/                 # 现状 栏匠功能：不合并（注册表 + 广播）+ 隐藏标签（已并入着色载荷，走 IPC reserved[3]），可用性按内部版本判定
-│  ├─ barwright-app/           # 现状 栏匠 exe 1.13.1：常驻托盘 + 单窗口（功能页：任务栏图标 / 颜色自适应；设置页：通用 / 外观 / 关于）；图标 / VERSIONINFO / manifest 已接入；含安装版识别与自动更新（update.rs）
-│  ├─ shadebar-app/            # 现状 随影 exe 1.13.1：装配 wb-recolor + wb-ui；保留 tray/ autostart/ config.rs/ engine/（engine 仅 --verify 使用）；旧 ui/ render.rs window.rs 已物理删除
+│  ├─ barwright-app/           # 现状 栏匠 exe 1.13.2：常驻托盘 + 单窗口（功能页：任务栏图标 / 颜色自适应；设置页：通用 / 外观 / 关于）；图标 / VERSIONINFO / manifest 已接入；含安装版识别与自动更新（update.rs）
+│  ├─ shadebar-app/            # 现状 随影 exe 1.13.2：装配 wb-recolor + wb-ui；保留 tray/ autostart/ config.rs/ engine/（engine 仅 --verify 使用）；旧 ui/ render.rs window.rs 已物理删除
 │  ├─ wb-ui/                   # 现状 共享窗口层：Tauri 2 窗口 + 节清单 + IPC（model/host 两层不依赖 Tauri，可单测）+ 内嵌前端 ui/；关于页有可选的更新卡片（UpdateInfo）
 │  ├─ wb-shell/                # 现状 壳：配置落盘、数据目录文件操作、系统文件夹选择框、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放、HTTPS（WinHTTP）与 SHA-256 已落地；不含窗口
 │  └─ wb-recolor/              # 现状 随影与栏匠共用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
@@ -178,6 +178,6 @@ shadebar-app 内部合计 14426 行，阶段二目标是它只剩 `main.rs` 一�
 
 **6.1 crate 改名。** `shadebar-core` → `wb-core` 发生在提交 `16dc4fb`（refactor(repo): 拆出 wb-core 并落地双产品骨架）。原因一句话：**栏匠不能依赖一个叫随影的库**。库名里带产品名，就等于每加一个新产品都要再改一次依赖名、再全量重编一遍。`shadebar-app` 这个名字**不改**：它是随影的产品 exe，要能独立下载、独立安装，exe 名与用户认知一致比"统一命名"重要。
 
-**6.2 版本号。** 产品版本的唯一来源是各产品 crate 自己的 `[package] version`（`crates/shadebar-app/Cargo.toml`、`crates/barwright-app/Cargo.toml`）。内部 crate（`wb-core`、`wb-glom`）用 `version.workspace = true`，跟根 `Cargo.toml` 的 `[workspace.package] version`（现为 **1.13.1**，随家族版本同步）——**这个版本号只管内部 crate，不代表任何产品版本**。`build.ps1 -Product <名>` 从对应产品 crate 读版本；不得再从 workspace 抓首条 version（多 crate 后会抓错）。自 1.7.0 起两产品同号、同 tag、同 Release，按 SemVer 2.0.0 取最高影响级别一起升版；历史升级记录见 `CHANGELOG.md`。
+**6.2 版本号。** 产品版本的唯一来源是各产品 crate 自己的 `[package] version`（`crates/shadebar-app/Cargo.toml`、`crates/barwright-app/Cargo.toml`）。内部 crate（`wb-core`、`wb-glom`）用 `version.workspace = true`，跟根 `Cargo.toml` 的 `[workspace.package] version`（现为 **1.13.2**，随家族版本同步）——**这个版本号只管内部 crate，不代表任何产品版本**。`build.ps1 -Product <名>` 从对应产品 crate 读版本；不得再从 workspace 抓首条 version（多 crate 后会抓错）。自 1.7.0 起两产品同号、同 tag、同 Release，按 SemVer 2.0.0 取最高影响级别一起升版；历史升级记录见 `CHANGELOG.md`。
 
 **6.3 历史文档不改写。** `docs/02-architecture.md`、`docs/spike-report.md`、`docs/qa-report.md`、各 `release-notes-*.md` 里的旧 crate 名（`shadebar-core` 等）是**历史记录，不改写**——它们描述的是当时的代码。解读规则：**看到旧名一律以本文为准**；也不许拿历史文档里的目录结构去指导今天的改动。本文同样不改写历史文档。

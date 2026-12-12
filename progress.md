@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-12（v1.13.1，界面数值优化版）。
+> 最后更新：2026-12-12（v1.13.2，字体族修正版）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -9,33 +9,63 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.13.1**（上一版 1.13.0，2026-12-08）。本版为 **PATCH**：只改界面数值、补测试与文档，
+- 版本：**1.13.2**（上一版 1.13.1，同一天发布）。本版为 **PATCH**：只修字体族写法，
   无功能变更、无配置结构变更，不需要迁移标记。
 - 测试基线（2026-12-12 实测）：
-  - `cargo test --release --workspace` = **426 passed / 0 failed / 1 ignored**
+  - `cargo test --release --workspace` = **427 passed / 0 failed / 1 ignored**
   - `npm test`（`crates/wb-ui/ui`）= **31 passed / 4 个文件**（字号、排版预算、几何、颜色四份契约）
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
 - 发布资产命名（**自 1.13.1 起变更**）：
   - 新格式：`栏匠BarWright-v<ver>-setup.exe` / `-portable.exe`（随影同理）
-  - **兼容副本**：额外上传 `栏匠BarWright_v<ver>_setup.exe`。
-    更新器（`wb-shell/src/update.rs`）仍按 `<英文名>_v<版本>_setup.exe` **精确匹配**，
-    少了这份副本，1.13.1 及以前的客户端会断更。**下个版本要改更新器匹配规则，否则旧名要一直留着。**
+  - **兼容副本**：额外上传 `栏匠BarWright_v<ver>_setup.exe`。更新器
+    （`wb-shell/src/update.rs`）按 `<英文名>_v<版本>_setup.exe` **精确匹配**，少了它，
+    1.13.1 及以前的客户端会断更。**这份副本要一直留到用旧名的客户端换完**（不是留一个版本就行）。
 - 预览：`1. 栏匠BarWright一键启动预览.bat` / `2. 随影ShadeBar一键启动预览.bat`，
   自动停旧实例、按载荷哈希决定是否重启 Explorer、只跟随本次实例的日志、关闭窗口即退出。
 
 ## 2. 已完成的事项
 
-### 2.1 v1.13.1（本版）：界面数值对齐 + 前端契约测试
+### 2.1 v1.13.2（本版）：字体族修正
+
+**问题**：v1.13.1 把字体族写成裸名 `"Segoe UI Variable"` + `font-optical-sizing: auto`，
+两者都不起作用。全站当时是靠回退链里第二个名字 `"Segoe UI Variable Text"` 侥幸生效的，
+20px 页标题拿不到 Display、12px 小字拿不到 Small。
+
+**证据（四重，都可复现）**：
+
+1. 注册表 `HKLM\...\Fonts` 只有 1 条 `Segoe UI Variable (TrueType) → SegUIVar.ttf`
+   （老版 Segoe UI 有 14 条）——可变字体一个文件顶掉 14 个，**单条目是正常设计**。
+2. `SegUIVar.ttf` 的 name 表只自称一个族名；`Small/Text/Display` 是 15 个命名实例的样式名。
+3. GDI `EnumFontFamiliesExW` 枚举出 84 个 face，归成 `… Small` / `… Text` / `… Display`
+   三个族名，**枚举不到裸名**。
+4. 浏览器宽度实测（无头 Edge，14px 同一段文字）：裸名 244.984 = 绝对不存在的字体名 244.984；
+   给裸名加 `serif` / `Arial` 回退时完全跟着回退 → 从未命中。三个后缀名各有独立宽度：
+   `Display` 228.641 < `Text` 231.938 < `Small` 239.047，符合「字越大越紧凑」的光学尺寸规律。
+
+外部印证：微软自家设计系统 `microsoft/atlas-design` PR #607 原文「不能在 CSS 里直接用
+Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同口径，并说明系统这版
+**没有可用的 opsz 轴**——实测 `font-optical-sizing` auto/none 与
+`font-variation-settings:'opsz' 5/36` 宽度逐位相同。
+
+**改法**：`:root` 新增 `--font-text`（14/18px）、`--font-small`（12px）、
+`--font-display`（20px），body 用 text、15 个 12px 规则挂 small、`.page-title` 挂 display，
+删掉 `font-optical-sizing`。测试锁死三档、裸名禁令、12px 必须 Small（30 → 31 项）。
+
+**影响**：只有数字与拉丁字符的字形，中文仍回退 `Microsoft YaHei UI`，观感变化很小；
+880 / 720 两档横向溢出仍为 0。
+
+**坑**：`document.fonts.check()` 对任何族名都返回 `true`（连乱写的名字也 true），
+不能用它判断系统字体是否存在；判命中要**比宽度**（目标族名 vs 一个绝对不存在的名字）。
+
+### 2.2 v1.13.1：界面数值对齐 + 前端契约测试
 
 界面评审（`docs/05-design-review.md`，对照 Microsoft Learn 官方 Type ramp / Geometry / Title bar）
 发现数值成体系偏离，按五组整改，结论如下：
 
 - **字体**：字号归位 12/14/18/20（原 13.5 / 12.5 / 11.5 / 14.5 等半档）；字重只留 400/600
-  （原 650/500/700）；每条声明补官方配对行高。族名**按字号选三档**：`Segoe UI Variable Small`
-  （12px）/ `Text`（14、18px）/ `Display`（20px）——裸名 `"Segoe UI Variable"` 在浏览器里
-  解析不到（实测与不存在的字体名同宽、完全跟随 serif/Arial 回退），系统这版也没有可用的
-  opsz 轴（`font-optical-sizing` / `font-variation-settings:'opsz'` 实测零变化），已删。
+  （原 650/500/700）；每条声明补官方配对行高。族名当时改成裸名 `"Segoe UI Variable"` +
+  `font-optical-sizing: auto`，**这一步是错的，1.13.2 已按字号改用三档族名**（见上条）。
 - **排版**：无头浏览器实测量盒子，880 / 720 两档横向溢出 **0 处**，标签与控件间距恒为 16px。
 - **几何**：卡片圆角 **12**、控件 **6**、内嵌件 4（先按官方 8/4 落地，验收后按比例复核改为 12/6，
   依据见 `PROJECT-DESIGN.md` §3.1）；主题色块 22×22 方块 → **44×26**；组间距 22 → 12；按钮 30 → 32。
@@ -46,7 +76,7 @@
 - **文档**：新建 `PROJECT-DESIGN.md`（设计系统基准 + 例外清单 + 圆角比例表）；同步修正用户级 skill
   `win11-desktop-ui-standards`（原来把官方 8/4 当唯一答案，且色块圆角在两处写法矛盾）。
 
-### 2.2 更早里程碑（摘要）
+### 2.3 更早里程碑（摘要）
 
 - **1.13.0**：分段控件替代下拉（4 处）、图标区宽度默认 33%（带迁移标记）、
   「启动时最小化」只对 `--autostart` 生效、分段取值回归修复。
@@ -110,6 +140,10 @@
 29. **前端契约测试已经是基线**：改样式数值前先改 `PROJECT-DESIGN.md` 记录、再改测试断言，
     顺序不能反；`npm test` 与 `cargo test` 一样属于提交前必跑。
 30. **文档只留能接手的内容**：过程细节归 `git log` 与 `CHANGELOG.md`，本文件只放状态、决策、待办。
+31. **字体族按字号选三档，裸名禁用**：`Segoe UI Variable Small`（12px）/ `Text`（14、18px）/
+    `Display`（20px）。裸名 `"Segoe UI Variable"` 浏览器解析不到，`font-optical-sizing` 与
+    `font-variation-settings:'opsz'` 对本机这版零变化。三条均由实测 + 微软设计系统 PR #607 证实，
+    **不要再改回「单一族名 + 自动光学尺寸」**。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -123,8 +157,8 @@
 - **Windows 10**：未验证；栏匠「隐藏标签」要求 Win11 Build ≥ 22631。
 - **图标边框**：只改颜色，复用系统 1px 槽位，不改厚度。
 - **通知「静态红底」**：底色默认 70%；换主题 / 强调色可能需要重采样。
-- **更新器资产匹配**：仍只认 `_v<版本>_setup.exe`。1.13.1 靠兼容副本续命，
-  **下一个版本前必须处理**，否则新命名资产它找不到。
+- **更新器资产匹配**：仍只认 `_v<版本>_setup.exe`，1.13.x 靠兼容副本续命。改成「两种命名都认」
+  属于更新链路改动，必须真机验证自动更新全程，**留到单独一轮做**，别混在收尾里。
 
 ### 4.2 待验证
 
@@ -179,7 +213,7 @@
 
 # 全量测试
 cargo test --release --workspace
-cd crates\wb-ui\ui; npm test        # 前端契约测试（30 项）
+cd crates\wb-ui\ui; npm test        # 前端契约测试（31 项）
 
 # 前端（改完必须重建，dist 进仓库）
 cd crates\wb-ui\ui; npm run build
@@ -198,7 +232,7 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | 文档 | 用途 |
 |---|---|
 | `README.md` | 面向用户：功能、下载、安装、开发构建 |
-| `CHANGELOG.md` | 版本变更历史（当前 1.13.1） |
+| `CHANGELOG.md` | 版本变更历史（当前 1.13.2） |
 | `PROJECT-DESIGN.md` | **设计记录**：设计系统基准、官方入口与核对日期、例外清单、圆角比例表 |
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现、历次裁定） |
@@ -206,7 +240,7 @@ pwsh -NoProfile -File build.ps1 -Product barwright
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.13.1.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.13.2.md` | 本次 GitHub Release 文案 |
 | `docs/release-notes-v1.13.0.md` 及更早 | 历史 Release 文案（只读，不改写） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 
