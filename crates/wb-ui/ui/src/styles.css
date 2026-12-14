@@ -1406,6 +1406,12 @@ body {
   border-radius: var(--radius-ctl);
   background: var(--card);
   cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+/* 与主题色块同一套悬停反馈：放大 6%，让"这是能点的取色按钮"在点之前就看得出来。 */
+.color-ctl:hover:not(:disabled) {
+  transform: scale(1.06);
 }
 
 .color-ctl:disabled {

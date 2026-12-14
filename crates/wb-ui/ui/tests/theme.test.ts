@@ -52,3 +52,14 @@ describe("主题色块：描边与悬停放大", () => {
     expect(decl(".accent-swatch:disabled", "cursor")).toBe("default");
   });
 });
+
+describe("颜色自适应的取色按钮：同一套悬停放大", () => {
+  it("暗底 / 亮底取色器悬停也放大 1.06", () => {
+    expect(decl(".color-ctl", "transition")).toBe("transform 0.12s ease");
+    expect(decl(".color-ctl:hover:not(:disabled)", "transform")).toBe("scale(1.06)");
+  });
+
+  it("禁用时不放大（hover 选择器已排除 :disabled）", () => {
+    expect(decl(".color-ctl:disabled", "cursor")).toBe("default");
+  });
+});
