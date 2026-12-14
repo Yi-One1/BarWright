@@ -15,6 +15,9 @@
   --bg: #f3f3f3;
   --rail: #f3f3f3;
   --card: #ffffff;
+  /* 控件底色（Barline 的 --ctl）：主题磁贴用。浅色与卡片同色；深色比卡片亮一档，
+     磁贴才不会陷进卡片里。 */
+  --ctl: #ffffff;
 
   --line: #e5e5e5;
   --line-strong: #d6d6d6;
@@ -216,6 +219,7 @@ body {
   --bg: #202020;
   --rail: #202020;
   --card: #2b2b2b;
+  --ctl: #323232;
 
   --line: #3a3a3a;
   --line-strong: #4a4a4a;
@@ -942,7 +946,7 @@ body {
   padding: var(--s2);
   border: 1px solid var(--line);
   border-radius: var(--radius-ctl);
-  background: var(--card);
+  background: var(--ctl);
   color: var(--ink);
   font: inherit;
   font-size: 12px;
@@ -954,7 +958,7 @@ body {
 }
 
 .theme-tile:hover:not(:disabled) {
-  background: var(--btn-hover);
+  background: var(--hover);
   border-color: var(--line-strong);
 }
 
@@ -1060,10 +1064,20 @@ body {
   width: 44px;
   height: 26px;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 0;
   border-radius: var(--radius-ctl);
   background: var(--swatch);
   cursor: pointer;
+  flex: 0 0 auto;
+  /* 描边用 1px 内阴影，不用 border：选中态在外面补 2px outline，
+     用 border 会让色块的可见面积随选中状态变一次。 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
+  transition: transform 0.12s ease;
+}
+
+/* 悬停放大 6%：与 Barline 的主题色块同一手感，点之前先"抬"一下。 */
+.accent-swatch:hover:not(:disabled) {
+  transform: scale(1.06);
 }
 
 .accent-swatch[data-swatch="orange"] {
@@ -1093,7 +1107,7 @@ body {
 
 .accent-swatch:disabled {
   cursor: default;
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
 .about-notes-title {

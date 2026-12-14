@@ -16,7 +16,7 @@
   细节见 §8。
 - 测试基线（2026-12-12 实测）：
   - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
-  - `npm test`（`crates/wb-ui/ui`）= **36 passed / 5 个文件**（字号、排版预算、几何、颜色、光标五份契约）
+  - `npm test`（`crates/wb-ui/ui`）= **41 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
 - 发布资产命名（**1.13.3 起只有一种**）：`栏匠BarWright-v<ver>-setup.exe` /
@@ -168,6 +168,10 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     `default`，文本框 `text`；右上角最小化 / 最大化 / 关闭属于窗口外壳，保持 `default`
     （与 Barline、Windows 原生一致）。`body` 的 `cursor: default` 会被控件继承，所以每个
     可点控件必须显式写 pointer——`tests/cursor.test.ts` 逐个钉住。
+33. **主题磁贴与色块的观感以 Barline 为准，但只借样式不借结构**：磁贴底色走 `--ctl`
+    （浅 #ffffff / 深 #323232），悬停用 4.5% 叠加色 `--hover`；色块描边改 1px 内阴影，
+    悬停 `scale(1.06)`、禁用 35%。本项目「标签在上、磁贴在下」的行结构、说明文字与
+    「浅色模式 / 深色模式」文案不跟着改——用户 2026-12-14 明确只要颜色与悬停一致。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -304,3 +308,19 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 
 **测试**：新增 `tests/cursor.test.ts`（5 项），钉住 12 个可点控件、8 个禁用态、
 窗口按钮与文本框。前端 31 → 36 项。
+### 8.2 外观-主题配色与悬停（第 2 组，已完成）
+
+**对照**：Barline（MIT，用户自有项目，只读）的 `.theme-grid` / `.theme-tile` /
+`.accent-swatch`。按用户裁定只对齐颜色与悬停，布局、说明行、文案保持本项目原样。
+
+**改法**：
+- 新增 `--ctl` 控件底色：浅色 `#ffffff`、深色 `#323232`；磁贴底色从 `--card`
+  改为 `--ctl`，深色下磁贴比卡片亮一档，不再陷进卡片里。
+- 磁贴悬停底色从实心 `--btn-hover`（#f7f7f7）改为 4.5% 叠加色 `--hover`，描边仍用
+  `--line-strong`；与 Barline 的 `--nav-hover` / `--border-strong` 同观感。
+- 主题色块去掉 `border: 1px solid rgba(0,0,0,.14)`，改 `box-shadow: inset 0 0 0 1px
+  color-mix(in srgb, var(--ink) 12%, transparent)`；加 `transition: transform .12s`，
+  悬停 `scale(1.06)`，禁用 `opacity .35`（原 .45）。选中态仍是 2px outline，不随状态改尺寸。
+
+**测试**：新增 `tests/theme.test.ts`（5 项），钉住 `--ctl` 两档值、磁贴悬停组合、
+色块内阴影 / 缩放 / 禁用透明度。解析器抽到 `tests/css.ts` 共用。前端 36 → 41 项。
