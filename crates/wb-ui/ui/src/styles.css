@@ -1161,7 +1161,9 @@ body {
 }
 
 .mono {
-  font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  /* 中文回退必须显式写上：Cascadia / Consolas 都没有 CJK 字形，
+     少了这一项，含中文的路径会掉进系统默认等宽宋体，和全站字形对不上。 */
+  font-family: "Cascadia Mono", "Consolas", "Microsoft YaHei UI", ui-monospace, monospace;
   font-size: 12px;
   line-height: 16px;
 }
@@ -1376,11 +1378,17 @@ body {
   flex: none;
 }
 
+/* 滑轨右侧的读数：走 12/16 的 Small 档，配 tabular-nums 让数字等宽、不随取值跳动。
+   这里**不用** `.mono`——等宽字体只留给路径 / URL / 版本串这类机器字符串，
+   数值读数是普通 UI 文字，WinUI 的 NumberBox 也不换等宽字体。 */
 .number-val {
   flex: none;
   min-width: 52px;
   text-align: right;
   color: var(--ink-2);
+  font-family: var(--font-small);
+  font-size: 12px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 

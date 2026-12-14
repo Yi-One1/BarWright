@@ -230,3 +230,19 @@ describe("字体梯度", () => {
     expect(px(ruleOf(".modal-title")?.["font-size"]), "对话框标题").toBe(18);
   });
 });
+
+describe("数值读数走文字档，不走等宽字体", () => {
+  it("滑轨右侧读数：Small 档 12/16 + tabular-nums", () => {
+    const val = ruleOf(".number-val") ?? {};
+    expect(val["font-family"], "族名").toBe("var(--font-small)");
+    expect(px(val["font-size"]), "字号").toBe(12);
+    expect(px(val["line-height"]), "行高").toBe(16);
+    expect(val["font-variant-numeric"], "等宽数字").toBe("tabular-nums");
+  });
+
+  it("等宽字体只给机器字符串：.mono 带中文回退，含中文路径不掉进宋体", () => {
+    const mono = ruleOf(".mono")?.["font-family"] ?? "";
+    expect(mono).toMatch(/^"Cascadia Mono"/);
+    expect(mono).toContain('"Microsoft YaHei UI"');
+  });
+});

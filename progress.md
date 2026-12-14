@@ -14,7 +14,7 @@
   上一个已发布版本 1.13.3 只改更新器资产名匹配，无界面变化。
 - 测试基线（2026-12-12 实测）：
   - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
-  - `npm test`（`crates/wb-ui/ui`）= **43 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
+  - `npm test`（`crates/wb-ui/ui`）= **45 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
 - 发布资产命名（**1.13.3 起只有一种**）：`栏匠BarWright-v<ver>-setup.exe` /
@@ -171,6 +171,10 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     悬停 `scale(1.06)`、禁用 35%；「颜色自适应」的暗底 / 亮底取色按钮沿用同一套
     `scale(1.06)` 反馈。本项目「标签在上、磁贴在下」的行结构、说明文字与
     「浅色模式 / 深色模式」文案不跟着改——用户 2026-12-14 明确只要颜色与悬停一致。
+34. **等宽字体只给机器字符串**：路径 / URL / 版本串用 `.mono`（Cascadia Mono →
+    Consolas → `Microsoft YaHei UI`）；滑轨右侧数值读数是普通 UI 文字，走 Small 档
+    12/16 + `tabular-nums`，不换等宽字体（WinUI 的 NumberBox 也不换）。2026-12-14
+    用户验收时指出读数用了等宽字体，已改；数字靠 tabular-nums 保持等宽、不随取值跳。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -333,3 +337,15 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 
 **测试**：`tests/theme.test.ts` 增加 2 项（共 7 项），钉住过渡、放大倍率与禁用光标。
 前端 41 → 43 项。
+### 8.4 滑轨读数的字体（验收后补，已完成）
+
+**问题**：`NumberControl` 给读数挂了 `.mono`，于是所有滑轨右侧的数字走 Cascadia Mono /
+Consolas，落在项目「三档 Segoe + 等宽只给机器字符串」的规范之外；Cascadia 在本机也可能
+不存在，实际回退到 Consolas，看起来像代码。
+
+**改法**：`.number-val` 去掉 `.mono`，显式写 `--font-small` 12/16 + `tabular-nums`
+（数字仍等宽，不随取值跳）；`.mono` 补 `"Microsoft YaHei UI"` 中文回退，含中文的路径不再
+掉进系统等宽宋体。字号、行高与控件高度都不变，布局零变化。
+
+**测试**：`type-scale.test.ts` 增加 2 项（共 9 项），钉住读数的族名 / 字号 / 行高 /
+tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。

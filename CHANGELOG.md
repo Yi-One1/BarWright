@@ -23,10 +23,18 @@ workspace 版本只覆盖内部库，同样随家族版本同步。
   45% → 35%。布局、说明文字与「浅色模式 / 深色模式」文案不变。
 - **颜色自适应的暗底 / 亮底取色按钮**沿用同一套悬停放大（6%），点之前就能看出是按钮。
 
+### Fixed
+
+- **滑轨右侧的数值读数不再用等宽字体**：此前读数挂了 `.mono`，所有滑轨数字走
+  Cascadia Mono / Consolas，落在「三档 Segoe + 等宽只给机器字符串」的规范之外；现改为
+  Small 档 12/16 + `tabular-nums`（数字仍等宽、不随取值跳），字号与布局都不变。同时给
+  `.mono` 补上 `Microsoft YaHei UI` 中文回退，含中文的路径不再掉进系统等宽宋体。
+
 ### Added
 
 - 前端契约测试新增 `tests/cursor.test.ts`（5 项）与 `tests/theme.test.ts`（7 项），
-  CSS 解析器抽到 `tests/css.ts` 共用；前端 31 → 43 项，Rust 仍为 429 passed / 1 ignored。
+  `type-scale.test.ts` 增加数值读数 2 项；CSS 解析器抽到 `tests/css.ts` 共用；
+  前端 31 → 45 项，Rust 仍为 429 passed / 1 ignored。
 
 ## [1.13.3] - 2026-12-12
 

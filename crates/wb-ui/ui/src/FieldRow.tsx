@@ -107,7 +107,7 @@ export function NumberControl({ field, disabled = false, onCommand }: Props): Re
         onKeyUp={commit}
         onBlur={commit}
       />
-      <span className="number-val mono">
+      <span className="number-val">
         {shown}
         {unit}
       </span>
