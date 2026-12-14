@@ -27,19 +27,19 @@
 
 ## 下载
 
-最新版：[**v1.13.3**](https://github.com/Yi-One1/BarWright/releases/latest)。每个产品两份，按用途挑一份即可：
+最新版：[**v1.13.4**](https://github.com/Yi-One1/BarWright/releases/latest)。每个产品两份，按用途挑一份即可：
 
 | 你的情况 | 下哪个 | 装到哪 / 怎么更新 |
 |---|---|---|
-| 希望进开始菜单、能自动更新 | `栏匠BarWright-v1.13.3-setup.exe` | 装到 `%LOCALAPPDATA%\Programs\BarWright`（当前用户、不弹 UAC），带开始菜单快捷方式与卸载项；**自动更新**静默下载安装 |
-| 不想安装、放哪都能跑 | `栏匠BarWright-v1.13.3-portable.exe` | 免安装，解压即用；**自动更新**只提示新版本并打开发布页，不替换文件 |
+| 希望进开始菜单、能自动更新 | `栏匠BarWright-v1.13.4-setup.exe` | 装到 `%LOCALAPPDATA%\Programs\BarWright`（当前用户、不弹 UAC），带开始菜单快捷方式与卸载项；**自动更新**静默下载安装 |
+| 不想安装、放哪都能跑 | `栏匠BarWright-v1.13.4-portable.exe` | 免安装，解压即用；**自动更新**只提示新版本并打开发布页，不替换文件 |
 
-随影同理（`随影ShadeBar-v1.13.3-setup.exe` / `-portable.exe`）。
+随影同理（`随影ShadeBar-v1.13.4-setup.exe` / `-portable.exe`）。
 
 四点需要知道：
 
-* **Release 上的文件名是英文**（`BarWright-v1.13.3-setup.exe`），与本地中文名是同一份文件；下载时浏览器可能把中文名转义成一串 `%E6%A0%8F…`，属正常现象。
-* **1.13.3 起只发短横线一种命名**：更新器按 `-v<版本>-setup.exe` 精确匹配，不再认 `_v<版本>_setup.exe`。下划线有两处例外，**都只此一次**：① 1.13.2 及更早的 Release 保持原样（那批客户端的匹配规则固化在二进制里）；② 1.13.3 额外挂了一份 `栏匠BarWright_v1.13.3_setup.exe` 作桥接，让旧客户端一步跳到本版、之后走短横线。**1.13.4 起不再产出任何下划线文件。**
+* **Release 上的文件名是英文**（`BarWright-v1.13.4-setup.exe`），与本地中文名是同一份文件；下载时浏览器可能把中文名转义成一串 `%E6%A0%8F…`，属正常现象。
+* **1.13.3 起只发短横线一种命名**：更新器按 `-v<版本>-setup.exe` 精确匹配，不再认 `_v<版本>_setup.exe`。1.13.2 及更早的客户端若没赶上 1.13.3 的桥接包，需要**手动装一次** 1.13.4（之后恢复自动更新）；这两个旧版本的 Release 页面保持原样，资产不删。
 * **1.8.1–1.10.0 的安装版需手动装一次 1.10.1 或更新版**：旧更新器只认 `.sha256` 文件，会拒绝自动升级；1.10.1 起已恢复。
 * **栏匠 0.4.0 的旧程序只认 `barwright-v*` tag**，也需手动装一次 1.7.0 或更新版。
 
@@ -72,7 +72,7 @@
 
 设了默认值之外的东西也不用担心跑丢：亮度阈值与平滑系数不显示在界面上，但值仍落盘、仍参与换算，隐藏的只是入口。
 
-## 上手
+## 安装与上手
 
 1. 下载上面的 exe，双击。
 2. 托盘出现图标即已生效——没有安装向导，也没有「应用」按钮。
@@ -150,11 +150,11 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | 命令 | 行为 |
 |---|---|
 | 双击 / 无参数 | 单实例常驻托盘并生效；连续双击进程数恒为 1 |
-| `--main` | 启动并直接打开主界面（一键预览 bat 用） |
+| `--main` | 启动并直接打开主界面（一键预览脚本用） |
 | `--settings` | 启动并直接打开设置页 |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.13.3`（栏匠打印自己的名字） |
+| `--version` | 打印 `随影 ShadeBar v1.13.4`（栏匠打印自己的名字） |
 | `--help` | 打印用法 |
 
 ## 常见问题
@@ -191,10 +191,17 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 ```bash
 cd crates/wb-ui/ui && npm ci && npm run build   # 改完把 dist 一起提交
-npm test                                        # 31 项契约测试
+npm test                                        # 45 项契约测试（串行）
 ```
 
 改界面前先读 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)（选了哪套设计系统、哪些地方与 Windows 官方不同及理由）与 `crates/wb-ui/ui/src/styles.css` 顶部的主题分工注释。`npm test` 锁住字号梯度、圆角两级、间距网格、阴影变量、光标与主题悬停；红了先看是不是「改了值却没登记例外」。
+
+**测试**（提交前两条都要跑）：
+
+```bash
+cargo test --release --workspace   # 429 passed / 1 ignored
+cd crates/wb-ui/ui && npm test     # 45 passed / 6 个文件
+```
 
 **编译顺序不能反**：
 
@@ -211,8 +218,8 @@ cargo build --release
 **出包**：`.\build.ps1 -Product shadebar|barwright`，跑完五项门禁后产出到 `dist\`：
 
 ```text
-dist\栏匠BarWright-v1.13.3-portable.exe
-dist\栏匠BarWright-v1.13.3-setup.exe
+dist\栏匠BarWright-v1.13.4-portable.exe
+dist\栏匠BarWright-v1.13.4-setup.exe
 ```
 
 `dist\` 根目录**只放当前版本**，历史件在 `dist\历史版本\`，同名不覆盖。换版本后把上一版挪进去。
@@ -241,7 +248,7 @@ crates/barwright-app/ 栏匠主程序
 payload/              C++ 注入载荷（ShadeBarTap：着色 + 隐藏标签）
 installer/            NSIS 安装脚本（两产品各一份）
 resources/            图标、清单、Win32 资源脚本
-tools/                回归检查（7 个 check_*.py）、真机取证、探针与预览脚本
+tools/                回归检查（12 个 check_*.py）、真机取证、探针与预览脚本
 docs/                 需求 / 架构 / 改色机制 / 设计评审 / ADR / 历史 Release 文案
 evidence/             真机证据（改色与还原截图、载荷日志）
 dist/                 发布产物（不进仓库，只走 GitHub Releases）

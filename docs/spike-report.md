@@ -775,7 +775,7 @@ Mica 可能退化为纯主题色（本机实测染色不随壁纸位置变化）
 | `docs/spikes/sp1-noextend-nopaint-mica.png` | 跳过 `DwmExtendFrameIntoClientArea`：客户区仍 `#FFFFFF` |
 | `docs/spikes/sp1-pos100x100.png` / `sp1-pos1500x700.png` / `sp1-pos900x900.png` | 三个位置标题栏色差 ≤1/255 → 染色不采样壁纸 |
 | `docs/spikes/sp1-ref-notepad.png` | 同机对照：记事本 `backdrop=4`，标题栏 `#D9DADC`（可作"backdrop 4 渲染路径正常"的基准） |
-| `docs/spikes/ref-settings.png` | 反例留档：「设置」应用实测 `backdrop=1`(NONE)，**不能**用作 Mica 对照 |
+| 反例留档（原 `docs/spikes/ref-settings.png`，含个人信息已删除） | 「设置」应用实测 `backdrop=1`(NONE)，**不能**用作 Mica 对照 |
 | `tools/check-ps1-encoding.ps1` | 编码护栏（Gate 0） |
 | `scratch/sp1_mica_d2d/{shot.ps1,shot-window.ps1,probe-backdrop.ps1,sample-pixels.ps1}` | 截图 / 窗口截图 / DWM 属性回读 / 像素采样，四个可复用工具 |
 | `docs/spikes/t03-b3-window.png` | **T03.1 验收截图**：DWM 标题栏材质 + `#F3F3F3` 客户区 + `#FFFFFF` 圆角卡片，中文正文无彩边无重影 |

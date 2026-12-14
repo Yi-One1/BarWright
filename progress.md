@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-14（v1.13.4 开发中：光标规范、外观主题对齐 Barline、取色块悬停反馈）。
+> 最后更新：2026-12-14（v1.13.4 已发布：光标规范、外观主题对齐 Barline、取色块悬停、滑轨读数字形）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -10,9 +10,10 @@
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
 - 版本：**1.13.4**（PATCH，只改界面细节：光标规范、外观-主题配色与悬停对齐 Barline、
-  颜色自适应取色块悬停；无配置结构变更、不需要迁移标记）。**尚未打包、尚未发版**。
+  颜色自适应取色块悬停、滑轨读数字形；无配置结构变更、不需要迁移标记）。
+  **2026-12-14 已打包并发布**：tag `v1.13.4`，两产品各一份 setup + portable。
   上一个已发布版本 1.13.3 只改更新器资产名匹配，无界面变化。
-- 测试基线（2026-12-12 实测）：
+- 测试基线（2026-12-14 实测）：
   - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
   - `npm test`（`crates/wb-ui/ui`）= **45 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
@@ -30,7 +31,9 @@
 
 ## 2. 已完成的事项
 
-### 2.1 v1.13.3（本版）：发布命名收敛为短横线单一写法
+v1.13.4 的四项改动单独记在 §8，下面只列更早的版本。
+
+### 2.1 v1.13.3：发布命名收敛为短横线单一写法
 
 **问题**：资产名有两套——1.13.1 起发布端产 `栏匠BarWright-v<ver>-setup.exe`，而更新器
 匹配的是 `<英文名>_v<版本>_setup.exe`（下划线），于是每版都得额外传一份旧名副本续命。
@@ -241,6 +244,9 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 - **WebView2 宿主问题无法用浏览器渲染复现**：无头 Edge 能验布局，验不了窗口白屏 / 注入时机 / DPI。
 - **本机沙箱限制**：PowerShell 禁 `Add-Type` 与 COM 实例化 → 没法把文件送回收站；
   `reg.exe` 在黑名单里，读注册表用 `Get-ItemProperty`。
+- **公开仓库的截图先遮账户信息**：`docs/spikes/ref-settings.png` 曾带 Windows 账户名、
+  头像与 QQ 邮箱，2026-12-14 已删除、结论改成文字；以后桌面 / 设置 / 资源管理器截图
+  入仓前先裁掉或遮住账户区。
 
 ## 6. 常用命令
 
@@ -250,7 +256,7 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 
 # 全量测试
 cargo test --release --workspace
-cd crates\wb-ui\ui; npm test        # 前端契约测试（31 项）
+cd crates\wb-ui\ui; npm test        # 前端契约测试（45 项）
 
 # 前端（改完必须重建，dist 进仓库）
 cd crates\wb-ui\ui; npm run build
@@ -277,8 +283,8 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.13.3.md` | 本次 GitHub Release 文案 |
-| `docs/release-notes-v1.13.0.md` 及更早 | 历史 Release 文案（只读，不改写） |
+| `docs/release-notes-v1.13.4.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.13.3.md` 及更早 | 历史 Release 文案（只读，不改写） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 
 自检脚本（`tools/`，纯源码文本检查，不跑程序）：
@@ -349,3 +355,25 @@ Consolas，落在项目「三档 Segoe + 等宽只给机器字符串」的规范
 
 **测试**：`type-scale.test.ts` 增加 2 项（共 9 项），钉住读数的族名 / 字号 / 行高 /
 tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
+
+## 9. 交接：下一步与阻塞项
+
+**已完成（本版）**：光标、主题悬停、取色块悬停、滑轨读数字形四项已实现并通过验收；
+版本 1.13.4 已打包发布；文档与 Release notes 同步。
+
+**未完成待办**：A-04 / A-05 开机自启真机复验；A-27 需求措辞与决策 14 对齐；
+`docs/images/barwright-main.png` 仍是 1.13.1 的界面（功能未变，仅版本号旧），下次截图顺手更新。
+
+**下一步**
+
+1. 若要再动更新器（`wb-shell/src/update.rs`），按 §4.2 重跑一次真机链路：
+   下载 → 校验 digest → 静默安装 → 拉起新版。
+2. 1.13.2 及更早、且整个 1.13.3 周期都没开过软件的安装版，收不到 1.13.4 的自动更新
+   （它们只认下划线资产），需手动装一次；README 与 Release notes 已写明。
+3. 历史版本归档已按 `dist/历史版本/` 归位；以后每次发版都要手工挪上一版，
+   `build.ps1` 只往根目录写。
+
+**阻塞项**
+
+- 本机 WebView2 白屏（§4.3）未解决。它不是代码问题，但任何「打开窗口看效果」的真机复验
+  都会被它挡住；换机器或修好 WebView2 运行环境后再做视觉验收。
