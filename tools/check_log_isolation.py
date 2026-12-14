@@ -34,6 +34,7 @@ LOG_WRITERS = [
     ("crates/shadebar-app/src/config.rs", "pub fn note(", "随影 config::note"),
 ]
 PREVIEW = ROOT / "tools" / "preview-launch.ps1"
+START = ROOT / "tools" / "preview-start.ps1"
 
 FAILS: list[str] = []
 
@@ -90,6 +91,25 @@ def main() -> int:
         if start_at < 0 or spawn_at < 0 or start_at > spawn_at:
             FAILS.append("预览脚本没有在启动前记录时间（无法判断日志是否本次写过）")
 
+    # 入口脚本按产品传日志名，必须和各产品 storage.rs 的 log_file 一致。
+    if not START.is_file():
+        FAILS.append(f"找不到 {START}")
+    else:
+        start_text = START.read_text(encoding="utf-8", errors="replace")
+        for product in ("barwright-app", "shadebar-app"):
+            storage = ROOT / "crates" / product / "src" / "storage.rs"
+            if not storage.is_file():
+                FAILS.append(f"找不到 {storage}")
+                continue
+            storage_text = storage.read_text(encoding="utf-8", errors="replace")
+            match = re.search(r'log_file:\s*"([^"]+)"', storage_text)
+            if not match:
+                FAILS.append(f"{storage} 找不到 log_file")
+            elif f"'{match.group(1)}'" not in start_text:
+                FAILS.append(
+                    f"预览入口没有使用 {product} 的日志名 {match.group(1)}"
+                )
+
     if FAILS:
         for f in FAILS:
             print(f"[FAIL] {f}")
@@ -98,6 +118,7 @@ def main() -> int:
     print("[PASS] 两个产品的日志出口（note / 着色 / 配置）在测试下不写真实日志")
     print("[PASS] 预览脚本只扫描本产品的数据目录")
     print("[PASS] 预览脚本优先跟随本次启动后写过的日志")
+    print("[PASS] 预览入口的日志名与各产品 storage.rs 一致")
     print("RESULT: PASS")
     return 0
 

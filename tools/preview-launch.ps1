@@ -1,4 +1,4 @@
-<#
+﻿<#
 Preview launcher: start the tray app inside a kill-on-close job and stream its runtime log.
 
 Closing the console window (or stopping this script) closes the job handle, which
@@ -7,7 +7,7 @@ terminates the app. This makes "close the cmd window" also exit the app.
 The app writes its data next to the exe in portable/preview mode, or under
 LOCALAPPDATA when installed, so the newest existing runtime log is followed.
 
-Pure ASCII on purpose: Windows PowerShell 5.1 mis-decodes non-ASCII without a BOM.
+本文件含中文，必须保存为 UTF-8 with BOM（tools/check-ps1-encoding.ps1 会检查）。
 #>
 [CmdletBinding()]
 param(
@@ -122,8 +122,14 @@ public static class PreviewJob
 $job = [PreviewJob]::CreateKillOnClose()
 $started = Get-Date
 $app = Start-Process -FilePath $Exe -ArgumentList '--main' -PassThru
-if (-not $app.HasExited) {
-    [PreviewJob]::Assign($job, $app.Handle)
+try {
+    if (-not $app.HasExited) {
+        [PreviewJob]::Assign($job, $app.Handle)
+    }
+} catch {
+    # 没放进作业对象就不能保证“关窗即退”，先收掉刚启动的实例再报错。
+    if (-not $app.HasExited) { try { $app.Kill() } catch { } }
+    throw
 }
 
 # Pick the log the launched instance actually writes: a file touched after this
@@ -162,9 +168,9 @@ if (-not (Test-Path -LiteralPath $log)) {
 }
 
 Write-Host ''
-Write-Host "Runtime log: $log"
-Write-Host "Started PID $($app.Id). Close this window to stop the app."
-Write-Host '---- live runtime log ----'
+Write-Host "运行日志：$log"
+Write-Host "已启动，进程号 $($app.Id)。关闭此窗口即退出软件。"
+Write-Host '---- 实时运行日志 ----'
 Write-Host ''
 
 # Follow the log AND watch the process: `Get-Content -Wait` never returns when the
@@ -212,7 +218,7 @@ try {
     # Flush whatever the app wrote right before exiting.
     Write-NewLogLines -Path $log -Offset ([ref]$pos)
     Write-Host ''
-    Write-Host "App exited (PID $($app.Id))."
+    Write-Host "软件已退出（进程号 $($app.Id)）。"
 }
 finally {
     if (-not $app.HasExited) {

@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-12（v1.13.3，发布命名收敛版）。
+> 最后更新：2026-12-13（v1.13.3；两个预览入口改为 PowerShell 7 中文脚本）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -24,7 +24,7 @@
   `栏匠BarWright_v1.13.3_setup.exe` 作桥接（与短横线版字节相同），让旧客户端一步跳到本版、
   之后走短横线。**1.13.4 起不再产出任何下划线文件**；`build.ps1` 没有这条分支，
   1.13.3 那份是手工补传的。
-- 预览：`1. 栏匠BarWright一键启动预览.bat` / `2. 随影ShadeBar一键启动预览.bat`，
+- 预览：`1. 栏匠BarWright一键启动预览.ps1` / `2. 随影ShadeBar一键启动预览.ps1`，
   自动停旧实例、按载荷哈希决定是否重启 Explorer、只跟随本次实例的日志、关闭窗口即退出。
 
 ## 2. 已完成的事项
@@ -118,7 +118,7 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 7. **透明度默认值**：悬停 50%（已选中图标上运行时 +20 = 70%）、选中 50%、通知 70%、默认态 0%。
    改默认值必须配一次性迁移标记，且**按标记项下标判断**，不能用 `len < SETTING_COUNT`
    （每加一项项数就变，会反复覆盖用户设置）。
-8. **预览启动器放在作业对象里**：关闭 cmd 必须连带退出软件。日志只跟随**本产品、本次启动后
+8. **预览启动器放在作业对象里**：关闭终端窗口必须连带退出软件。日志只跟随**本产品、本次启动后
    被写过**的那一份——不能跨产品、也不能只按历史修改时间挑「最新」。
 9. **SemVer 2.0.0**：不兼容 → MAJOR；向下兼容新功能 → MINOR；修 bug / 纯视觉与文档 → PATCH；
    两产品一起按最高影响级别升版。
@@ -203,6 +203,9 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 - 运行时日志在 **exe 同级 `data`**（便携 / 预览）或 `%LOCALAPPDATA%`（安装版）；
   跟随日志必须选本产品本次实例的那一份，否则窗口看起来「卡死」或串台。
 - 关闭 cmd 想连带退出软件，需要作业对象（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）。
+- **预览日志名必须跟各产品 `storage.rs` 的 `log_file` 一致**：栏匠是 `barwright-runtime.log`，
+  随影是 `shadebar.log`。旧随影 bat 写成 `shadebar-runtime.log`，窗口一直跟错文件
+  （2026-12-13 改 ps1 时修正）。
 - PowerShell 5.1 读 UTF-8 日志要加 `-Encoding UTF8`；非 ASCII 的 `.ps1` 无 BOM 会乱码
   （`build.ps1` 因此保持纯 ASCII，中文名由码点拼出来）。
 - 批处理里 `for /f` 包 PowerShell 管道容易被 `^|` 转义坑到；能用简单回退就不用管道。
@@ -243,8 +246,8 @@ pwsh -NoProfile -File build.ps1 -Product shadebar
 pwsh -NoProfile -File build.ps1 -Product barwright
 
 # 预览（推荐，自动处理旧实例 / Explorer / 日志）
-.\1. 栏匠BarWright一键启动预览.bat
-.\2. 随影ShadeBar一键启动预览.bat
+pwsh -NoProfile -File ".\1. 栏匠BarWright一键启动预览.ps1"
+pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 ```
 
 ## 7. 文档索引
