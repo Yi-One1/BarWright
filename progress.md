@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-13（v1.13.3；两个预览入口改为 PowerShell 7 中文脚本）。
+> 最后更新：2026-12-14（v1.13.4 开发中：光标规范、外观主题对齐 Barline、取色块悬停反馈）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -11,9 +11,12 @@
   同一 tag、同一个 Release。
 - 版本：**1.13.3**（同日第三版）。本版为 **PATCH**：只改更新器的资产名匹配规则，
   无界面变化、无配置结构变更，不需要迁移标记。
+- **在研 1.13.4（PATCH，未发布）**：三组界面细节——光标规范、外观-主题对齐 Barline、
+  颜色自适应取色块悬停反馈。逐组改代码 + 加测试 + 单独 commit，全部完成后才升版本号；
+  细节见 §8。
 - 测试基线（2026-12-12 实测）：
   - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
-  - `npm test`（`crates/wb-ui/ui`）= **31 passed / 4 个文件**（字号、排版预算、几何、颜色四份契约）
+  - `npm test`（`crates/wb-ui/ui`）= **36 passed / 5 个文件**（字号、排版预算、几何、颜色、光标五份契约）
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
 - 发布资产命名（**1.13.3 起只有一种**）：`栏匠BarWright-v<ver>-setup.exe` /
@@ -161,6 +164,10 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     `Display`（20px）。裸名 `"Segoe UI Variable"` 浏览器解析不到，`font-optical-sizing` 与
     `font-variation-settings:'opsz'` 对本机这版零变化。三条均由实测 + 微软设计系统 PR #607 证实，
     **不要再改回「单一族名 + 自动光学尺寸」**。
+32. **光标跟 Web 惯例，不跟 Win32 原生**：页内可点控件一律 `cursor: pointer`，禁用态回
+    `default`，文本框 `text`；右上角最小化 / 最大化 / 关闭属于窗口外壳，保持 `default`
+    （与 Barline、Windows 原生一致）。`body` 的 `cursor: default` 会被控件继承，所以每个
+    可点控件必须显式写 pointer——`tests/cursor.test.ts` 逐个钉住。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -282,3 +289,18 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 取证脚本（需真机日志，没日志时只会老实报「日志不存在」）：`check_payload_sync` /
 `check_indicator_restore` / `check_indicator_coldboot` / `check_chevron_diag` / `check_hittest_probe`，
 默认日志路径按候选挑最新。
+
+## 8. 本批次：v1.13.4（开发中）
+
+### 8.1 光标规范（第 1 组，已完成）
+
+**问题**：`body` 为去掉网页那种文本选择手感写了 `cursor: default`，而 cursor 是继承属性，
+于是除了主题磁贴 / 色块 / 分段按钮，其它可点控件（导航、设置入口、按钮、开关、滑块、
+下拉、取色器、提示条关闭）全都显示箭头——用户得先点一下才知道能不能点。Barline 反过来：
+可点控件一律显式 `pointer`，窗口按钮保持箭头。
+
+**改法**：上列控件的 `cursor: default` 改成 `pointer`，并给各自的 `:disabled` 补回
+`default`；设置页搜索框补 `cursor: text`；`.win-btn` 与 `body` 保持 `default`。
+
+**测试**：新增 `tests/cursor.test.ts`（5 项），钉住 12 个可点控件、8 个禁用态、
+窗口按钮与文本框。前端 31 → 36 项。
