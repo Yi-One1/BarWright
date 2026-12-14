@@ -9,11 +9,9 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.13.3**（同日第三版）。本版为 **PATCH**：只改更新器的资产名匹配规则，
-  无界面变化、无配置结构变更，不需要迁移标记。
-- **在研 1.13.4（PATCH，未发布）**：三组界面细节——光标规范、外观-主题对齐 Barline、
-  颜色自适应取色块悬停反馈。逐组改代码 + 加测试 + 单独 commit，全部完成后才升版本号；
-  细节见 §8。
+- 版本：**1.13.4**（PATCH，只改界面细节：光标规范、外观-主题配色与悬停对齐 Barline、
+  颜色自适应取色块悬停；无配置结构变更、不需要迁移标记）。**尚未打包、尚未发版**。
+  上一个已发布版本 1.13.3 只改更新器资产名匹配，无界面变化。
 - 测试基线（2026-12-12 实测）：
   - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
   - `npm test`（`crates/wb-ui/ui`）= **43 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
@@ -267,7 +265,7 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | 文档 | 用途 |
 |---|---|
 | `README.md` | 面向用户：功能、下载、安装、开发构建 |
-| `CHANGELOG.md` | 版本变更历史（当前 1.13.3） |
+| `CHANGELOG.md` | 版本变更历史（当前 1.13.4） |
 | `PROJECT-DESIGN.md` | **设计记录**：设计系统基准、官方入口与核对日期、例外清单、圆角比例表 |
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现、历次裁定） |
@@ -295,7 +293,7 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 `check_indicator_restore` / `check_indicator_coldboot` / `check_chevron_diag` / `check_hittest_probe`，
 默认日志路径按候选挑最新。
 
-## 8. 本批次：v1.13.4（开发中）
+## 8. 本批次：v1.13.4
 
 ### 8.1 光标规范（第 1 组，已完成）
 
