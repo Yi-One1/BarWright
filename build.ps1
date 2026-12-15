@@ -333,12 +333,17 @@ if (Test-Path $distPortable) {
 } else {
     $zipOut = $distPortable
 }
-Compress-Archive -Path (Join-Path $portableStage '*') -DestinationPath $zipOut -CompressionLevel Optimal -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path $zipOut) { Remove-Item $zipOut -Force }
+# Use .NET ZipFile directly instead of Compress-Archive: some portable pwsh installs
+# fail to load the Microsoft.PowerShell.Archive module on signature hash mismatch.
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $portableStage, $zipOut,
+    [System.IO.Compression.CompressionLevel]::Optimal, $false)
 Write-Host "    $zipOut"
 
 # The shipped zip must contain exactly the three expected entries, and the exe
 # inside must be byte-for-byte the gated build (no stale file from a past run).
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($zipOut)
 try {
     $entryNames = @($zip.Entries | ForEach-Object { $_.FullName })

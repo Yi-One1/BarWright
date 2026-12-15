@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.13.5 已验收并发布；保留 Tauri 2 + WebView2 窗口层，注入载荷改写为 Rust cdylib 并移除 C++ 源码；托盘两项设置、记住界面、署名统一与 README 截图改动保留；未升版）。
+> 最后更新：2026-12-15（v1.15.0 已通过用户验收并按 `收尾.md` 发布：窗口层恢复 Tauri 2 + WebView2，保留 Rust 注入载荷；托盘左键/双击独立设置、记住上次界面、署名统一、待命日志修复；1.14.0/1.14.1 原生窗口试验已撤回）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -9,23 +9,23 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.13.5**（PATCH，发布方式变更：资产名加 `x64` 架构段、便携版从单 exe 改为 zip、
-  更新器只认带 `-x64-` 的新名；无功能变化、无配置结构变更）。
-  **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.13.5`，
-  Release 文案见 `docs/release-notes-v1.13.5.md`；上一个已发布版本是 1.13.4。
+- 版本：**1.15.0**（MINOR：托盘左键单击/双击独立设置、记住上次界面、窗口层恢复 Tauri 2 + WebView2、注入载荷改为 Rust cdylib）。
+  **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.15.0`，
+  Release 文案见 `docs/release-notes-v1.15.0.md`；上一个已发布版本是 1.14.1（原生窗口试验版，已撤回）。
 - 测试基线（2026-12-15 实测，保留 Tauri 界面 + Rust 载荷）：
   - `cargo test --release --workspace` = **442 passed / 0 failed / 1 ignored**（含 `shadebar-inject` 载荷 10 项）
+  - `cargo test --profile release-inject -p shadebar-inject` = **10 passed**
   - `npm test`（`crates/wb-ui/ui`）= **45 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
-  - `python tools/check_author_name.py` = 通过（署名统一检查）
-- 本轮待验收改动（基于 1.13.5，**尚未升版/打包/发布**）：
+  - `python tools/check_author_name.py`、`python tools/check_release_naming.py` = 通过
+- 本版内容（已并入 v1.15.0）：
   - 【设置>通用】删除「托盘左键动作」，新增「左键单击托盘图标」「左键双击托盘图标」两项（选项：无操作 / 打开软件界面；默认单击无操作、双击打开；不加小字提示；旧配置按原选择迁移）。
   - 「打开软件界面」记住上次隐藏到托盘前的界面（页面 + 所在节）；重启软件默认主界面。
   - 项目署名统一为「毅One」（Cargo / LICENSE / 两产品 exe CompanyName / 安装器 Publisher / 工具头；不改应用 ID、GitHub 链接、需求文档已有作者列与历史文档）。
   - `docs/01-requirements.md` 升到 1.9（CR-09）：同步 S-87/S-88、FR-05/FR-07/FR-14/FR-44/NFR-06/NFR-10/A-04/A-05/A-27/T04.3/T04.5 口径；`docs/images/barwright-main.png` 更新为 1.13.5 界面。
-  - 注入载荷由 C++ 改为 Rust cdylib（`crates/shadebar-inject`）；原生 Rust 窗口改造已回退，界面保持 Tauri 2 + WebView2（见 §8C）。
-- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.13.5 实跑）；
+  - 注入载荷由 C++ 改为 Rust cdylib（`crates/shadebar-inject`）；原生 Rust 窗口改造已回退，界面保持 Tauri 2 + WebView2（见 §8C / §8D）。
+- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.15.0 实跑）；
   `payload/build.sh` 编译通过。
-- 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
+- 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 24.22.1 / npm 12.2.3。
 - 发布资产命名（**1.13.5 起**）：本地 `dist\` 用中文名
   `栏匠BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`（随影同理）；
   GitHub Release 用英文名 `BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`。
@@ -318,7 +318,7 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | 文档 | 用途 |
 |---|---|
 | `README.md` | 面向用户：功能、下载、安装、开发构建 |
-| `CHANGELOG.md` | 版本变更历史（当前 1.13.5） |
+| `CHANGELOG.md` | 版本变更历史（当前 1.15.0） |
 | `PROJECT-DESIGN.md` | **设计记录**：设计系统基准、官方入口与核对日期、例外清单、圆角比例表 |
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现、历次裁定） |
@@ -326,8 +326,8 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.13.5.md` | 本次 GitHub Release 文案 |
-| `docs/release-notes-v1.13.4.md` 及更早 | 历史 Release 文案（只读，不改写） |
+| `docs/release-notes-v1.15.0.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.13.5.md` 及更早 | 历史 Release 文案（只读，不改写；1.14.x 原生试验版文案仅保留在对应 tag / GitHub Release） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 
 自检脚本（`tools/`，纯源码文本检查，不跑程序）：
@@ -453,7 +453,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   `barwright-main.png` 摄于 1.13.1，README 已注明「功能与布局未变」；未发现账号、邮箱、
   Token 或本机用户路径。
 
-## 8B. 本批次待验收改动（基线 1.13.5，未升版）
+## 8B. 本批次改动（已并入 v1.15.0）
 
 ### 8B.1 托盘左键单击 / 双击改为两项独立设置（第 1 组，已完成）
 
@@ -493,7 +493,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   `check_author_name.py` 通过；新构建视觉核对「设置 > 通用」两项分段控件与无小字提示。
 - 尚未做（等用户验收后另行安排）：版本号提升、CHANGELOG 定稿、打包、发布、清理。
 
-## 8C. 本批次改造：注入载荷改写为 Rust cdylib（基线 1.13.5，界面保持 Tauri 2 + WebView2，待验收）
+## 8C. 本批次改造：注入载荷改写为 Rust cdylib（已并入 v1.15.0）
 
 - 新增 `crates/shadebar-inject`（cdylib，`[profile.release-inject]`，panic=unwind + 继承 release 的 opt-level=z / fat LTO / strip）：
   - `abi.rs`：手写 XAML 诊断 / WinRT 接口 trait 与结构体，vtable 顺序 / IID / 结构体布局按 SDK `xamlOM.h` 与 cppwinrt 头文件逐项核对。
@@ -508,19 +508,33 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 回退说明：原生 Rust 窗口层（提交 880dd82）已放弃，窗口层保持 Tauri 2 + WebView2；界面相关文档、原生 UI 单测与 1.14.x 改动不在本分支。
 - 说明：原 C++ 实现保留在历史 git 提交中；`docs/02-architecture.md`、`docs/spike-*`、`docs/qa-report.md`、旧 release notes 等历史文档未改写。
 
+## 8D. 1.15.0 收尾：回退原生窗口与发布（2026-12-15）
+
+- 回退决策：1.14.0 / 1.14.1 的原生 Rust 窗口观感不达预期，用户决定退回 Tauri 2 + WebView2 基线
+  `65f25e3`，保留 Rust 注入载荷 `65b02c2`；同时带上 `bc879b0` 的待命日志修复。
+- 过程：分支 `restore-tauri-rust-inject` 从 `65f25e3` 出发 cherry-pick `65b02c2`，
+  解决 `Cargo.lock` / `README.md` / `docs/00-repo-layout.md` / `progress.md` 四处冲突，
+  补 `worker.rs` 修复并修正文档格式；验证通过后 `main` 指向 `a51dba3` 并强推 GitHub。
+- 版本：按 `收尾.md` 升 **1.15.0**（MINOR；必须高于已发布的 1.14.1，且相对 1.13.5 带托盘新设置）。
+- `build.ps1` 的便携 zip 生成改用 .NET `ZipFile`（本机便携 PowerShell 7.7.0 的
+  `Compress-Archive` 模块签名校验会失败；zip 内容与三项校验逻辑不变）。
+- 发布：tag `v1.15.0`，Release 见 `docs/release-notes-v1.15.0.md`；
+  1.14.1 四个安装包已移入 `dist\历史版本\`（现 88 个文件），`dist\` 根目录保留 1.15.0 四个包。
+- 说明：skill `win11-desktop-ui-standards` 中与原生自绘相关的改动（§0 适用范围、§11 构建条件、
+  §11.0 原生验证段、frontmatter/关键词）已撤回；自动更新资产口径条目保留。
+
 ## 9. 交接：下一步与阻塞项
 
-**已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
-静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，用户已验收，
-已按 `收尾.md` 完成 tag / Release。本分支在 1.13.5 基础上保留 §8B 改动，并将注入载荷改写为 Rust cdylib（§8C）；原生 Rust 窗口改造已回退，界面保持 Tauri 2 + WebView2，待验收。
+**已完成（本版）**：v1.15.0 版本号、全量测试、文档更新、两产品打包门禁与 GitHub Release 已按
+`收尾.md` 推进；1.14.0/1.14.1 原生窗口试验已回退，界面保持 Tauri 2 + WebView2，注入载荷为 Rust cdylib。
 
 **未完成待办**：A-04 / A-05 开机自启的**重启电脑登录复验**（代码与本机注册表项已核对；
-A-27 已按决策 14 对齐关闭，不再是待办）。
+A-27 已按决策 14 对齐关闭，不再是待办）；发布后真机复验 1.13.5 / 1.14.x 安装版自动更新到 1.15.0 的路径。
 
 **下一步**
 
-1. 用户验收本分支（Tauri 2 + WebView2 界面 + Rust 注入载荷，见 §8C）；验收通过后按用户安排决定是否合并 `main` / 发布。
-2. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。
+1. 清理清单待发布完成后列出，等用户确认后再删除；保留构建缓存、`dist\` 当前版本与 `dist\历史版本\` 全部包。
+2. 发布后真机复验 1.13.5 / 1.14.x 客户端认 `-x64-setup.exe` 升到 1.15.0 的路径。
 3. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **阻塞项**
