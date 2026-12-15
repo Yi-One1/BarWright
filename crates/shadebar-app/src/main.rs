@@ -134,7 +134,7 @@ fn run_app(
     // 崩溃留证据：release 是 panic=abort，钩子是崩溃前唯一能写日志的地方。
     logging::install_panic_hook(storage::POLICY.log_file);
     // 上次没正常退出就在这里留一条日志，并清掉写了一半的临时文件；
-    // 任务栏颜色与标签由载荷的 5 秒心跳看门狗兜底还原（`payload/ShadeBarTap.cpp`）。
+    // 任务栏颜色与标签由载荷的 5 秒心跳看门狗兜底还原（`crates/shadebar-inject/src/worker.rs`）。
     let _session = session::begin(storage::POLICY.log_file, VERSION);
 
     let mut app = App::start(id);

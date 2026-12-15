@@ -22,6 +22,7 @@ members = [
     "crates/wb-ui",
     "crates/shadebar-app",
     "crates/barwright-app",
+    "crates/shadebar-inject",
 ]
 exclude = [
     "scratch",

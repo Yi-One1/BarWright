@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "payload" / "ShadeBarTap.cpp"
+SRC = ROOT / "crates" / "shadebar-inject" / "src" / "worker.rs"
 
 FAILS: list[str] = []
 
@@ -40,17 +40,22 @@ def check_not_found_short_circuit(text: str) -> None:
         return
 
     # 找到判断那一行，确认它在同一个循环体内、且在 Sleep(500) 之前。
-    body_match = re.search(
-        r"for \(int slot = 1; slot <= 60; \+\+slot\)\s*\{(.*?)\n    \}",
-        text,
-        re.S,
-    )
-    if not body_match:
-        FAILS.append("找不到槽位循环（for slot 1..60）")
+    loop_at = text.find("for slot in 1..=60 {")
+    if loop_at < 0:
+        FAILS.append("找不到槽位循环（for slot in 1..=60）")
         return
-    body = body_match.group(1)
+    start = text.find("{", loop_at) + 1
+    depth = 1
+    i = start
+    while i < len(text) and depth:
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+        i += 1
+    body = text[start:i - 1]
 
-    guard = re.search(r"if \(lastHr == HRESULT_FROM_WIN32\(ERROR_NOT_FOUND\)\)", body)
+    guard = re.search(r"if last_hr == util::HR_ERROR_NOT_FOUND \{", body)
     # 只认真正的调用（带分号）：注释里也会出现 “Sleep(500)” 字样。
     sleep = re.search(r"Sleep\(500\);", body)
     if not guard:
@@ -67,9 +72,9 @@ def check_not_found_short_circuit(text: str) -> None:
 
 def check_retry_gap(text: str) -> None:
     """外层重试要有快档，端点一就绪就能连上。"""
-    m = re.search(r"const DWORD gap\s*=\s*(.+?);", text, re.S)
+    m = re.search(r"let gap\s*=\s*(.+?);", text, re.S)
     if not m:
-        FAILS.append("找不到重试间隔（const DWORD gap）")
+        FAILS.append("找不到重试间隔（let gap）")
         return
     expr = re.sub(r"\s+", " ", m.group(1))
     if "300" not in expr:

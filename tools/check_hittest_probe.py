@@ -249,37 +249,47 @@ def diagnose(rounds: list[dict]) -> list[str]:
 
 
 def verify_source_contract() -> tuple[bool, str]:
-    """核对 C/Rust 两侧的探针契约未漂移（只检查，不修改）。"""
+    """核对宿主/载荷与 Rust 两侧的探针契约未漂移（只检查，不修改）。"""
     try:
-        with open(os.path.join(ROOT, "payload", "ShadeBarTap.cpp"), encoding="utf-8", errors="replace") as fh:
-            cpp = fh.read()
-        with open(os.path.join(ROOT, "payload", "ShadeBarIpc.h"), encoding="utf-8", errors="replace") as fh:
-            hdr = fh.read()
-        with open(
-            os.path.join(ROOT, "crates", "shadebar-app", "src", "recolor", "mod.rs"),
-            encoding="utf-8", errors="replace",
-        ) as fh:
+        base = os.path.join(ROOT, "crates")
+        with open(os.path.join(base, "shadebar-inject", "src", "ops.rs"),
+                  encoding="utf-8", errors="replace") as fh:
+            ops = fh.read()
+        with open(os.path.join(base, "shadebar-inject", "src", "worker.rs"),
+                  encoding="utf-8", errors="replace") as fh:
+            worker = fh.read()
+        with open(os.path.join(base, "shadebar-inject", "src", "ipc.rs"),
+                  encoding="utf-8", errors="replace") as fh:
+            ipc = fh.read()
+        with open(os.path.join(base, "wb-recolor", "src", "lib.rs"),
+                  encoding="utf-8", errors="replace") as fh:
             rs = fh.read()
     except OSError as e:
         return False, f"源码读取失败：{e}"
 
+    probe_at = ops.find("pub unsafe fn ui_probe_proc()")
+    probe_body = ops[probe_at:] if probe_at >= 0 else ""
     checks = [
-        ("C++ UiProbe 枚举值", "UiProbe = 4" in cpp),
-        ("C++ 使用 reserved[2] 触发", "&g_ipc->reserved[2]" in cpp),
-        ("C++ 调用 HitTest", "->HitTest(rects[ri]" in cpp),
-        ("C++ 只读：探针函数无 SetProperty/ClearProperty",
-         "SetProperty" not in cpp[cpp.index("static void UiProbeProc()"):cpp.index("static void UiPollProc()")]
-         if "static void UiProbeProc()" in cpp else False),
-        ("IPC 头声明 reserved[2]", "reserved[2] = HitTest" in hdr),
-        ("Rust reserved 下标为 2", "PROBE_TRIGGER_INDEX: usize = 2" in rs),
-        ("Rust 有 request_probe", "pub fn request_probe" in rs),
-        ("Rust 哨兵文件名一致", 'PROBE_TRIGGER_FILE: &str = "probe.trigger"' in rs),
+        ("Rust UiProbe 枚举值", "Probe = 4" in worker),
+        ("载荷使用 reserved[PROBE_TRIGGER_INDEX] 触发",
+         "ip.reserved[PROBE_TRIGGER_INDEX].swap(0, Ordering::SeqCst)" in worker),
+        ("载荷调用 HitTest", "d.HitTest(" in ops),
+        ("探针只读：探针函数无 set_color/set_enum/SetProperty/ClearProperty",
+         bool(probe_body)
+         and not any(k in probe_body for k in (
+             "set_color_prop", "set_enum_prop", "set_brush_prop",
+             "SetProperty", "ClearProperty"))),
+        ("载荷 IPC 声明 reserved[2] 探针下标",
+         "pub const PROBE_TRIGGER_INDEX: usize = 2;" in ipc),
+        ("宿主 reserved 下标为 2", "PROBE_TRIGGER_INDEX: usize = 2" in rs),
+        ("宿主有 request_probe", "pub fn request_probe" in rs),
+        ("哨兵文件名一致", 'PROBE_TRIGGER_FILE: &str = "probe.trigger"' in rs),
         # 新增探针迭代的契约：7 坐标 + 环境诊断 + 缓冲区判别 + 线程亲和。
-        ("C++ 枚举 7 种坐标", "const RECT rects[7]" in cpp),
-        ("C++ ENV 诊断", "[Probe] ENV tid=" in cpp),
-        ("C++ GetUiLayer 前提诊断", "g_diag->GetUiLayer(&layer)" in cpp),
-        ("C++ BUF 容量判别", "[Probe] BUF hr=" in cpp),
-        ("C++ 记录 SetSite 线程", "g_setSiteTid = GetCurrentThreadId();" in cpp),
+        ("载荷枚举 7 种坐标", "let rects: [RECT; 7]" in ops),
+        ("ENV 诊断", "[Probe] ENV tid=" in ops),
+        ("GetUiLayer 前提诊断", "d.GetUiLayer(&mut layer)" in ops),
+        ("BUF 容量判别", "[Probe] BUF hr=" in ops),
+        ("记录 SetSite 线程", "SET_SITE_TID.store(tid, Ordering::SeqCst);" in worker),
     ]
     bad = [name for name, ok in checks if not ok]
     if bad:

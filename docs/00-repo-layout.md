@@ -5,7 +5,8 @@
 ## 1. 一页看懂
 
 `# 现状` 标记当前代码形状。共享壳迁移（旧称「阶段二」）G1–G5b 已完成；
-窗口换代 C 组（随影换新窗、删旧窗、统一图标）已完成；剩余项见 `progress.md` §4。
+窗口换代 C 组（随影换新窗、删旧窗、统一图标）已完成；注入载荷已由 C++ 改为
+Rust cdylib（`crates/shadebar-inject`）；剩余项见 `progress.md` §4。
 
 ```text
 BarWright/                     家族仓库：两个产品共用一份代码；自 v1.7.0 起共用版本号、tag 与 Release
@@ -18,8 +19,9 @@ BarWright/                     家族仓库：两个产品共用一份代码；�
 │  ├─ shadebar-app/            # 现状 随影 exe 1.13.5：装配 wb-recolor + wb-ui；保留 tray/ autostart/ config.rs/ engine/（engine 仅 --verify 使用）；旧 ui/ render.rs window.rs 已物理删除
 │  ├─ wb-ui/                   # 现状 共享窗口层：Tauri 2 窗口 + 节清单 + IPC（model/host 两层不依赖 Tauri，可单测）+ 内嵌前端 ui/；关于页有可选的更新卡片（UpdateInfo）
 │  ├─ wb-shell/                # 现状 壳：配置落盘、数据目录文件操作、系统文件夹选择框、单实例与激活投递、托盘机制、隐藏宿主窗口与消息循环、日志追加写、内嵌载荷释放、HTTPS（WinHTTP）与 SHA-256 已落地；不含窗口
-│  └─ wb-recolor/              # 现状 随影与栏匠共用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
-├─ payload/                    注入 DLL 源码：ShadeBarTap（随影与栏匠共用，含隐藏标签）+ GlomTap（已停用，源码保留）；build.sh 一次构建
+│  ├─ wb-recolor/              # 现状 随影与栏匠共用：着色本体（采样/判定/IPC/注入/服务线程）与抓屏源；只依赖 wb-core
+│  └─ shadebar-inject/         # 现状 注入载荷（Rust cdylib，静态 CRT）：着色 + 隐藏标签，两产品共用；产物复制为 payload/build/ShadeBarTap.dll
+├─ payload/                    载荷构建脚本与产物目录（build.sh 调 cargo --profile release-inject 产出 ShadeBarTap.dll；不再有 C++ 源码）
 ├─ installer/                  栏匠 NSIS 安装脚本（barwright.nsi）；由 build.ps1 调 makensis 生成 setup.exe，不属于任何 crate
 ├─ resources/                  图标（C 组起两产品统一 `barwright.ico`；`app.ico` 仅保留为历史与生成脚本输入）、清单（app.manifest / barwright.manifest）、资源脚本（app.rc / barwright.rc）、中英 TSV 文案（按产品组织）
 ├─ docs/                       需求、架构、发布说明；本文件是布局领域的唯一定义
@@ -100,7 +102,7 @@ grep -rnP "$PAT2" $ZONE --include="*.rs" | grep -v "ShadeBarTap\.dll"   # 功能
 ```
 
 例外只有一种写法：**注释里引用载荷文件名 `ShadeBarTap.dll`**（载荷由两个产品共用，源码留在 `payload/`，只有内嵌释放逻辑在壳里），`grep -v "ShadeBarTap\.dll"` 就是这条例外的落地方式，不许另开口子绕过。
-**`lib.rs` 的随影身份常量值不得改动**（`PRODUCT_NAME`、`APP_ID`、`SINGLE_INSTANCE_MUTEX`、`DATA_DIR_NAME`、`ACTIVATE_PIPE_NAME`、`LOG_FILE_PREFIX`）——这不是兼容性考虑，是**外部约束**：注入载荷 DLL 硬编码了 `%LOCALAPPDATA%\ShadeBar\`（`payload/ShadeBarTap.cpp` 拼 `L"\\ShadeBar"`，`payload/ShadeBarIpc.h` 定义 `Local\\ShadeBar.Ipc.v1`），Rust 侧同组常量必须与之一致；改一个字节，载荷就找不到哨兵目录与日志，着色链路静默断掉，要改必须连载荷一起改并单独评审。
+**`lib.rs` 的随影身份常量值不得改动**（`PRODUCT_NAME`、`APP_ID`、`SINGLE_INSTANCE_MUTEX`、`DATA_DIR_NAME`、`ACTIVATE_PIPE_NAME`、`LOG_FILE_PREFIX`）——这不是兼容性考虑，是**外部约束**：注入载荷 DLL 硬编码了 `%LOCALAPPDATA%\ShadeBar\`（`crates/shadebar-inject/src/logs.rs` 的兜底目录），`crates/shadebar-inject/src/ipc.rs` 定义 `Local\\ShadeBar.Ipc.v1`，Rust 侧同组常量必须与之一致；改一个字节，载荷就找不到哨兵目录与日志，着色链路静默断掉，要改必须连载荷一起改并单独评审。
 **当前状态（2026-11-30 实测）**：产品名 0 行、功能名 0 行——`crates/shadebar-app/src/window.rs` 的导出提示回归用例已把写死的随影数据目录改成占位写法 `<data-dir>`（提交 `d46d858`），两条命令现在都是 0 行，判据的「命中行数必须为 0」成立。**但以当天实跑输出为准**：本文不把当天的数字当验收条件，实现一落地就要重跑。本判据有牙齿：修复提交 `6da983d`（设置页标题跟随产品身份）之前的 `render.rs:549`（`"随影 ShadeBar — 设置"`）会被同一条命令命中，修复后为 0。
 **注释的写法硬要求（对写文档与写注释的人）**：行级扫描按行处理，`//` 与 `///` 整行跳过，但**看不穿跨行注释**——跨行块注释 `/* … */` 里某行若含带引号的产品名，会被判成活字符串而使门禁变红。所以注释里要出现产品名，必须紧跟在该条注释的**首行**（`///` 的第一行，或独立成行的 `//`），不写进续行、更不写进 `/* … */` 块注释：把门禁押在"扫描器恰好整行跳过"上不叫安全。**另一类同样会变红的是字符串字面量**——包括测试样例，路径与文案里都不许写死产品名或产品目录名（`window.rs` 导出提示用例里的样例路径已按此改成 `<data-dir>` 占位写法，见提交 `d46d858`）。块注释存量可查：`grep -rnE '/\*(\*|[[:space:]])' crates --include="*.rs"`，当前 0 处。
 
@@ -114,7 +116,7 @@ grep -rnP "$PAT2" $ZONE --include="*.rs" | grep -v "ShadeBarTap\.dll"   # 功能
 2. **实现契约。** `src/lib.rs` 实现 `wb_core::feature::Feature` 的四个方法（完整签名见第 2 节）：`id`、`display_name`、`availability`、`settings`。`settings()` 返回本功能的设置段，没有设置项就返回 `&[]`（`wb-glom` 就是这样）。平台接线放本 crate 内部（如 `mod platform`），不许写回 `wb-core`。
 3. **声明依赖。** 在**需要它的**产品 `Cargo.toml` 的 `[dependencies]` 加一行 `wb-<name> = { path = "../wb-<name>" }`。不需要它的产品一个字都不加——这是两个 exe 体积差别的唯一来源。
 4. **注册一行。** 在目标产品 `src/main.rs` 的功能清单里加一个数组元素（不是 `if`）。这是全仓库唯一允许出现该功能名的业务代码位置。
-5. **可选：独立载荷。** 需要注入 DLL 或独立子进程时，在 `payload/` 下加 `<Feature>Tap.cpp` 与 `build.sh` 的构建行（现状是扁平命名：`ShadeBarTap` / `GlomTap`，其中 `GlomTap` 已停用、源码保留），并在 `build.ps1` 的打包清单加一行（`-Product` 决定谁把哪个载荷塞进包）；不需要就跳过，不许预先建空目录。
+5. **可选：独立载荷。** 需要注入 DLL 时，建 cdylib crate（现状为 `crates/shadebar-inject`，使用 `[profile.release-inject]`），在 `payload/build.sh` 里构建并产出 `payload/build/<Name>Tap.dll`，并在 `build.ps1` 的打包清单加一行（`-Product` 决定谁把哪个载荷塞进包）；不需要就跳过，不许预先建空目录。
 
 **验收**：`python tools/compare-exe-builds.py <改前的随影.exe> <改后的随影.exe>`，看体积差（应 ≤ 2%）与"分节字节直方图差"（内容口径）两列。**不要用 `Get-FileHash` 直接比 exe**：改名 + LTO(fat) + codegen-units=1 会把 `.text` 整体重排，同样的代码搬到不同地址，按字节位置比会看到"约 99% 对不上"的假象，而体积可以完全不变、内容只差千分之几；要判断内容差异就用这个工具的"内容口径"与"分节 raw size"两列。
 

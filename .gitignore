@@ -1,7 +1,7 @@
 # 构建产物
 /target/
 
-# 载荷构建中间物（由 payload/build.sh 生成）
+# 载荷构建中间物（由 payload/build.sh / cargo release-inject 生成）
 /payload/build/*.dll
 /payload/build/*.log
 /payload/build/*.obj

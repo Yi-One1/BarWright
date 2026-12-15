@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "payload" / "ShadeBarTap.cpp"
+SRC = ROOT / "crates" / "shadebar-inject" / "src" / "plates.rs"
 
 FAILS: list[str] = []
 REQUIRED_GETTERS = [
@@ -52,7 +52,7 @@ REQUIRED_GETTERS = [
 
 def function_body(text: str, name: str) -> str:
     """按大括号配对取一个函数体；找不到返回空串。"""
-    m = re.search(r"static [^\n]*\b" + re.escape(name) + r"\([^)]*\)\s*\{", text)
+    m = re.search(r"\bfn\s+" + re.escape(name) + r"\b[^{]*\{", text)
     if not m:
         return ""
     depth = 1
@@ -73,21 +73,19 @@ def main() -> int:
         return 1
     text = SRC.read_text(encoding="utf-8", errors="replace")
 
-    m = re.search(r"static void CopyBoxModel\((.*?)\n\}", text, re.S)
-    if not m:
-        print("[FAIL] 没有 CopyBoxModel（盒模型没有被整套复制）")
+    body = function_body(text, "copy_box_model")
+    if not body:
+        print("[FAIL] 没有 copy_box_model（盒模型没有被整套复制）")
         print("RESULT: FAIL")
         return 1
-    body = m.group(0)
 
     for g in REQUIRED_GETTERS:
         if g not in body:
-            FAILS.append(f"CopyBoxModel 没有复制 {g[4:]}")
+            FAILS.append(f"copy_box_model 没有复制 {g[4:]}")
 
     # 不许再把对齐硬编码成 Stretch
     hard = re.findall(
-        r"put_(?:Horizontal|Vertical)Alignment\(\s*ABI::Windows::UI::Xaml::"
-        r"(?:Horizontal|Vertical)Alignment_Stretch\s*\)",
+        r"put_(?:Horizontal|Vertical)Alignment\(\s*ALIGN_STRETCH\s*\)",
         text,
     )
     if hard:
@@ -96,7 +94,7 @@ def main() -> int:
     # 实测尺寸兜底
     if "get_ActualWidth" not in body or "get_ActualHeight" not in body:
         FAILS.append("缺少实测尺寸兜底（对齐不是 Stretch 时 Auto 会让背景变成 0 尺寸）")
-    if "put_Width(actualW)" not in body or "put_Height(actualH)" not in body:
+    if "put_Width(actual_w)" not in body or "put_Height(actual_h)" not in body:
         FAILS.append("实测尺寸读到了但没有写回去")
 
     # 边框厚度折算成外边距：背景只画边框内侧，不折算就会比系统大 2px
@@ -104,31 +102,29 @@ def main() -> int:
         FAILS.append("没有把系统 BorderThickness 折算成外边距（背景会比系统大一圈）")
 
     # 边框开 / 关时外层差 1px：只背景 38，边框+背景 外 40 / 内 38
-    for field in ("baseMargin", "systemStroke", "appliedBorderOn"):
+    for field in ("base_margin", "system_stroke", "applied_border_on"):
         if field not in text:
             FAILS.append(f"IconPlate 缺少 {field}（无法在边框开关间切换布局盒）")
-    geo = function_body(text, "ApplyPlateGeometry")
+    geo = function_body(text, "apply_plate_geometry")
     if not geo:
-        FAILS.append("找不到 ApplyPlateGeometry（边框开/关的布局盒切换）")
+        FAILS.append("找不到 apply_plate_geometry（边框开/关的布局盒切换）")
     else:
-        if not re.search(r"if \(!borderOn\) \{", geo):
-            FAILS.append("ApplyPlateGeometry 没有区分边框开/关")
-        if not re.search(r"m\.Left\s*\+=\s*p\.systemStroke\.Left", geo):
+        if not re.search(r"if !border_on \{", geo):
+            FAILS.append("apply_plate_geometry 没有区分边框开/关")
+        if not re.search(r"m\.Left\s*\+=\s*p\.system_stroke\.Left", geo):
             FAILS.append("只画背景时没有缩进系统边框厚度（背景会比系统大一圈）")
         if "put_Margin(m)" not in geo:
-            FAILS.append("ApplyPlateGeometry 没有写回外边距")
-        if not re.search(
-            r"borderOn \? ABI::Windows::UI::Xaml::Thickness\{1, 1, 1, 1\}\s*"
-            r": ABI::Windows::UI::Xaml::Thickness\{0, 0, 0, 0\}",
-            geo,
-        ):
-            FAILS.append("ApplyPlateGeometry 没有按边框开关写 1px / 0px 边框厚度")
-    update = function_body(text, "UpdatePlate")
-    if "ApplyPlateGeometry(p, borderOn)" not in update:
-        FAILS.append("UpdatePlate 没有调用 ApplyPlateGeometry（布局盒不会随边框开关变化）")
+            FAILS.append("apply_plate_geometry 没有写回外边距")
+        if not re.search(r"if border_on \{\s*Thickness \{\s*Left: 1\.0,", geo):
+            FAILS.append("apply_plate_geometry 没有按边框开关写 1px / 0px 边框厚度")
+        if not re.search(r"\} else \{\s*Thickness::default\(\)\s*\}", geo):
+            FAILS.append("apply_plate_geometry 关闭边框时没有写 0px 边框厚度")
+    update = function_body(text, "update_plate")
+    if "apply_plate_geometry(p, border_on)" not in update:
+        FAILS.append("update_plate 没有调用 apply_plate_geometry（布局盒不会随边框开关变化）")
 
     # 对照日志
-    if 'L"[Box]' not in text:
+    if '"[Box]' not in text:
         FAILS.append("缺少 [Box] 对照日志")
 
     if FAILS:

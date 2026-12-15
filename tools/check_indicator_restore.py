@@ -11,11 +11,11 @@
      之后若没有任何图标处于选中态，退出时"按句柄记录的原色"就是空的，
      之前染过的选中态画刷没人还原（`选中层=0 画刷=0/0`）。
 
-修复约定（payload/ShadeBarTap.cpp）：
-  * 染色前 `RecordBrushOrigins` 按画刷对象逐层记录原色，重连时**不清空**；
-  * `RestoreTintedLayersOf` 按内容把"选中色残留"映射回选中态原色、
+修复约定（crates/shadebar-inject/src/ops.rs + xaml.rs）：
+  * 染色前 `record_brush_origins` 按画刷对象逐层记录原色，重连时**不清空**；
+  * `restore_tinted_layers_of` 按内容把"选中色残留"映射回选中态原色、
     "正常色残留"映射回正常态原色；
-  * 选中态再额外 `SetAllBrushColorsOfProp` 逐层写回；
+  * 选中态再额外 `set_all_brush_colors_of_prop` 逐层写回；
   * 退出最后按句柄表直接写回所有染过的画刷（属性链已摸不到时兜底）。
 
 本脚本做两件事：
@@ -44,27 +44,34 @@ RESTORE_RE = re.compile(
 RESTORE_FAIL_RE = re.compile(r"\[Restore\] .*失败 (?P<n>\d+)")
 
 CPP_EXPECTATIONS = [
-    ("染色前逐层记录原色", r"RecordBrushOrigins\(e\.handle,\s*L\"Fill\"\)"),
-    ("按内容映射回原色", r"RestoreTintedLayersOf\(e\.handle,\s*L\"Fill\""),
-    ("选中态逐层写回", r"SetAllBrushColorsOfProp\(e\.handle,\s*L\"Fill\",\s*target\)"),
-    ("退出时直接写回画刷句柄", r"for\s*\(const\s+auto&\s+kv\s*:\s*g_indBrushOrig\)"),
+    ("染色前逐层记录原色",
+     "ops.rs", r'record_brush_origins\(e\.handle,\s*"Fill"\)'),
+    ("按内容映射回原色",
+     "ops.rs", r'restore_tinted_layers_of\(\s*e\.handle,\s*"Fill"'),
+    ("选中态逐层写回",
+     "ops.rs", r'set_all_brush_colors_of_prop\(\s*e\.handle,\s*"Fill",\s*target'),
+    ("退出时直接写回画刷句柄",
+     "ops.rs", r"ind_brush_orig\.iter\(\)[\s\S]*?set_brush_color_direct\(h,\s*orig\)"),
 ]
 
 
-def cpp_source_path() -> str:
+def rust_source_path(name: str = "ops.rs") -> str:
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "..", "payload", "ShadeBarTap.cpp")
+                        "..", "crates", "shadebar-inject", "src", name)
 
 
-def verify_cpp_source(path: str) -> tuple[bool, list[str]]:
-    if not os.path.isfile(path):
-        return False, [f"C++ 源码不存在：{path}"]
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
+def verify_source() -> tuple[bool, list[str]]:
     lines: list[str] = []
     ok = True
-    for name, pattern in CPP_EXPECTATIONS:
-        hit = re.search(pattern, text) is not None
+    cache: dict[str, str] = {}
+    for name, filename, pattern in CPP_EXPECTATIONS:
+        if filename not in cache:
+            path = rust_source_path(filename)
+            if not os.path.isfile(path):
+                return False, [f"Rust 源码不存在：{path}"]
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                cache[filename] = fh.read()
+        hit = re.search(pattern, cache[filename]) is not None
         lines.append(f"[{'PASS' if hit else 'FAIL'}] 源码约定 {name}")
         ok = ok and hit
     return ok, lines
@@ -171,7 +178,7 @@ def self_test() -> int:
             ok = False
         print(f"[{flag}] {name}: expect={expect} got={got}")
 
-    src_ok, detail_lines = verify_cpp_source(cpp_source_path())
+    src_ok, detail_lines = verify_source()
     for line in detail_lines:
         print(line)
     ok = ok and src_ok

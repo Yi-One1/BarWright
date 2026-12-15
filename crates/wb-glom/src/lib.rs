@@ -16,7 +16,7 @@
 //! 先连接的那个只剩连接瞬间的快照。所以隐藏标签不能有自己的 DLL——它曾经有
 //! （`GlomTap`），结果是与着色同时开启时 `known=0`、开关毫无反应。
 //!
-//! 现在隐藏标签由着色载荷 `ShadeBarTap.dll` 一并实现（见 `payload/ShadeBarTap.cpp`），
+//! 现在隐藏标签由着色载荷 `ShadeBarTap.dll` 一并实现（见 `crates/shadebar-inject/src/ops.rs` 的 `apply_labels`），
 //! 意愿经共享内存下发（`wb_recolor` 的 `RuntimeCfg::hide_labels`）。本 crate 只剩
 //! 注册表那一半。
 //!
