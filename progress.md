@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.14.0 已验收并打包：运行时全 Rust + 后台性能优化；待上传 GitHub Release）。
+> 最后更新：2026-12-15（v1.14.0 已验收并发布；清理清单与 skill 更新待用户确认）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -11,8 +11,9 @@
   同一 tag、同一个 Release。
 - 版本：**1.14.0**（MINOR，运行时全 Rust：窗口层改原生 Win32 + Direct2D/DirectWrite，
   注入载荷改 Rust cdylib，后台内存约 -84%、exe 体积约 -68%；界面、交互、配置结构不变）。
-  **2026-12-15 已通过用户验收并打包**：tag `v1.14.0`，Release 文案见
-  `docs/release-notes-v1.14.0.md`；上一个已发布版本是 1.13.5。
+  **2026-12-15 已通过用户验收并发布**：tag `v1.14.0`，
+  Release：<https://github.com/Yi-One1/BarWright/releases/tag/v1.14.0>（GitHub `latest`），
+  文案见 `docs/release-notes-v1.14.0.md`；上一个已发布版本是 1.13.5。
 - 测试基线（2026-12-15 实测，原生窗口改造后）：
   - `cargo test --release --workspace` = **455 passed / 0 failed / 1 ignored**（单元 451 + doctest 4；其中 `wb-ui` 原生界面/模型/图标 56 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
   - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
@@ -612,7 +613,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   无 `.env`、私钥、证书、个人配置；`scratch/`、`dist/`、`target/`、`AGENTS.md`、`payload/build/ShadeBarTap.dll`
   均被 `.gitignore` 忽略，未入库。`gh auth` 为仓库账号 `Yi-One1`；公开仓库无额外私有内容。
 
-### 8D.3 打包（已完成，待上传 Release）
+### 8D.3 打包与 GitHub Release（已发布）
 
 - 先把 1.13.5 的四个产物移入 `dist\历史版本\`（历史包共 80 个，全部保留），`dist\` 根目录只放 1.14.0。
 - 本机 `pwsh` 7.7.0 便携版的 `Microsoft.PowerShell.Archive` 模块报签名哈希不匹配，
@@ -623,13 +624,22 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   - 随影 portable zip：668,981 B；setup exe：596,361 B（exe 1,208,832 B）。
   - 两个 zip 均固定 3 项（exe、`LICENSE.txt`、`使用说明.txt`）；解压后 `--version` 分别输出
     `栏匠 BarWright v1.14.0` / `随影 ShadeBar v1.14.0`。
-- 待上传 GitHub Release 后补记资产 digest 与链接。
+- 已发布：<https://github.com/Yi-One1/BarWright/releases/tag/v1.14.0>，Release title
+  `栏匠 BarWright / 随影 ShadeBar v1.14.0`，GitHub `latest` 已指向 v1.14.0。
+- Release 资产 4 个（英文名副本，与本地中文名文件字节相同）；资产名、大小与 `sha256:` digest
+  均已和本地核对一致：
+  - `BarWright-v1.14.0-x64-portable.zip`：675,472 B，sha256 `82b860a9...5af41`
+  - `BarWright-v1.14.0-x64-setup.exe`：601,451 B，sha256 `ad8bacf4...0ef2c9`
+  - `ShadeBar-v1.14.0-x64-portable.zip`：668,981 B，sha256 `6031669e...5ece`
+  - `ShadeBar-v1.14.0-x64-setup.exe`：596,361 B，sha256 `ef2e1355...547d`
+- 未生成 `.sha256` 文件；更新器直接读 Release 资产 `digest`。
 
 ## 9. 交接：下一步与阻塞项
 
-**已完成（本版）**：v1.14.0 收尾启动——版本升 1.14.0，全量测试、release-inject 测试通过；
-文档口径与 Release notes 已更新，隐私与仓库体检通过；第 8C 三组改造与 5 项验收修复已随本版发布。
-1.13.5 及更早历史发布件保留在 `dist\历史版本\`。
+**已完成（本版）**：v1.14.0 已验收并发布——版本升 1.14.0，全量测试、release-inject 测试通过；
+文档口径与 Release notes 已更新，隐私与仓库体检通过；两产品打包门禁全绿，tag `v1.14.0` 已推送，
+GitHub Release 已发布且 4 个资产 digest 与本地一致；第 8C 三组改造与 5 项验收修复已随本版发布。
+1.13.5 及更早历史发布件保留在 `dist\历史版本\`（共 80 个文件，全部保留）。
 
 **未完成待办 / 待用户确认**
 
