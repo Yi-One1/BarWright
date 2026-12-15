@@ -77,9 +77,15 @@ const COLOR_KEYS: [SettingKey; 20] = [
 
 /// 「颜色自适应」节拥有的全部配置项。恢复默认只动这一组。
 ///
+/// 必须覆盖界面真正读写的键：S-52～S-60（20 个分项色 + 图标背景透明度）、
+/// S-64～S-80（悬停两色与透明度、四态八色与三态透明度、边框开关）、
+/// S-84 / S-85（边框透明度）。只列旧槽位 S-16～S-22 / S-30～S-37 会让
+/// 「恢复默认设置」漏掉颜色与透明度——2026-12-15 用户实测发现。
+/// 迁移标记 S-81～S-83、S-86 不在其中：重置会让下次启动重跑迁移、改掉用户的值。
+///
 /// S-13 放在 S-14/S-15 之后：`Config::set` 在端色变化时会把 S-13 切到自定义，
 /// 最后再写 S-13 才能保证恢复默认后真的是"纯黑白端色"。
-const COLOR_SECTION_KEYS: [SettingKey; 26] = [
+const COLOR_SECTION_KEYS: [SettingKey; 54] = [
     SettingKey::S01,
     SettingKey::S10,
     SettingKey::S11,
@@ -106,6 +112,37 @@ const COLOR_SECTION_KEYS: [SettingKey; 26] = [
     SettingKey::S48,
     SettingKey::S49,
     SettingKey::S50,
+    // 6.9 分区独立配色：20 个分项色 + 图标背景透明度（当前界面真正用的槽位）。
+    SettingKey::S52,
+    SettingKey::S53,
+    SettingKey::S54,
+    SettingKey::S55,
+    SettingKey::S56,
+    SettingKey::S57,
+    SettingKey::S58,
+    SettingKey::S59,
+    SettingKey::S60,
+    // 7.3 ~ 7.7 图标背景 / 边框。
+    SettingKey::S64,
+    SettingKey::S65,
+    SettingKey::S66,
+    SettingKey::S67,
+    SettingKey::S68,
+    SettingKey::S69,
+    SettingKey::S70,
+    SettingKey::S71,
+    SettingKey::S72,
+    SettingKey::S73,
+    SettingKey::S74,
+    SettingKey::S75,
+    SettingKey::S76,
+    SettingKey::S77,
+    SettingKey::S78,
+    SettingKey::S79,
+    SettingKey::S80,
+    // 7.11 图标边框透明度。
+    SettingKey::S84,
+    SettingKey::S85,
 ];
 
 /// 「通用」节拥有的配置项。
@@ -1444,6 +1481,12 @@ mod tests {
         rt.settings.set(SettingKey::S88, 0);
         rt.settings.set(SettingKey::S01, 0);
         rt.settings.set(SettingKey::S20, 25);
+        // 当前界面真正读写的颜色槽位（2026-12-15 用户实测漏恢复）。
+        rt.settings.set(SettingKey::S52, 0xFFFF_0000);
+        rt.settings.set(SettingKey::S53, 0xFF00_FF00);
+        rt.settings.set(SettingKey::S60, 90);
+        rt.settings.set(SettingKey::S80, 1);
+        rt.settings.set(SettingKey::S84, 10);
 
         rt.reset_section(SectionId::Appearance).expect("外观可恢复");
         assert_eq!(rt.settings.get(SettingKey::S61), 0);
@@ -1456,6 +1499,10 @@ mod tests {
         assert_eq!(rt.settings.get(SettingKey::S88), 1, "双击托盘图标恢复打开软件界面");
         assert_eq!(rt.settings.get(SettingKey::S01), 0, "恢复通用不许碰颜色");
 
+        // 恢复颜色前把别的节改成非默认，确认颜色节不越界。
+        rt.settings.set(SettingKey::S61, 3);
+        rt.settings.set(SettingKey::S41, 1);
+
         rt.reset_section(SectionId::Color).expect("颜色可恢复");
         assert_eq!(rt.settings.get(SettingKey::S01), 1);
         assert_eq!(rt.settings.get(SettingKey::S20), 0);
@@ -1464,6 +1511,21 @@ mod tests {
             0,
             "端色恢复后策略回到纯黑白"
         );
+        assert_eq!(
+            rt.settings.get(SettingKey::S52),
+            0xFFFF_FFFF,
+            "暗底分项色要恢复默认"
+        );
+        assert_eq!(
+            rt.settings.get(SettingKey::S53),
+            0xFF00_0000,
+            "亮底分项色要恢复默认"
+        );
+        assert_eq!(rt.settings.get(SettingKey::S60), 45, "图标背景透明度回默认");
+        assert_eq!(rt.settings.get(SettingKey::S80), 0, "图标边框开关回默认");
+        assert_eq!(rt.settings.get(SettingKey::S84), 50, "边框透明度回默认");
+        assert_eq!(rt.settings.get(SettingKey::S61), 3, "恢复颜色不许碰主题色");
+        assert_eq!(rt.settings.get(SettingKey::S41), 1, "恢复颜色不许碰通用");
     }
 
     /// 「关于」没有可恢复项。

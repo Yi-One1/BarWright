@@ -23,6 +23,17 @@
   - 重开还原上次关闭前的页面 + 所在节 + 窗口大小/位置/最大化；重启软件回默认主界面、880×620 居中。
   - 窗口以隐藏态建出、前端首次读到模型再显示（5 秒兜底），避免 WebView2 加载期白底。
   - 提交：`19430c8`（销毁与页面/节记忆）、`28cc0e1`（几何与首帧）。
+  - 验收修复（2026-12-15 晚，用户实测三项）：
+    ①**最大化记忆失效**——前端点 × 走 `ui_request_close`，直接销毁、不经过 `CloseRequested`，
+    而 `note_maximized` 只写在 `CloseRequested` 里；改为在 `destroy_webview` 里统一读
+    `is_maximized` 并快照 `outer_position` / `inner_size`（还原后再关也准），首帧显示前先 `maximize`
+    再 `show`（隐藏态调 `maximize()` 不可靠）。
+    ②**关窗后内存不回落**——WebView2 加载过的页留在宿主工作集里，任务管理器「内存」列一直显示
+    开窗时的高位（实测关窗后 ~78 MB）；销毁后延迟 1 秒调 `SetProcessWorkingSetSize(-1, -1)`，
+    实测降到 ~5 MB，Private Bytes 始终 41 MB 不增长。
+    ③**随影「恢复默认设置」漏颜色**——`COLOR_SECTION_KEYS` 只列了旧槽位 S-16~S-22 / S-30~S-37，
+    没列界面真正读写的 S-52~S-60 / S-64~S-80 / S-84~S-85，导致暗底/亮底颜色与透明度不重置；
+    补齐 54 项并加断言（栏匠走整体 `settings.color` 替换，无此问题）。
 - 本版内容（已并入 v1.15.0）：
   - 【设置>通用】删除「托盘左键动作」，新增「左键单击托盘图标」「左键双击托盘图标」两项（选项：无操作 / 打开软件界面；默认单击无操作、双击打开；不加小字提示；旧配置按原选择迁移）。
   - 「打开软件界面」记住上次关闭前的界面（页面 + 所在节）；重启软件默认主界面。
@@ -211,9 +222,13 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     WebView2 进程随之退出；Tauri 事件循环常驻（`RunEvent::ExitRequested` 里 `prevent_exit`），
     下次打开在原线程按需重建。页面与所在节由 `wb_ui::ViewMemory` 记在内存（前端 `ui_note_view`
     上报、`ui_take_initial_view` 取回）；窗口大小 / 位置 / 最大化由 `GeometryMemory` 记在内存，
+    **在 `destroy_webview` 里读关闭瞬间的 `is_maximized` / `outer_position` / `inner_size`**
+    （`ui_request_close` 不经过 `CloseRequested`，事件累积值也可能停在还原动画中间帧），
     只记普通状态（最大化时的满屏尺寸不覆盖原大小，最小化的 -32000 位置忽略），
-    还原位置不在任何屏幕内时居中。窗口以隐藏态建出，前端第一次读到模型（`ui_model`）
-    再显示，5 秒仍未就绪则兜底显示，避免 WebView2 加载期白屏。
+    还原位置不在任何屏幕内时居中；要最大化就先 `maximize()` 再 `show()`
+    （隐藏态调 `maximize()` 不可靠）。窗口以隐藏态建出，前端第一次读到模型（`ui_model`）
+    再显示，5 秒仍未就绪则兜底显示，避免 WebView2 加载期白屏；销毁后延迟 1 秒
+    `SetProcessWorkingSetSize(-1, -1)` 回收工作集，否则任务管理器「内存」会一直停在开窗时的高位。
     `open_remembered` 只 `show()`，`open_view` 才指定页面。**重启软件默认主界面**，不持久化页面与几何。
     代价是每次打开多一次 WebView2 初始化（0.3–1 秒）。
 38. **项目署名统一为「毅One」**：范围限定在 Cargo authors、LICENSE 版权行、两个产品 exe 的

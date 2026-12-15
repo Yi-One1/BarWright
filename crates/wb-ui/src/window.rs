@@ -146,6 +146,8 @@ struct WindowState {
     geometry: Mutex<GeometryMemory>,
     /// 窗口建出来但还没显示：等前端第一次读到模型再 show，避免白屏闪一下。
     first_paint: AtomicBool,
+    /// 首帧显示时要最大化：隐藏态调 `maximize()` 不可靠，挪到显示前一刻做。
+    maximize_on_show: AtomicBool,
 }
 
 impl WindowState {
@@ -156,8 +158,20 @@ impl WindowState {
             pending: Mutex::new(None),
             geometry: Mutex::new(GeometryMemory::default()),
             first_paint: AtomicBool::new(false),
+            maximize_on_show: AtomicBool::new(false),
         }
     }
+}
+
+/// 首帧到了就显示窗口；要最大化就先最大化再显示，避免先露一下普通尺寸。
+fn show_first_paint(window: &tauri::WebviewWindow, state: &WindowState) {
+    if !state.first_paint.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    if state.maximize_on_show.swap(false, Ordering::SeqCst) {
+        let _ = window.maximize();
+    }
+    let _ = window.show();
 }
 
 #[tauri::command]
@@ -169,9 +183,7 @@ fn ui_model(window: tauri::WebviewWindow, state: tauri::State<'_, UiState>) -> M
         .state::<Arc<WindowState>>()
         .inner()
         .clone();
-    if window_state.first_paint.swap(false, Ordering::SeqCst) {
-        let _ = window.show();
-    }
+    show_first_paint(&window, &window_state);
     state.host.model()
 }
 
@@ -267,12 +279,29 @@ async fn ui_apply_update(state: tauri::State<'_, UiState>) -> Result<(), String>
 
 /// 销毁一个 WebView 窗口。先置标记，让销毁期间再次点"打开"的请求排队，
 /// 而不是在窗口还没拆干净时硬建一个同标签的新窗口。
+///
+/// **最大化状态必须在这里记**：前端点 × / 按 Esc 走的是 `ui_request_close`，
+/// 直接销毁，不经过 `WindowEvent::CloseRequested`。
 fn destroy_webview(window: &tauri::WebviewWindow) {
     let state = window
         .app_handle()
         .state::<Arc<WindowState>>()
         .inner()
         .clone();
+    {
+        let mut geometry = state.geometry.lock().unwrap_or_else(|e| e.into_inner());
+        let maximized = window.is_maximized().unwrap_or(false);
+        geometry.note_maximized(maximized);
+        // 事件累积值可能停在还原动画的中间帧，关闭这一瞬间读一次才准。
+        if !maximized && !window.is_minimized().unwrap_or(false) {
+            if let Ok(pos) = window.outer_position() {
+                geometry.note_moved(pos.x, pos.y, false, false);
+            }
+            if let Ok(size) = window.inner_size() {
+                geometry.note_resized(size.width, size.height, false, false);
+            }
+        }
+    }
     state.destroying.store(true, Ordering::SeqCst);
     if let Err(e) = window.destroy() {
         state.destroying.store(false, Ordering::SeqCst);
@@ -340,10 +369,6 @@ fn build_window(
 
     let window = builder.build().map_err(|e| format!("窗口创建失败：{e}"))?;
 
-    if geometry.maximized {
-        let _ = window.maximize();
-    }
-
     // 任务栏按钮读的是窗口图标；显式设成渐变 logo，
     // 避免某些环境退回 Tauri 默认图标（与左上角不一致）。
     match tauri::image::Image::from_bytes(ICON_PNG) {
@@ -356,6 +381,9 @@ fn build_window(
     }
 
     state.first_paint.store(true, Ordering::SeqCst);
+    state
+        .maximize_on_show
+        .store(geometry.maximized, Ordering::SeqCst);
     arm_first_paint_fallback(app, state);
     Ok(window)
 }
@@ -383,6 +411,35 @@ fn position_is_visible(rect: Rect, monitors: &[Rect]) -> bool {
     monitors.iter().any(|m| rect.intersects(*m))
 }
 
+/// 关窗后把工作集还给系统。
+///
+/// WebView2 加载过的页会留在宿主进程的工作集里，不主动回落——任务管理器
+/// 「内存」列看的是活动专用工作集，于是关窗后仍显示开窗时的高位，
+/// 看起来像内存只涨不降。`SetProcessWorkingSetSize(-1, -1)` 让系统立刻回收。
+///
+/// 延迟一秒：`destroy()` 返回时 WebView2 的 controller 还在拆，立刻 trim
+/// 会把马上要释放的页算进去。
+#[cfg(windows)]
+fn trim_working_set_later() {
+    use std::ffi::c_void;
+
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn SetProcessWorkingSetSize(process: *mut c_void, min: usize, max: usize) -> i32;
+    }
+
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        // SAFETY: 只影响当前进程的工作集；-1 表示交给系统按需回收。
+        unsafe {
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn trim_working_set_later() {}
+
 /// 前端 5 秒内没读到模型（白屏 / 脚本崩了）也要把窗口显示出来，
 /// 否则用户看到的是"点了没反应"。
 fn arm_first_paint_fallback(app: &AppHandle, state: &Arc<WindowState>) {
@@ -392,12 +449,13 @@ fn arm_first_paint_fallback(app: &AppHandle, state: &Arc<WindowState>) {
         std::thread::sleep(Duration::from_secs(5));
         let inner = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if state.first_paint.swap(false, Ordering::SeqCst) {
-                if let Some(window) = inner.get_webview_window(LABEL) {
-                    let _ = window.show();
-                    eprintln!("前端 5 秒内没就绪，先显示窗口");
-                }
+            let Some(window) = inner.get_webview_window(LABEL) else {
+                return;
+            };
+            if state.first_paint.load(Ordering::SeqCst) {
+                eprintln!("前端 5 秒内没就绪，先显示窗口");
             }
+            show_first_paint(&window, &state);
         });
     });
 }
@@ -460,22 +518,12 @@ impl Window {
                             let host = window.app_handle().state::<UiState>().host.clone();
                             match host.close_action() {
                                 CloseAction::Quit => host.request_quit(),
+                                // 与前端点 × 走同一条路径：几何快照只写一份。
                                 CloseAction::Hide => {
-                                    let state = window
-                                        .app_handle()
-                                        .state::<Arc<WindowState>>()
-                                        .inner()
-                                        .clone();
-                                    let maximized = window.is_maximized().unwrap_or(false);
-                                    state
-                                        .geometry
-                                        .lock()
-                                        .unwrap_or_else(|e| e.into_inner())
-                                        .note_maximized(maximized);
-                                    state.destroying.store(true, Ordering::SeqCst);
-                                    if let Err(e) = window.destroy() {
-                                        state.destroying.store(false, Ordering::SeqCst);
-                                        eprintln!("窗口销毁失败：{e}");
+                                    if let Some(webview) =
+                                        window.app_handle().get_webview_window(LABEL)
+                                    {
+                                        destroy_webview(&webview);
                                     }
                                 }
                             }
@@ -511,6 +559,7 @@ impl Window {
                                 .note_resized(size.width, size.height, maximized, minimized);
                         }
                         WindowEvent::Destroyed => {
+                            trim_working_set_later();
                             let app = window.app_handle().clone();
                             let state = app.state::<Arc<WindowState>>().inner().clone();
                             state.destroying.store(false, Ordering::SeqCst);
