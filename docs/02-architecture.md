@@ -259,30 +259,29 @@ flowchart TB
 #### D9 配置与状态
 
 ```jsonc
-// config.json（schema=1，字段名与 S-xx 一一对应，注释仅文档用）
+// config.json（schema=2，两个产品共用同一份结构；注释仅文档用）
 {
-  "schema": 1,
-  "general":  { "enabled": true, "autostart": false, "start_minimized": true, "language": "system" },
-  "color":    { "mode": "auto", "follow_wallpaper": true, "threshold_y": 0.5,
-                "palette": "mono", "light_color": "#FFFFFF", "dark_color": "#000000",
-                "sample_interval_ms": 1000, "change_threshold": 3,
-                "ewma_alpha": 0.3, "follow_system_theme": false },
-  "region":   { "x_offset_pct": 0, "width_pct": 100, "v_inset_pct": 0 },
-  "elements": { "time": true, "date": true, "hover_block": true, "running_indicator": true,
-                "indicator_source": "auto", "indicator_fixed": "#38FFFFFF",
-                "hover_source": "auto", "hover_fixed": "#38FFFFFF" },
-  "tray":     { "left_click": "open_settings", "on_close": "minimize_to_tray",
-                "paused": false, "show_decision_dot": true,
-                "inject_fail_policy": "notify_once", "log_level": "info" }
+  "schema": 2,
+  "version": 12,                       // 改一次加一的热重载计数，不是格式版本
+  "settings": {
+    "taskbar":    { "unmerge": true, "hide_labels": true },
+    "color":      { "enabled": true, "mode": "per-region", "region-anchor": "left",
+                    "interval": 1000, "threshold": 550, "region-width": 33, "alpha": 45,
+                    "normal-on-dark": "#FFFFFFFF", "normal-on-light": "#FF000000" /* …共 20 个颜色 */ },
+    "endpoints":  { "custom": false, "dark": 4294967295, "light": 4278190080 },
+    "appearance": { "accent": 0, "theme": 0 },
+    "app":        { "autostart": true, "start_minimized": true, "close_action": 0,
+                    "tray_single": 0, "tray_double": 1 }
+  }
 }
 ```
 
-> **S-35 / S-37 默认值**：`#38FFFFFF`（`#AARRGGBB`，alpha `0x38` ≈ 22%），**v1.5 已裁定统一、原冲突关闭**（§13-2）。取值范围含 alpha、禁用 `00` 全透明；需求基线旧表格的 `#FFFFFF` 作废，**不要再拿旧表对**。
+> 结构、默认值与序列化都在 `crates/wb-settings`（D9 的落盘格式自 1.16 起升级为 schema 2，替代 schema 1 的 `values` 位置数组）。着色段的字段名 = `wb-recolor` 的稳定键去掉 `color.` 前缀，颜色写 `#AARRGGBB`、读兼容 `#RRGGBB`；未知字段与非法值跳过而不报错。旧文件（schema 1）只读一次，迁移后立刻写回 schema 2；**回退到 1.15 及更早版本**会读到不认识的格式，程序把文件改名 `.bak` 后用默认值启动（用户已接受：丢设置但不崩溃）。
 
 - **原子写**：`config.json.tmp` → `FlushFileBuffers` → `ReplaceFileW(cfg, tmp, cfg.bak, REPLACEFILE_WRITE_THROUGH)`；写失败重试 1 次，仍失败则只写日志不阻塞 UI（FR-09 的"立即生效"以内存态为准）。
 - **写盘节流**：滑块拖动期间只改内存 + 300 ms 合并后落盘，避免拖动 100 次写 100 次盘。
 - **读盘容错**（NFR-16）：解析失败 / schema 不识别 → 原文件改名 `config.json.bak.<yyyymmddHHMMSS>`，用默认值启动，日志 `config: parse_failed`。
-- **越界钳制**：反序列化后统一走 `Config::sanitize()`，每个字段 clamp 到 §6 范围；枚举非法值回默认（不报错）。
+- **越界钳制**：`ColorSettings::set_number` / `set_color` 在写入与读取时都 clamp 到 §6 范围；枚举下标非法值回默认（不报错）。
 - **可写性探针**：在目标目录 `CreateFileW("data\.wtest", GENERIC_WRITE, DELETE_ON_CLOSE)`，成功即可写；失败则回退并日志 `config: fallback readonly dir`（EX-19）。
 - `state.json`（`data\state.json`）：`{ restart_count, last_start_unix, inject_fail_count, original_system_light_theme: null|0|1, last_known_exe_path }`。**只由主进程写，且不参与回滚**（丢失只影响崩溃计数，不影响用户配置）。
 

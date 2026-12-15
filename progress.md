@@ -14,7 +14,7 @@
   Release 文案见 `docs/release-notes-v1.15.0.md`；上一个已发布版本是 1.14.1（原生窗口试验版，已撤回）。
   当前分支另有一批**未发版**改动（关闭窗口即销毁 WebView2、重开还原页面/节/窗口几何），版本号与 CHANGELOG 待收尾时定。
 - 测试基线（2026-12-15 实测，含本批未发版改动）：
-  - `cargo test --release --workspace` = **466 passed / 0 failed / 1 ignored**（含 `shadebar-inject` 载荷 10 项）
+  - `cargo test --release --workspace` = **436 passed / 0 failed / 1 ignored**（含 `shadebar-inject` 载荷 10 项）
   - `cargo test --profile release-inject -p shadebar-inject` = **10 passed**
   - `npm test`（`crates/wb-ui/ui`）= **48 passed / 7 个文件**（字号、排版预算、几何、颜色、光标、主题观感、初始视图七份契约）
   - `python tools/check_author_name.py`、`python tools/check_release_naming.py` = 通过
@@ -34,7 +34,7 @@
     ③**随影「恢复默认设置」漏颜色**——`COLOR_SECTION_KEYS` 只列了旧槽位 S-16~S-22 / S-30~S-37，
     没列界面真正读写的 S-52~S-60 / S-64~S-80 / S-84~S-85，导致暗底/亮底颜色与透明度不重置；
     补齐 54 项并加断言（栏匠走整体 `settings.color` 替换，无此问题）。
-- 开发中（未发版，2026-12-15 起）：**配置层升级到 schema 2**
+- 开发中（未发版，2026-12-15 起）：**配置层升级到 schema 2**（已完成，三组提交）
   - 新增 `crates/wb-settings`：`Settings { color, endpoints, appearance, app, taskbar }`，
     两个产品共用同一份结构、序列化、默认值与 `to_runtime_cfg()`；
     `ColorSettings` 的 serde 实现按稳定键生成字段名（无手写"第 N 项"表）。
@@ -52,6 +52,10 @@
     一份 `load`/`save`、一份「节 → 默认值」的 reset 语义；产品差异只剩默认值与显示清单。
   - 旧文件（schema 1 的位置数组）只读迁移，迁移后落盘只写 schema 2；回退旧版会读成
     「未知版本 → `.bak` 备份 + 默认值启动」（用户已接受：丢设置但不崩溃）。
+  - `wb-shell::config_store` 同步瘦身：只留旧格式只读解析（`parse`）与数据目录路径，
+    删掉 `encode` / `save_atomic` / `load` / `LoadOutcome` 与 `SCHEMA_VERSION`——
+    落盘只剩 `wb_settings::store` 一份。
+  - 提交：`crates/wb-settings` 共享模型、随影接入、栏匠接入（三个本地 commit，未 push）。
 - 本版内容（已并入 v1.15.0）：
   - 【设置>通用】删除「托盘左键动作」，新增「左键单击托盘图标」「左键双击托盘图标」两项（选项：无操作 / 打开软件界面；默认单击无操作、双击打开；不加小字提示；旧配置按原选择迁移）。
   - 「打开软件界面」记住上次关闭前的界面（页面 + 所在节）；重启软件默认主界面。
