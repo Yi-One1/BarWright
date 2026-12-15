@@ -24,8 +24,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use wb_core::identity::ProductIdentity;
-use wb_recolor::settings::{choice_options, field_title, ColorSwitch, COLOR_FIELDS, COLOR_PAIRS};
+use wb_recolor::settings::{
+    choice_options, choice_value, field_title, ColorSwitch, COLOR_FIELDS, COLOR_PAIRS,
+};
 use wb_recolor::{Hooks, RecolorService};
+use wb_settings::Settings;
 use wb_shell::{config_store, logging};
 use wb_ui::app_settings::{self, AppValues, AppearanceValues};
 use wb_ui::CloseAction as WindowClose;
@@ -35,13 +38,12 @@ use wb_ui::{
 };
 
 use crate::autostart;
-use crate::config::{Config, SettingKey};
+use crate::config;
 use crate::recolor;
 use crate::update;
 use crate::VERSION;
 
-/// 界面键名、选项与默认值统一来自 [`wb_ui::app_settings`]（与栏匠同一份）。
-/// 产品侧只负责"这些值落到哪一项"（S-02 / S-41 / S-61 / S-62 / S-87 / S-88）。
+/// 颜色项在界面上的键顺序（与 `COLOR_FIELDS` 一致），不再对应任何落盘下标。
 const ACCENT_KEY: &str = wb_ui::app_settings::ACCENT_KEY;
 const THEME_KEY: &str = wb_ui::app_settings::THEME_KEY;
 const CLOSE_ACTION_KEY: &str = wb_ui::app_settings::CLOSE_ACTION_KEY;
@@ -50,109 +52,6 @@ const TRAY_SINGLE_KEY: &str = wb_ui::app_settings::TRAY_SINGLE_KEY;
 const TRAY_DOUBLE_KEY: &str = wb_ui::app_settings::TRAY_DOUBLE_KEY;
 const AUTOSTART_KEY: &str = wb_ui::app_settings::AUTOSTART_KEY;
 const DATA_DIR_KEY: &str = wb_ui::app_settings::DATA_DIR_KEY;
-
-/// 颜色项在落盘表里的下标（S-52 ~ S-59、S-64/S-65、S-67 ~ S-76），顺序与 `COLOR_FIELDS` 一致。
-const COLOR_KEYS: [SettingKey; 20] = [
-    SettingKey::S52,
-    SettingKey::S53,
-    SettingKey::S54,
-    SettingKey::S55,
-    SettingKey::S56,
-    SettingKey::S57,
-    SettingKey::S58,
-    SettingKey::S59,
-    SettingKey::S64,
-    SettingKey::S65,
-    SettingKey::S67,
-    SettingKey::S68,
-    SettingKey::S69,
-    SettingKey::S70,
-    SettingKey::S71,
-    SettingKey::S72,
-    SettingKey::S73,
-    SettingKey::S74,
-    SettingKey::S75,
-    SettingKey::S76,
-];
-
-/// 「颜色自适应」节拥有的全部配置项。恢复默认只动这一组。
-///
-/// 必须覆盖界面真正读写的键：S-52～S-60（20 个分项色 + 图标背景透明度）、
-/// S-64～S-80（悬停两色与透明度、四态八色与三态透明度、边框开关）、
-/// S-84 / S-85（边框透明度）。只列旧槽位 S-16～S-22 / S-30～S-37 会让
-/// 「恢复默认设置」漏掉颜色与透明度——2026-12-15 用户实测发现。
-/// 迁移标记 S-81～S-83、S-86 不在其中：重置会让下次启动重跑迁移、改掉用户的值。
-///
-/// S-13 放在 S-14/S-15 之后：`Config::set` 在端色变化时会把 S-13 切到自定义，
-/// 最后再写 S-13 才能保证恢复默认后真的是"纯黑白端色"。
-const COLOR_SECTION_KEYS: [SettingKey; 54] = [
-    SettingKey::S01,
-    SettingKey::S10,
-    SettingKey::S11,
-    SettingKey::S12,
-    SettingKey::S14,
-    SettingKey::S15,
-    SettingKey::S13,
-    SettingKey::S16,
-    SettingKey::S17,
-    SettingKey::S18,
-    SettingKey::S19,
-    SettingKey::S20,
-    SettingKey::S21,
-    SettingKey::S22,
-    SettingKey::S30,
-    SettingKey::S31,
-    SettingKey::S32,
-    SettingKey::S33,
-    SettingKey::S34,
-    SettingKey::S35,
-    SettingKey::S36,
-    SettingKey::S37,
-    SettingKey::S47,
-    SettingKey::S48,
-    SettingKey::S49,
-    SettingKey::S50,
-    // 6.9 分区独立配色：20 个分项色 + 图标背景透明度（当前界面真正用的槽位）。
-    SettingKey::S52,
-    SettingKey::S53,
-    SettingKey::S54,
-    SettingKey::S55,
-    SettingKey::S56,
-    SettingKey::S57,
-    SettingKey::S58,
-    SettingKey::S59,
-    SettingKey::S60,
-    // 7.3 ~ 7.7 图标背景 / 边框。
-    SettingKey::S64,
-    SettingKey::S65,
-    SettingKey::S66,
-    SettingKey::S67,
-    SettingKey::S68,
-    SettingKey::S69,
-    SettingKey::S70,
-    SettingKey::S71,
-    SettingKey::S72,
-    SettingKey::S73,
-    SettingKey::S74,
-    SettingKey::S75,
-    SettingKey::S76,
-    SettingKey::S77,
-    SettingKey::S78,
-    SettingKey::S79,
-    SettingKey::S80,
-    // 7.11 图标边框透明度。
-    SettingKey::S84,
-    SettingKey::S85,
-];
-
-/// 「通用」节拥有的配置项。
-const APP_SECTION_KEYS: [SettingKey; 5] = [
-    SettingKey::S02,
-    SettingKey::S03,
-    SettingKey::S41,
-    SettingKey::S87,
-    SettingKey::S88,
-];
 
 /// 随影认识的全部开关。
 ///
@@ -182,40 +81,16 @@ impl Key {
             other => ColorSwitch::from_key(other).map(Self::Color),
         }
     }
-
-    /// 这个开关写哪一项配置。
-    #[must_use]
-    const fn setting(self) -> SettingKey {
-        match self {
-            Self::Autostart => SettingKey::S02,
-            Self::StartMinimized => SettingKey::S03,
-            Self::Border => SettingKey::S80,
-            Self::Color(switch) => switch_setting(switch),
-        }
-    }
-}
-
-/// 着色开关 → 落盘项。
-const fn switch_setting(switch: ColorSwitch) -> SettingKey {
-    match switch {
-        ColorSwitch::Enabled => SettingKey::S01,
-        ColorSwitch::Follow => SettingKey::S11,
-        ColorSwitch::Time => SettingKey::S30,
-        ColorSwitch::Date => SettingKey::S31,
-        ColorSwitch::Tray => SettingKey::S32,
-        ColorSwitch::Indicator => SettingKey::S33,
-        ColorSwitch::RegionClock => SettingKey::S48,
-        ColorSwitch::RegionTray => SettingKey::S49,
-        ColorSwitch::RegionIcons => SettingKey::S50,
-    }
 }
 
 /// 托盘与窗口共享的运行期状态。
 pub struct Runtime {
     /// 产品身份。数据目录与产品全名都在里面。
     id: &'static ProductIdentity,
-    /// 50 项配置。
-    pub settings: Config,
+    /// 设置（schema 2，与栏匠同一个结构）。
+    pub settings: Settings,
+    /// 热重载计数，只用于落盘时写 `version`。
+    version: u64,
     /// 着色服务。`None` = 没在跑（总开关关着，或启动失败）。
     service: Option<RecolorService>,
     /// 配置落盘路径。`None` = 不落盘（单测用：绝不能改用户真实配置）。
@@ -225,12 +100,13 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// 用已加载的配置建一份运行期状态。
+    /// 用已加载的设置建一份运行期状态。
     #[must_use]
-    pub fn new(id: &'static ProductIdentity, settings: Config) -> Self {
+    pub fn new(id: &'static ProductIdentity, settings: Settings) -> Self {
         Self {
             id,
             settings,
+            version: 1,
             service: None,
             config_path: Some(config_store::config_path()),
             update: update::Status::idle(VERSION, update::is_installed()),
@@ -255,15 +131,31 @@ impl Runtime {
     /// 未知 ID；或注册表写入失败（此时配置回滚）。
     pub fn set_toggle(&mut self, id: &ItemId, on: bool) -> Result<(), String> {
         let key = Key::from_id(id.as_str()).ok_or_else(|| format!("未知开关：{id}"))?;
-        let value = if on { 1 } else { 0 };
-        if self.settings.get(key.setting()) == value {
+        let changed = match key {
+            Key::Autostart => {
+                if self.settings.app.autostart == on {
+                    false
+                } else {
+                    // 先把注册表改对，失败就不落盘——否则开关看着是开的，实际没生效。
+                    autostart::apply(on)?;
+                    self.settings.app.autostart = on;
+                    true
+                }
+            }
+            Key::StartMinimized => {
+                if self.settings.app.start_minimized == on {
+                    false
+                } else {
+                    self.settings.app.start_minimized = on;
+                    true
+                }
+            }
+            Key::Border => self.settings.color.set_border_on(on),
+            Key::Color(switch) => self.settings.color.set(switch, on),
+        };
+        if !changed {
             return Ok(());
         }
-        if key == Key::Autostart {
-            // 先把注册表改对，失败就不落盘——否则开关看着是开的，实际没生效。
-            autostart::apply(on)?;
-        }
-        self.settings.set(key.setting(), value);
         self.persist()?;
         if matches!(key, Key::Color(_) | Key::Border) {
             self.apply_color();
@@ -277,8 +169,12 @@ impl Runtime {
     ///
     /// 未知控件或落盘失败。
     pub fn set_number(&mut self, id: &ItemId, value: i64) -> Result<(), String> {
-        let key = number_setting(id.as_str()).ok_or_else(|| format!("未知控件：{id}"))?;
-        if !self.settings.set(key, value) {
+        let changed = self
+            .settings
+            .color
+            .set_number(id.as_str(), value)
+            .ok_or_else(|| format!("未知控件：{id}"))?;
+        if !changed {
             return Ok(());
         }
         self.persist()?;
@@ -292,8 +188,12 @@ impl Runtime {
     ///
     /// 未知控件或落盘失败。
     pub fn set_color(&mut self, id: &ItemId, argb: u32) -> Result<(), String> {
-        let key = color_setting(id.as_str()).ok_or_else(|| format!("未知颜色：{id}"))?;
-        if !self.settings.set(key, i64::from(argb)) {
+        let changed = self
+            .settings
+            .color
+            .set_color(id.as_str(), argb)
+            .ok_or_else(|| format!("未知颜色：{id}"))?;
+        if !changed {
             return Ok(());
         }
         self.persist()?;
@@ -308,54 +208,65 @@ impl Runtime {
     /// 未知控件、非法选项或落盘失败。
     pub fn set_choice(&mut self, id: &ItemId, choice: &str) -> Result<(), String> {
         let key = id.as_str();
-        let (setting, value, label) = match key {
-            ACCENT_KEY => (
-                SettingKey::S61,
-                app_settings::accent_index(choice)
-                    .ok_or_else(|| format!("未知强调色：{choice}"))?,
-                "强调色",
-            ),
-            THEME_KEY => (
-                SettingKey::S62,
-                app_settings::theme_index(choice).ok_or_else(|| format!("未知主题：{choice}"))?,
-                "主题",
-            ),
-            CLOSE_ACTION_KEY => (
-                SettingKey::S41,
-                app_settings::CloseAction::from_key(choice)
+        let changed = match key {
+            ACCENT_KEY => {
+                let next = app_settings::accent_index(choice)
+                    .ok_or_else(|| format!("未知强调色：{choice}"))?;
+                if self.settings.appearance.accent == next {
+                    false
+                } else {
+                    self.settings.appearance.accent = next;
+                    true
+                }
+            }
+            THEME_KEY => {
+                let next = app_settings::theme_index(choice)
+                    .ok_or_else(|| format!("未知主题：{choice}"))?;
+                if self.settings.appearance.theme == next {
+                    false
+                } else {
+                    self.settings.appearance.theme = next;
+                    true
+                }
+            }
+            CLOSE_ACTION_KEY => {
+                let next = app_settings::CloseAction::from_key(choice)
                     .map(app_settings::CloseAction::index)
-                    .ok_or_else(|| format!("未知关窗行为：{choice}"))?,
-                "关窗行为",
-            ),
-            TRAY_SINGLE_KEY => (
-                SettingKey::S87,
-                app_settings::tray_action_index(choice)
-                    .ok_or_else(|| format!("左键单击托盘图标没有「{choice}」这个选项"))?,
-                "左键单击托盘图标",
-            ),
-            TRAY_DOUBLE_KEY => (
-                SettingKey::S88,
-                app_settings::tray_action_index(choice)
-                    .ok_or_else(|| format!("左键双击托盘图标没有「{choice}」这个选项"))?,
-                "左键双击托盘图标",
-            ),
-            "color.mode" => (
-                SettingKey::S47,
-                if choice == "global" { 1 } else { 0 },
-                "判定粒度",
-            ),
-            "color.region-anchor" => (
-                SettingKey::S20,
-                anchor_offset(choice).ok_or_else(|| format!("未知图标区起点：{choice}"))?,
-                "图标区起点",
-            ),
-            other => return Err(format!("未知下拉：{other}")),
+                    .ok_or_else(|| format!("未知关窗行为：{choice}"))?;
+                if self.settings.app.close_action == next {
+                    false
+                } else {
+                    self.settings.app.close_action = next;
+                    true
+                }
+            }
+            TRAY_SINGLE_KEY => {
+                let next = app_settings::tray_action_index(choice)
+                    .ok_or_else(|| format!("左键单击托盘图标没有「{choice}」这个选项"))?;
+                if self.settings.app.tray_single == next {
+                    false
+                } else {
+                    self.settings.app.tray_single = next;
+                    true
+                }
+            }
+            TRAY_DOUBLE_KEY => {
+                let next = app_settings::tray_action_index(choice)
+                    .ok_or_else(|| format!("左键双击托盘图标没有「{choice}」这个选项"))?;
+                if self.settings.app.tray_double == next {
+                    false
+                } else {
+                    self.settings.app.tray_double = next;
+                    true
+                }
+            }
+            other => self
+                .settings
+                .color
+                .set_choice(other, choice)
+                .ok_or_else(|| format!("未知下拉：{other}"))?,
         };
-        // 校验选项是否真的存在，避免拼错的字符串悄悄写进配置。
-        if matches!(key, "color.mode") && !matches!(choice, "per-region" | "global") {
-            return Err(format!("未知{label}：{choice}"));
-        }
-        if !self.settings.set(setting, value) {
+        if !changed {
             return Ok(());
         }
         self.persist()?;
@@ -366,7 +277,7 @@ impl Runtime {
     /// 窗口点关闭按钮时该怎么做。
     #[must_use]
     pub fn close_action(&self) -> WindowClose {
-        if self.settings.get(SettingKey::S41) == 1 {
+        if self.settings.app.close_action == app_settings::CloseAction::Quit.index() {
             WindowClose::Quit
         } else {
             WindowClose::Hide
@@ -376,7 +287,7 @@ impl Runtime {
     /// 启动时是否只进托盘。
     #[must_use]
     pub fn start_minimized(&self) -> bool {
-        self.settings.get(SettingKey::S03) != 0
+        self.settings.app.start_minimized
     }
 
     /// 更新状态的窗口形态。
@@ -396,13 +307,13 @@ impl Runtime {
     /// 左键单击 / 左键双击托盘图标的动作。
     #[must_use]
     pub fn tray_single_action(&self) -> app_settings::TrayAction {
-        app_settings::TrayAction::from_index(self.settings.get(SettingKey::S87))
+        app_settings::TrayAction::from_index(self.settings.app.tray_single)
     }
 
     /// 左键双击托盘图标的动作。
     #[must_use]
     pub fn tray_double_action(&self) -> app_settings::TrayAction {
-        app_settings::TrayAction::from_index(self.settings.get(SettingKey::S88))
+        app_settings::TrayAction::from_index(self.settings.app.tray_double)
     }
 
     /// 把数据目录整体搬到 `target`：复制全部文件 → 写注册表指针 → 切换 → 清理旧目录。
@@ -433,28 +344,22 @@ impl Runtime {
 
     /// 把某一节恢复出厂默认值。其它节一个字节都不动。
     ///
+    /// 直接整体替换该节：默认值只有 `config::defaults()` 一份来源，
+    /// 不需要再维护"这一节包含哪些键"的手写清单。
+    ///
     /// # Errors
     ///
     /// 「关于」没有可恢复项；落盘失败。
     pub fn reset_section(&mut self, section: SectionId) -> Result<(), String> {
+        let defaults = config::defaults();
         match section {
-            SectionId::Color => {
-                for key in COLOR_SECTION_KEYS {
-                    self.settings.set(key, key.meta().default_value);
-                }
-            }
+            SectionId::Color => self.settings.color = defaults.color,
             SectionId::App => {
-                for key in APP_SECTION_KEYS {
-                    self.settings.set(key, key.meta().default_value);
-                }
                 // 自启恢复默认（开）要同步注册表，不能只改配置。
-                autostart::apply(SettingKey::S02.meta().default_value != 0)?;
+                autostart::apply(defaults.app.autostart)?;
+                self.settings.app = defaults.app;
             }
-            SectionId::Appearance => {
-                for key in [SettingKey::S61, SettingKey::S62] {
-                    self.settings.set(key, key.meta().default_value);
-                }
-            }
+            SectionId::Appearance => self.settings.appearance = defaults.appearance,
             SectionId::About => {
                 return Err(String::from("「关于」没有可恢复的默认值"));
             }
@@ -469,15 +374,14 @@ impl Runtime {
 
     /// 启动时以配置为准修正自启注册表。
     pub fn reconcile_autostart(&self) {
-        let want = self.settings.get(SettingKey::S02) != 0;
-        if autostart::reconcile(want) {
+        if autostart::reconcile(self.settings.app.autostart) {
             self.note("自启", "注册表与配置不一致，已按配置修正");
         }
     }
 
     /// 按当前配置启动或关闭着色服务。
     pub fn apply_color(&mut self) {
-        let cfg = recolor::runtime_cfg(&self.settings);
+        let cfg = self.settings.to_runtime_cfg();
         if !cfg.enabled {
             self.stop_color();
             return;
@@ -521,8 +425,8 @@ impl Runtime {
     /// 落盘。单测里 `config_path = None`，一个字节都不写。
     fn persist(&mut self) -> Result<(), String> {
         if let Some(path) = &self.config_path {
-            self.settings
-                .save_to(path)
+            self.version = self.version.wrapping_add(1).max(1);
+            config::save(&self.settings, self.version, path)
                 .map_err(|e| format!("保存配置失败：{e}"))?;
         }
         Ok(())
@@ -779,29 +683,25 @@ pub fn build_model(rt: &Runtime) -> Model {
     );
 
     let app = vec![app_settings::app_group(&AppValues {
-        autostart: rt.settings.get(SettingKey::S02) != 0,
-        start_minimized: rt.settings.get(SettingKey::S03) != 0,
-        close_action: app_settings::CloseAction::from_index(rt.settings.get(SettingKey::S41)),
+        autostart: rt.settings.app.autostart,
+        start_minimized: rt.settings.app.start_minimized,
+        close_action: app_settings::CloseAction::from_index(rt.settings.app.close_action),
         tray_single: rt.tray_single_action(),
         tray_double: rt.tray_double_action(),
         data_dir: display_data_dir(),
     })];
 
     let appearance = vec![app_settings::appearance_group(&AppearanceValues {
-        theme: app_settings::ThemeChoice::from_index(rt.settings.get(SettingKey::S62)),
-        accent: app_settings::Accent::from_index(rt.settings.get(SettingKey::S61)),
+        theme: app_settings::ThemeChoice::from_index(rt.settings.appearance.theme),
+        accent: app_settings::Accent::from_index(rt.settings.appearance.accent),
     })];
 
-    // 各节是否已等于默认值：键集合与 reset_section 精确一致。
-    let at_color = COLOR_SECTION_KEYS
-        .iter()
-        .all(|key| rt.settings.get(*key) == key.meta().default_value);
-    let at_app = APP_SECTION_KEYS
-        .iter()
-        .all(|key| rt.settings.get(*key) == key.meta().default_value);
-    let at_appearance = [SettingKey::S61, SettingKey::S62]
-        .iter()
-        .all(|key| rt.settings.get(*key) == key.meta().default_value);
+    // 各节是否已等于默认值：直接与该节的产品默认值比较，
+    // 不再维护"这一节包含哪些键"的手写清单。
+    let defaults = config::defaults();
+    let at_color = rt.settings.color == defaults.color;
+    let at_app = rt.settings.app == defaults.app;
+    let at_appearance = rt.settings.appearance == defaults.appearance;
 
     assemble(
         ProductInfo {
@@ -822,8 +722,8 @@ pub fn build_model(rt: &Runtime) -> Model {
             SectionContent::new(SectionId::Appearance, appearance).at_defaults(at_appearance),
         ],
     )
-    .with_accent(app_settings::accent_key(rt.settings.get(SettingKey::S61)))
-    .with_theme(app_settings::theme_key(rt.settings.get(SettingKey::S62)))
+    .with_accent(app_settings::accent_key(rt.settings.appearance.accent))
+    .with_theme(app_settings::theme_key(rt.settings.appearance.theme))
 }
 
 /// 一个滑块。
@@ -832,7 +732,11 @@ fn slider(rt: &Runtime, key: &str) -> Field {
         .iter()
         .find(|f| f.key == key)
         .expect("滑块键必须在 SLIDER_FIELDS 里");
-    let value = number_setting(key).map_or(spec.default_value(), |k| rt.settings.get(k));
+    let value = rt
+        .settings
+        .color
+        .number(key)
+        .unwrap_or(spec.default_value());
     let (lo, hi) = spec.range();
     let step = if key == "color.interval" { 100 } else { 1 };
     let field = Field::number(ItemId::new(key), spec.title, value, lo, hi, step, spec.unit);
@@ -847,7 +751,7 @@ fn slider(rt: &Runtime, key: &str) -> Field {
 /// 一个分项色。
 fn color_field(rt: &Runtime, index: usize) -> Field {
     let (key, label) = COLOR_FIELDS[index];
-    let argb = color_setting(key).map_or(0xFFFF_FFFF, |k| rt.settings.get(k) as u32);
+    let argb = rt.settings.color.color(key).unwrap_or(0xFFFF_FFFF);
     Field::color(ItemId::new(key), label, argb)
 }
 
@@ -859,7 +763,7 @@ fn choice(rt: &Runtime, key: &str) -> Field {
         .iter()
         .map(|(value, label)| ChoiceOption::new(*value, *label))
         .collect();
-    let current = choice_value(rt, key).unwrap_or_default();
+    let current = choice_value(&rt.settings.color, key).unwrap_or_default();
     // 两个都只有 2 个短选项，分段控件比下拉少一次点击、也少一层遮挡。
     let field = Field::segmented(ItemId::new(key), title, current, options);
     if key == "color.region-anchor" {
@@ -872,7 +776,7 @@ fn choice(rt: &Runtime, key: &str) -> Field {
 
 /// 单个着色开关。
 fn color_toggle(rt: &Runtime, switch: ColorSwitch) -> Toggle {
-    let on = rt.settings.get(switch_setting(switch)) != 0;
+    let on = rt.settings.color.get(switch);
     let hint = switch.hint();
     let toggle = Toggle::new(ItemId::new(switch.key()), switch.label(), on);
     if hint.is_empty() {
@@ -882,68 +786,14 @@ fn color_toggle(rt: &Runtime, switch: ColorSwitch) -> Toggle {
     }
 }
 
-/// 数值键 → 落盘项。
-fn number_setting(key: &str) -> Option<SettingKey> {
-    match key {
-        "color.interval" => Some(SettingKey::S16),
-        "color.alpha" => Some(SettingKey::S60),
-        "color.bg-hover-alpha" => Some(SettingKey::S66),
-        "color.bg-default-alpha" => Some(SettingKey::S77),
-        "color.bg-selected-alpha" => Some(SettingKey::S78),
-        "color.bg-attention-alpha" => Some(SettingKey::S79),
-        "color.border-hover-alpha" => Some(SettingKey::S84),
-        "color.border-selected-alpha" => Some(SettingKey::S85),
-        "color.region-width" => Some(SettingKey::S21),
-        _ => None,
-    }
-}
-
 /// 图标边框总开关（追加项，不属于 [`ColorSwitch`]）。
 fn border_toggle(rt: &Runtime) -> Toggle {
     Toggle::new(
         ItemId::new("color.border-on"),
         "图标边框",
-        rt.settings.get(SettingKey::S80) != 0,
+        rt.settings.color.border_on(),
     )
     .with_hint("给任务栏图标加一圈 1px 边框；关闭时完全使用系统原样。")
-}
-
-/// 分项色键 → 落盘项。
-fn color_setting(key: &str) -> Option<SettingKey> {
-    COLOR_FIELDS
-        .iter()
-        .position(|(k, _)| *k == key)
-        .and_then(|i| COLOR_KEYS.get(i).copied())
-}
-
-/// 着色下拉的当前值（随影的落盘口径与栏匠略有不同，见下方各分支注释）。
-fn choice_value(rt: &Runtime, key: &str) -> Option<&'static str> {
-    match key {
-        "color.mode" => Some(if rt.settings.get(SettingKey::S47) == 1 {
-            "global"
-        } else {
-            "per-region"
-        }),
-        // S-20 是 0~50 的旧连续百分比；新窗口只区分「左侧」与「居中」。
-        "color.region-anchor" => Some(if rt.settings.get(SettingKey::S20) == 0 {
-            "left"
-        } else {
-            "center"
-        }),
-        _ => None,
-    }
-}
-
-/// 图标区起点 → S-20 的落盘值。
-///
-/// 旧配置的 S-20 是 0~50 的连续百分比；新窗口只写两个稳定值：
-/// 左侧 = 0，居中 = 25（旧默认的中点）。
-fn anchor_offset(key: &str) -> Option<i64> {
-    match key {
-        "left" => Some(0),
-        "center" => Some(25),
-        _ => None,
-    }
 }
 
 /// 当前数据目录的展示形态：统一以 `\` 结尾。
@@ -973,7 +823,7 @@ mod tests {
     use wb_ui::Control;
 
     fn runtime() -> Runtime {
-        let mut rt = Runtime::new(&SHADEBAR, Config::default());
+        let mut rt = Runtime::new(&SHADEBAR, config::defaults());
         // 单测绝不能写用户的真实配置。
         rt.config_path = None;
         rt
@@ -992,7 +842,7 @@ mod tests {
         }
 
         let mut changed = runtime();
-        changed.settings.set(SettingKey::S12, 2000); // 采样间隔
+        changed.settings.color.set_number("color.interval", 2000); // 采样间隔
         let model = build_model(&changed);
         let color = model
             .sections
@@ -1060,16 +910,13 @@ mod tests {
             for field in fields {
                 let key = field.id.as_str();
                 let known = match &field.control {
-                    Control::Number { .. } => number_setting(key).is_some(),
-                    Control::Color { .. } => color_setting(key).is_some(),
+                    Control::Number { .. } => rt.settings.color.number(key).is_some(),
+                    Control::Color { .. } => rt.settings.color.color(key).is_some(),
                     // 主题色仍是下拉；关窗行为 / 托盘左键两项画成分段控件。
                     Control::Choice { .. } => key == ACCENT_KEY,
                     Control::Segmented { .. } => {
                         choice_options(key).is_some()
-                            || matches!(
-                                key,
-                                CLOSE_ACTION_KEY | TRAY_SINGLE_KEY | TRAY_DOUBLE_KEY
-                            )
+                            || matches!(key, CLOSE_ACTION_KEY | TRAY_SINGLE_KEY | TRAY_DOUBLE_KEY)
                     }
                     // 主题四档用磁贴画，选项仍归装配点自己所有。
                     Control::Tiles { .. } => key == THEME_KEY,
@@ -1117,7 +964,12 @@ mod tests {
         let theme = model.field(&ItemId::new(THEME_KEY)).expect("主题");
         assert!(theme.hide_label, "外观卡片里的主题行不得再写一遍「主题」");
         assert_eq!(theme.label, "主题", "读屏与报错仍要用这个标签");
-        assert!(!model.field(&ItemId::new(ACCENT_KEY)).expect("主题色").hide_label);
+        assert!(
+            !model
+                .field(&ItemId::new(ACCENT_KEY))
+                .expect("主题色")
+                .hide_label
+        );
     }
 
     /// 「判定区域」的行序必须与任务栏从左到右一致。
@@ -1322,7 +1174,7 @@ mod tests {
         );
         rt.set_choice(&ItemId::new(ACCENT_KEY), "purple")
             .expect("紫");
-        assert_eq!(rt.settings.get(SettingKey::S61), 3);
+        assert_eq!(rt.settings.appearance.accent, 3);
     }
 
     /// 未知强调色必须被拒绝，且不改配置。
@@ -1333,7 +1185,7 @@ mod tests {
             .set_choice(&ItemId::new(ACCENT_KEY), "chartreuse")
             .expect_err("未知强调色必须被拒绝");
         assert!(err.contains("强调色"), "错误要说清楚：{err}");
-        assert_eq!(rt.settings.get(SettingKey::S61), 0);
+        assert_eq!(rt.settings.appearance.accent, 0);
     }
 
     /// 主题默认跟随系统、四个选项齐全、改完能读回。
@@ -1355,7 +1207,7 @@ mod tests {
         );
         rt.set_choice(&ItemId::new(THEME_KEY), "dark")
             .expect("深色");
-        assert_eq!(rt.settings.get(SettingKey::S62), 2);
+        assert_eq!(rt.settings.appearance.theme, 2);
         assert_eq!(build_model(&rt).theme, "dark");
     }
 
@@ -1367,7 +1219,7 @@ mod tests {
             .set_choice(&ItemId::new(THEME_KEY), "sepia")
             .expect_err("未知主题必须被拒绝");
         assert!(err.contains("主题"), "错误要说清楚：{err}");
-        assert_eq!(rt.settings.get(SettingKey::S62), 0);
+        assert_eq!(rt.settings.appearance.theme, 0);
     }
 
     /// 关窗行为：默认隐藏，设为退出后窗口层拿到 `Quit`。
@@ -1377,13 +1229,13 @@ mod tests {
         assert_eq!(rt.close_action(), WindowClose::Hide);
         rt.set_choice(&ItemId::new(CLOSE_ACTION_KEY), "quit")
             .expect("退出程序是合法选项");
-        assert_eq!(rt.settings.get(SettingKey::S41), 1);
+        assert_eq!(rt.settings.app.close_action, 1);
         assert_eq!(rt.close_action(), WindowClose::Quit);
         let err = rt
             .set_choice(&ItemId::new(CLOSE_ACTION_KEY), "nope")
             .expect_err("未知行为必须被拒绝");
         assert!(err.contains("关窗行为"));
-        assert_eq!(rt.settings.get(SettingKey::S41), 1);
+        assert_eq!(rt.settings.app.close_action, 1);
     }
 
     /// 托盘点击两项：默认单击无操作 / 双击打开软件界面，独立落盘为 S-87 / S-88。
@@ -1395,12 +1247,12 @@ mod tests {
 
         rt.set_choice(&ItemId::new(TRAY_SINGLE_KEY), "open")
             .expect("打开软件界面是合法选项");
-        assert_eq!(rt.settings.get(SettingKey::S87), 1);
+        assert_eq!(rt.settings.app.tray_single, 1);
         assert_eq!(rt.tray_single_action(), app_settings::TrayAction::Open);
 
         rt.set_choice(&ItemId::new(TRAY_DOUBLE_KEY), "none")
             .expect("无操作是合法选项");
-        assert_eq!(rt.settings.get(SettingKey::S88), 0);
+        assert_eq!(rt.settings.app.tray_double, 0);
         assert_eq!(rt.tray_double_action(), app_settings::TrayAction::None);
 
         let err = rt
@@ -1430,13 +1282,16 @@ mod tests {
         );
     }
 
-    /// 图标区起点：左侧写 0，居中写 25。
+    /// 图标区起点：左侧写 left，居中写 center。
     #[test]
     fn anchor_choice_writes_stable_offsets() {
         let mut rt = runtime();
         rt.set_choice(&ItemId::new("color.region-anchor"), "center")
             .expect("居中");
-        assert_eq!(rt.settings.get(SettingKey::S20), 25);
+        assert_eq!(
+            choice_value(&rt.settings.color, "color.region-anchor"),
+            Some("center")
+        );
         let model = build_model(&rt);
         let field = model
             .field(&ItemId::new("color.region-anchor"))
@@ -1447,7 +1302,10 @@ mod tests {
         assert_eq!(value, "center");
         rt.set_choice(&ItemId::new("color.region-anchor"), "left")
             .expect("左侧");
-        assert_eq!(rt.settings.get(SettingKey::S20), 0);
+        assert_eq!(
+            choice_value(&rt.settings.color, "color.region-anchor"),
+            Some("left")
+        );
     }
 
     /// 首次页面提示取一次就清空，之后回到记住的界面。
@@ -1475,58 +1333,77 @@ mod tests {
     #[test]
     fn reset_section_only_touches_its_own_section() {
         let mut rt = runtime();
-        rt.settings.set(SettingKey::S61, 3);
-        rt.settings.set(SettingKey::S62, 2);
-        rt.settings.set(SettingKey::S41, 1);
-        rt.settings.set(SettingKey::S87, 1);
-        rt.settings.set(SettingKey::S88, 0);
-        rt.settings.set(SettingKey::S01, 0);
-        rt.settings.set(SettingKey::S20, 25);
+        rt.settings.appearance.accent = 3;
+        rt.settings.appearance.theme = 2;
+        rt.settings.app.close_action = 1;
+        rt.settings.app.tray_single = 1;
+        rt.settings.app.tray_double = 0;
+        rt.settings.color.set(ColorSwitch::Enabled, false);
+        rt.settings
+            .color
+            .set_choice("color.region-anchor", "center");
         // 当前界面真正读写的颜色槽位（2026-12-15 用户实测漏恢复）。
-        rt.settings.set(SettingKey::S52, 0xFFFF_0000);
-        rt.settings.set(SettingKey::S53, 0xFF00_FF00);
-        rt.settings.set(SettingKey::S60, 90);
-        rt.settings.set(SettingKey::S80, 1);
-        rt.settings.set(SettingKey::S84, 10);
+        rt.settings
+            .color
+            .set_color("color.normal-on-dark", 0xFFFF_0000);
+        rt.settings
+            .color
+            .set_color("color.normal-on-light", 0xFF00_FF00);
+        rt.settings.color.set_number("color.alpha", 90);
+        rt.settings.color.set_border_on(true);
+        rt.settings.color.set_number("color.border-hover-alpha", 10);
 
         rt.reset_section(SectionId::Appearance).expect("外观可恢复");
-        assert_eq!(rt.settings.get(SettingKey::S61), 0);
-        assert_eq!(rt.settings.get(SettingKey::S62), 0, "明暗也要回到跟随系统");
-        assert_eq!(rt.settings.get(SettingKey::S41), 1, "恢复外观不许碰通用");
+        assert_eq!(rt.settings.appearance.accent, 0);
+        assert_eq!(rt.settings.appearance.theme, 0, "明暗也要回到跟随系统");
+        assert_eq!(rt.settings.app.close_action, 1, "恢复外观不许碰通用");
 
         rt.reset_section(SectionId::App).expect("通用可恢复");
-        assert_eq!(rt.settings.get(SettingKey::S41), 0);
-        assert_eq!(rt.settings.get(SettingKey::S87), 0, "单击托盘图标恢复无操作");
-        assert_eq!(rt.settings.get(SettingKey::S88), 1, "双击托盘图标恢复打开软件界面");
-        assert_eq!(rt.settings.get(SettingKey::S01), 0, "恢复通用不许碰颜色");
+        assert_eq!(rt.settings.app.close_action, 0);
+        assert_eq!(rt.settings.app.tray_single, 0, "单击托盘图标恢复无操作");
+        assert_eq!(
+            rt.settings.app.tray_double, 1,
+            "双击托盘图标恢复打开软件界面"
+        );
+        assert!(
+            !rt.settings.color.get(ColorSwitch::Enabled),
+            "恢复通用不许碰颜色"
+        );
 
         // 恢复颜色前把别的节改成非默认，确认颜色节不越界。
-        rt.settings.set(SettingKey::S61, 3);
-        rt.settings.set(SettingKey::S41, 1);
+        rt.settings.appearance.accent = 3;
+        rt.settings.app.close_action = 1;
 
         rt.reset_section(SectionId::Color).expect("颜色可恢复");
-        assert_eq!(rt.settings.get(SettingKey::S01), 1);
-        assert_eq!(rt.settings.get(SettingKey::S20), 0);
+        assert!(rt.settings.color.get(ColorSwitch::Enabled));
         assert_eq!(
-            rt.settings.get(SettingKey::S13),
-            0,
-            "端色恢复后策略回到纯黑白"
+            choice_value(&rt.settings.color, "color.region-anchor"),
+            Some("left")
         );
+        assert!(!rt.settings.endpoints.custom, "端色恢复后策略回到纯黑白");
         assert_eq!(
-            rt.settings.get(SettingKey::S52),
-            0xFFFF_FFFF,
+            rt.settings.color.color("color.normal-on-dark"),
+            Some(0xFFFF_FFFF),
             "暗底分项色要恢复默认"
         );
         assert_eq!(
-            rt.settings.get(SettingKey::S53),
-            0xFF00_0000,
+            rt.settings.color.color("color.normal-on-light"),
+            Some(0xFF00_0000),
             "亮底分项色要恢复默认"
         );
-        assert_eq!(rt.settings.get(SettingKey::S60), 45, "图标背景透明度回默认");
-        assert_eq!(rt.settings.get(SettingKey::S80), 0, "图标边框开关回默认");
-        assert_eq!(rt.settings.get(SettingKey::S84), 50, "边框透明度回默认");
-        assert_eq!(rt.settings.get(SettingKey::S61), 3, "恢复颜色不许碰主题色");
-        assert_eq!(rt.settings.get(SettingKey::S41), 1, "恢复颜色不许碰通用");
+        assert_eq!(
+            rt.settings.color.number("color.alpha"),
+            Some(45),
+            "图标背景透明度回默认"
+        );
+        assert!(!rt.settings.color.border_on(), "图标边框开关回默认");
+        assert_eq!(
+            rt.settings.color.number("color.border-hover-alpha"),
+            Some(50),
+            "边框透明度回默认"
+        );
+        assert_eq!(rt.settings.appearance.accent, 3, "恢复颜色不许碰主题色");
+        assert_eq!(rt.settings.app.close_action, 1, "恢复颜色不许碰通用");
     }
 
     /// 「关于」没有可恢复项。
@@ -1553,17 +1430,20 @@ mod tests {
     #[test]
     fn each_toggle_maps_to_its_own_setting() {
         let mut rt = runtime();
-        let before = rt.settings.get(SettingKey::S50);
+        let before = rt.settings.color.get(ColorSwitch::RegionIcons);
         rt.set_toggle(&ItemId::new("color.region-icons"), false)
             .expect("关图标区");
-        assert_eq!(rt.settings.get(SettingKey::S50), 0);
-        assert_eq!(rt.settings.get(SettingKey::S48), 1, "不许碰时钟区");
-        assert_ne!(before, rt.settings.get(SettingKey::S50));
+        assert!(!rt.settings.color.get(ColorSwitch::RegionIcons));
+        assert!(
+            rt.settings.color.get(ColorSwitch::RegionClock),
+            "不许碰时钟区"
+        );
+        assert_ne!(before, rt.settings.color.get(ColorSwitch::RegionIcons));
 
-        let version = rt.settings.version();
+        let version = rt.version;
         rt.set_toggle(&ItemId::new("color.region-icons"), false)
             .expect("重复设同值");
-        assert_eq!(rt.settings.version(), version, "值没变不该落盘");
+        assert_eq!(rt.version, version, "值没变不该落盘");
     }
 
     /// 未知 ID 必须被拒绝。
@@ -1595,7 +1475,7 @@ mod tests {
         let mut rt = runtime();
         rt.set_number(&ItemId::new("color.region-width"), 999)
             .expect("超上限");
-        assert_eq!(rt.settings.get(SettingKey::S21), 100);
+        assert_eq!(rt.settings.color.number("color.region-width"), Some(100));
         let model = build_model(&rt);
         let field = model
             .field(&ItemId::new("color.region-width"))

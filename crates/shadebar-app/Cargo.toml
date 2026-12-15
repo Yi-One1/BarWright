@@ -49,6 +49,8 @@ verify = []
 wb-core = { path = "../wb-core" }
 wb-shell = { path = "../wb-shell" }
 wb-recolor = { path = "../wb-recolor" }
+# 共享配置模型（schema 2）：与栏匠同一份设置结构、同一份默认值与落盘。
+wb-settings = { path = "../wb-settings" }
 # 共享窗口层：与栏匠同一套 Tauri 窗口（model/host 两层不依赖 Tauri，可单测）。
 wb-ui = { path = "../wb-ui" }
 

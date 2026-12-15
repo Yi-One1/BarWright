@@ -2804,6 +2804,7 @@ version = "1.15.0"
 dependencies = [
  "wb-core",
  "wb-recolor",
+ "wb-settings",
  "wb-shell",
  "wb-ui",
  "windows 0.58.0",

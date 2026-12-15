@@ -40,7 +40,11 @@
     `ColorSettings` 的 serde 实现按稳定键生成字段名（无手写"第 N 项"表）。
   - 应用级枚举（`Accent` / `CloseAction` / `ThemeChoice` / `TrayAction`）从 `wb-ui` 下移到
     `wb-settings`，`wb-ui` 只 re-export，避免两份定义漂移。
-  - `SLIDER_FIELDS` 补上亮度阈值与平滑系数（读写可用；栏匠界面不显示、随影显示）。
+  - `SLIDER_FIELDS` 补上亮度阈值与平滑系数（读写可用；两个产品界面都不画这两行，
+    只用于承接随影的旧值，栏匠读不到、写默认）。
+  - 随影已接入（组 2）：`config.rs` 只剩「旧槽位 → 字段」的一次性迁移与 schema 2 读写，
+    `ui.rs` 直接读写 `Settings` 的字段，`recolor.rs` 不再有第二套映射表；
+    迁移成功立刻写回 schema 2，损坏文件改名 `.bak` 后用默认值启动。
   - 旧文件（schema 1 的位置数组）只读迁移，迁移后落盘只写 schema 2；回退旧版会读成
     「未知版本 → `.bak` 备份 + 默认值启动」（用户已接受：丢设置但不崩溃）。
 - 本版内容（已并入 v1.15.0）：

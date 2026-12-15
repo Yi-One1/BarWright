@@ -1,42 +1,38 @@
-//! 随影的用户配置：位置数组 + [`SettingKey`] 索引。
+//! 随影的用户配置：schema 2 结构化设置 + 旧格式（schema 1）迁移。
 //!
 //! # 设计
 //!
-//! * 一个扁平的 `[i64; 50]` 值表 + [`SettingKey`] 枚举索引。窗口、判定与托盘
-//!   全部经同一张表绑定，避免几十处各写一份默认值/范围。
-//! * 值的物理含义由 [`SettingMeta`] 描述：布尔 0/1；下拉为选项索引；滑块为
-//!   整数（亮度/EWMA 用千分比，避免浮点进 JSON）；颜色为 `0xAARRGGBB`。
+//! * 运行时只有一份 [`Settings`]（与栏匠同一个结构，见 `wb-settings`）：
+//!   颜色自适应、端色、外观、应用行为按节存放，读写都走字段访问。
 //! * 落盘为单个 JSON 文件 `%LOCALAPPDATA%\ShadeBar\config.json`，形态为
-//!   `{"schema":1,"version":N,"values":[...]}`。解析失败（手工写入非法 JSON /
-//!   字段越界）时回退默认值并把损坏文件改名为 `config.json.bak`（NFR-16），
-//!   绝不崩溃。
-//! * `schema` 是**落盘格式版本**，与 `version`（热重载计数）是两件事。
-//!   v1.5.6 及更早的文件没有该字段，一律按 1 读；更高的未知版本不猜测，
-//!   直接走损坏兜底（留 `.bak` 后用默认值启动）。
+//!   `{"schema":2,"version":N,"settings":{...}}`（见 `wb_settings::store`）。
+//!   解析失败时回退默认值并把损坏文件改名为 `config.json.bak`（NFR-16），绝不崩溃。
+//! * 旧文件是 `{"schema":1,"version":N,"values":[...]}` 的位置数组：
+//!   [`migrate`] 是**唯一**一处「旧槽位 → 字段」的映射，只在升级时跑一次，
+//!   迁移成功后立刻写回 schema 2。
+//! * 回退旧版本会读到 `schema:2`：旧代码按「未知版本 → `.bak` 备份 + 默认值启动」
+//!   处理——丢设置但不崩溃（已与用户确认接受）。
 //!
-//! # 为什么这里不再有分组、标签与文案
+//! # 为什么还留着 [`SettingKey`]
 //!
-//! 旧窗口（`ui/`）按四个页签、七个分组画设置项，这些归属与文案都随旧窗口一起
-//! 删除。新窗口由 `wb-ui` 统一画节/组/控件，文案在装配点给出；本模块只保留
-//! **键、默认值、范围**这三件配置自身的事实。
-//!
-//! # 新增项只能追加在末尾
-//!
-//! `as usize` 就是值表下标。**新增配置项一律追加在 `SettingKey` 末尾**，
-//! 否则旧 `config.json` 的下标会整体错位，用户升级后会发现"我明明关了的开关
-//! 自己开了"。
+//! 它只描述**旧位置数组**的下标，供迁移与迁移测试使用，不再参与日常读写。
+//! 新增设置项直接加在 [`Settings`] 的字段上，不需要动这张表。
 
 use std::path::{Path, PathBuf};
 
-use wb_core::color::Rgba;
 use wb_core::SbResult;
-use wb_shell::config_store::LoadOutcome;
+use wb_recolor::settings::{ColorSwitch, COLOR_FIELDS};
+use wb_settings::{Settings, Taskbar};
 
-/// 设置项总数（落盘数组长度）。
+/// 旧格式（schema 1）的槽位总数。
 pub const SETTING_COUNT: usize = 77;
 
-/// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
+/// 旧格式的槽位编号。`as usize` 即数组下标；只用于迁移与迁移测试。
+///
+/// 未在 `migrate()` 里出现的变体是**占位**：旧文件按位置存值，
+/// 删掉任何一个都会让后续槽位的下标错位，所以整份编号必须原样保留。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum SettingKey {
     // 6.1 通用（6）
     S01,
@@ -152,7 +148,8 @@ pub enum SettingKey {
 }
 
 impl SettingKey {
-    /// 全部 55 项，按落盘顺序。
+    /// 全部 77 项，按落盘顺序。只有测试需要它（校验编号稠密且唯一）。
+    #[cfg(test)]
     pub const ALL: [Self; SETTING_COUNT] = [
         Self::S01,
         Self::S02,
@@ -323,440 +320,268 @@ impl SettingKey {
             Self::S88 => "S-88",
         }
     }
-
-    /// 控件类型与范围元数据。
-    #[must_use]
-    pub const fn meta(self) -> SettingMeta {
-        match self {
-            Self::S01 => SettingMeta::toggle(1),
-            // 开机自启动默认开（G4 用户拍板；显式写 0 的旧配置仍保持关）。
-            Self::S02 => SettingMeta::toggle(1),
-            Self::S03 => SettingMeta::toggle(1),
-            Self::S04 => SettingMeta::dropdown(0, 3),
-            Self::S05 => SettingMeta::readonly(),
-            Self::S06 => SettingMeta::button(),
-            Self::S10 => SettingMeta::dropdown(0, 3),
-            Self::S11 => SettingMeta::toggle(1),
-            Self::S12 => SettingMeta::slider(500, 300, 700, 10),
-            Self::S13 => SettingMeta::dropdown(0, 2),
-            Self::S14 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S15 => SettingMeta::color(0xFF00_0000),
-            Self::S16 => SettingMeta::slider(1000, 500, 5000, 100),
-            Self::S17 => SettingMeta::slider(3, 1, 20, 1),
-            Self::S18 => SettingMeta::slider(300, 50, 1000, 50),
-            Self::S19 => SettingMeta::toggle(0),
-            Self::S20 => SettingMeta::slider(0, 0, 50, 1),
-            // 上限 100：与栏匠共用同一套「图标区宽度」滑块的取值范围。
-            Self::S21 => SettingMeta::slider(33, 0, 100, 1),
-            Self::S22 => SettingMeta::slider(0, 0, 45, 1),
-            Self::S23 => SettingMeta::readonly(),
-            Self::S30 => SettingMeta::toggle(1),
-            Self::S31 => SettingMeta::toggle(1),
-            Self::S32 => SettingMeta::toggle(1),
-            Self::S33 => SettingMeta::toggle(1),
-            Self::S34 => SettingMeta::dropdown(0, 2),
-            Self::S35 => SettingMeta::color(0x38FF_FFFF),
-            Self::S36 => SettingMeta::dropdown(0, 2),
-            Self::S37 => SettingMeta::color(0x38FF_FFFF),
-            Self::S40 => SettingMeta::dropdown(0, 3),
-            Self::S41 => SettingMeta::dropdown(0, 2),
-            Self::S42 => SettingMeta::toggle(0),
-            Self::S43 => SettingMeta::toggle(1),
-            Self::S44 => SettingMeta::dropdown(0, 3),
-            Self::S45 => SettingMeta::dropdown(2, 4),
-            Self::S46 => SettingMeta::button(),
-            Self::S47 => SettingMeta::dropdown(0, 2),
-            Self::S48 => SettingMeta::toggle(1),
-            Self::S49 => SettingMeta::toggle(1),
-            Self::S50 => SettingMeta::toggle(1),
-            Self::S51 => SettingMeta::dropdown(2, 3),
-            Self::S52 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S53 => SettingMeta::color(0xFF00_0000),
-            Self::S54 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S55 => SettingMeta::color(0xFF00_0000),
-            Self::S56 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S57 => SettingMeta::color(0xFF00_0000),
-            Self::S58 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S59 => SettingMeta::color(0xFF00_0000),
-            Self::S60 => SettingMeta::slider(45, 0, 100, 1),
-            // 0 橙 / 1 蓝 / 2 绿 / 3 紫 / 4 粉（落盘下标保持旧映射，粉色追加）。
-            Self::S61 => SettingMeta::dropdown(0, 5),
-            // 0 跟随系统 / 1 浅色 / 2 深色 / 3 自定义。
-            Self::S62 => SettingMeta::dropdown(0, 4),
-            // 0 单击打开主界面 / 1 双击打开主界面。
-            Self::S63 => SettingMeta::dropdown(0, 2),
-            Self::S64 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S65 => SettingMeta::color(0xFF00_0000),
-            Self::S66 => SettingMeta::slider(50, 0, 100, 1),
-            // 7.5 四态背景与图标边框：白/黑默认端色。
-            Self::S67 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S68 => SettingMeta::color(0xFF00_0000),
-            Self::S69 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S70 => SettingMeta::color(0xFF00_0000),
-            Self::S71 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S72 => SettingMeta::color(0xFF00_0000),
-            Self::S73 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S74 => SettingMeta::color(0xFF00_0000),
-            Self::S75 => SettingMeta::color(0xFFFF_FFFF),
-            Self::S76 => SettingMeta::color(0xFF00_0000),
-            // 7.6 其余三态背景透明度：默认态 0%（与系统一致）；选中 50%；
-            // 通知 70%——系统那个 0xFF 是闪烁峰值，常驻会太抢眼（2026-12-07 用户要求）。
-            Self::S77 => SettingMeta::slider(0, 0, 100, 1),
-            Self::S78 => SettingMeta::slider(50, 0, 100, 1),
-            Self::S79 => SettingMeta::slider(70, 0, 100, 1),
-            // 7.7 图标边框开关：默认关。
-            Self::S80 => SettingMeta::toggle(0),
-            // 迁移标记：默认 1，界面上不出现。
-            Self::S81 => SettingMeta::toggle(1),
-            Self::S82 => SettingMeta::toggle(1),
-            Self::S83 => SettingMeta::toggle(1),
-            // 图标边框透明度：默认 50%，与同名背景一致。
-            Self::S84 => SettingMeta::slider(50, 0, 100, 1),
-            Self::S85 => SettingMeta::slider(50, 0, 100, 1),
-            // 迁移标记：默认 1，界面上不出现。
-            Self::S86 => SettingMeta::toggle(1),
-            // 左键单击托盘图标：默认无操作（0 无操作 / 1 打开软件界面）。
-            Self::S87 => SettingMeta::dropdown(0, 2),
-            // 左键双击托盘图标：默认打开软件界面。
-            Self::S88 => SettingMeta::dropdown(1, 2),
-        }
-    }
-
-    /// 颜色项的值规范化（写入路径 [`Config::set`] 与加载路径 [`Config::sanitize`] 共用）。
-    ///
-    /// 端色（S-14/S-15）**alpha 恒为 0xFF**：`argb_to_rgba()` 本来就丢弃 alpha，
-    /// 端色的半透明对屏幕零影响，留着只会让 HEX 框显示 `#80FFFFFF` 而屏幕是纯白
-    /// ——那种"显示值与实际效果不一致"最难排查。
-    /// S-35/S-37 是叠加在任务栏上的填充/描边色，alpha 有实际语义，必须原样保留。
-    #[must_use]
-    const fn normalize_color(self, value: i64) -> i64 {
-        match self {
-            Self::S14
-            | Self::S15
-            | Self::S52
-            | Self::S53
-            | Self::S54
-            | Self::S55
-            | Self::S56
-            | Self::S57
-            | Self::S58
-            | Self::S59
-            | Self::S64
-            | Self::S65
-            | Self::S67
-            | Self::S68
-            | Self::S69
-            | Self::S70
-            | Self::S71
-            | Self::S72
-            | Self::S73
-            | Self::S74
-            | Self::S75
-            | Self::S76 => value | 0xFF00_0000,
-            _ => value,
-        }
-    }
 }
 
-/// 控件类型。只用于把任意输入钳到合法范围，不再承载界面语义。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ControlKind {
-    /// 开关。
-    Toggle,
-    /// 滑块。
-    Slider,
-    /// 下拉。
-    Dropdown,
-    /// ARGB 颜色选择器。
-    Color,
-    /// 动作按钮（已从新窗口移除，保留旧配置的钳制语义）。
-    Button,
-    /// 只读展示（同上）。
-    ReadOnly,
-}
-
-/// 单个设置项的元数据（全 `const`，零分配）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SettingMeta {
-    /// 控件类型。
-    pub kind: ControlKind,
-    /// 默认值。
-    pub default_value: i64,
-    /// 滑块/下拉下限（滑块为最小值，下拉恒 0）。
-    pub min: i64,
-    /// 滑块上限 / 下拉选项数 - 1。
-    pub max: i64,
-    /// 滑块步进。
-    pub step: i64,
-}
-
-impl SettingMeta {
-    const fn toggle(def: i64) -> Self {
-        Self {
-            kind: ControlKind::Toggle,
-            default_value: def,
-            min: 0,
-            max: 1,
-            step: 1,
-        }
-    }
-    const fn slider(def: i64, min: i64, max: i64, step: i64) -> Self {
-        Self {
-            kind: ControlKind::Slider,
-            default_value: def,
-            min,
-            max,
-            step,
-        }
-    }
-    const fn dropdown(def: i64, count: i64) -> Self {
-        Self {
-            kind: ControlKind::Dropdown,
-            default_value: def,
-            min: 0,
-            max: count - 1,
-            step: 1,
-        }
-    }
-    const fn color(def: i64) -> Self {
-        Self {
-            kind: ControlKind::Color,
-            default_value: def,
-            min: 0,
-            max: 0xFFFF_FFFF,
-            step: 1,
-        }
-    }
-    const fn button() -> Self {
-        Self {
-            kind: ControlKind::Button,
-            default_value: 0,
-            min: 0,
-            max: 0,
-            step: 0,
-        }
-    }
-    const fn readonly() -> Self {
-        Self {
-            kind: ControlKind::ReadOnly,
-            default_value: 0,
-            min: 0,
-            max: 0,
-            step: 0,
-        }
-    }
-
-    /// 把任意输入钳到合法范围（NFR-16：字段越界回退，不崩溃）。
-    #[must_use]
-    pub const fn clamp(self, value: i64) -> i64 {
-        match self.kind {
-            ControlKind::Toggle => {
-                if value != 0 {
-                    1
-                } else {
-                    0
-                }
-            }
-            ControlKind::Slider | ControlKind::Dropdown => {
-                let v = if value < self.min {
-                    self.min
-                } else if value > self.max {
-                    self.max
-                } else {
-                    value
-                };
-                if self.step > 1 {
-                    self.min + ((v - self.min) / self.step) * self.step
-                } else {
-                    v
-                }
-            }
-            ControlKind::Color => {
-                // 禁用全透明：alpha 最低 1。
-                let a = (value >> 24) & 0xFF;
-                if a == 0 {
-                    value | 0x0100_0000
-                } else {
-                    value & 0xFFFF_FFFF
-                }
-            }
-            ControlKind::Button | ControlKind::ReadOnly => 0,
-        }
-    }
-}
-
-/// 配置快照。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Config {
-    values: [i64; SETTING_COUNT],
-    version: u64,
-}
+/// 旧格式里「第 N 个分项色」对应的槽位，顺序与 [`COLOR_FIELDS`] 一致。
+const COLOR_SLOTS: [(usize, SettingKey); 20] = [
+    (0, SettingKey::S52),
+    (1, SettingKey::S53),
+    (2, SettingKey::S54),
+    (3, SettingKey::S55),
+    (4, SettingKey::S56),
+    (5, SettingKey::S57),
+    (6, SettingKey::S58),
+    (7, SettingKey::S59),
+    (8, SettingKey::S64),
+    (9, SettingKey::S65),
+    (10, SettingKey::S67),
+    (11, SettingKey::S68),
+    (12, SettingKey::S69),
+    (13, SettingKey::S70),
+    (14, SettingKey::S71),
+    (15, SettingKey::S72),
+    (16, SettingKey::S73),
+    (17, SettingKey::S74),
+    (18, SettingKey::S75),
+    (19, SettingKey::S76),
+];
 
 /// 兼容读取的下限项数。
 ///
-/// 新增配置项一律追加在 `SettingKey` 末尾，旧 `config.json` 的数组会短于
-/// 当前 `SETTING_COUNT`；缺失的尾部按默认值补齐即可，不能因此判定文件损坏
-/// （否则升级一次就把用户设置全清）。过短的数组仍按损坏处理，保留 NFR-16 兜底。
+/// 旧 `config.json` 的数组可能短于当前 `SETTING_COUNT`（新增项追加在末尾），
+/// 缺失的尾部按默认值补齐即可，不能因此判定文件损坏；过短的数组仍按损坏处理。
 const MIN_LEGACY_COUNT: usize = 30;
 
-impl Default for Config {
-    fn default() -> Self {
-        let mut values = [0i64; SETTING_COUNT];
-        for key in SettingKey::ALL {
-            values[key.index()] = key.meta().default_value;
-        }
-        Self { values, version: 1 }
-    }
-}
-
-impl Config {
-    /// 读值。
-    #[must_use]
-    pub const fn get(&self, key: SettingKey) -> i64 {
-        self.values[key.index()]
-    }
-
-    /// 写值并钳制；返回是否真的改变（避免无谓的落盘与 `version` 抖动）。
-    pub fn set(&mut self, key: SettingKey, raw: i64) -> bool {
-        let v = key.normalize_color(key.meta().clamp(raw));
-        if self.values[key.index()] == v {
-            return false;
-        }
-        self.values[key.index()] = v;
-        // 端色改了但「颜色策略」还是纯黑白时，同步切到自定义。
-        // `recolor::runtime_cfg` 在 S-13 == 0 时强制黑白，不切的话用户选完颜色
-        // 任务栏毫无反应——看起来像设置没生效。
-        if matches!(key, SettingKey::S14 | SettingKey::S15)
-            && self.values[SettingKey::S13.index()] == 0
-        {
-            self.values[SettingKey::S13.index()] = 1;
-        }
-        self.version = self.version.wrapping_add(1).max(1);
-        true
-    }
-
-    /// 当前配置版本（热重载计数）。测试用来断言"值没变就不落盘"。
-    #[cfg(test)]
-    #[must_use]
-    pub const fn version(&self) -> u64 {
-        self.version
-    }
-
-    /// 全量钳制（加载损坏配置后调用）。手改 `config.json` 写入半透明端色时，
-    /// 这里负责把 alpha 收回 0xFF，与 [`Config::set`] 完全同一套规范化。
-    pub fn sanitize(&mut self) {
-        for key in SettingKey::ALL {
-            let v = key.normalize_color(key.meta().clamp(self.values[key.index()]));
-            self.values[key.index()] = v;
-        }
-    }
-
-    /// 序列化为单行 JSON（带 `"schema"`；落盘细节见 `wb_shell::config_store`）。
-    #[must_use]
-    pub fn to_json(&self) -> String {
-        wb_shell::config_store::encode(self.version, &self.values)
-    }
-
-    /// 从 JSON 文本解析。缺失的尾部配置项按默认值补齐；结构/数值异常返回 `None`。
-    ///
-    /// `"schema"` 缺省按 1 处理（v1.5.6 及更早的落盘形态）；高于当前 schema 的
-    /// 未知版本不猜测，返回 `None` 由调用方走兜底。
-    #[cfg(test)]
-    #[must_use]
-    pub fn from_json(text: &str) -> Option<Self> {
-        let parsed = wb_shell::config_store::parse(text, MIN_LEGACY_COUNT, SETTING_COUNT)?;
-        Some(Self::from_parsed(&parsed))
-    }
-
-    /// 把壳解析出的值表填进定长数组：尾部缺项保留默认值，再统一规范化。
-    fn from_parsed(parsed: &wb_shell::config_store::Parsed) -> Self {
-        // 以默认值为底：旧版本的 config.json 缺 S-61 等新增项时，尾部取默认值。
-        let mut cfg = Self::default();
-        for (slot, v) in cfg.values.iter_mut().zip(parsed.values.iter()) {
-            *slot = *v;
-        }
-        // 一次性迁移，按"标记项是否存在"判断，不能用 `len < SETTING_COUNT`：
-        // 每加一个新标记项数就变，老配置会被**反复**迁移，用户主动调回去也会被覆盖。
-        //
-        // 悬停 50% → 70%（系统实测 `0xB3FFFFFF`），判据是缺 S-81。
-        if parsed.values.len() <= SettingKey::S81.index() {
-            cfg.values[SettingKey::S66.index()] = 70;
-        }
-        // 选中 0% → 50%、通知 0% → 70%：随影这三项一直是 0（不可见），
-        // 与栏匠和系统原生都不一致。判据是缺 S-82。
-        if parsed.values.len() <= SettingKey::S82.index() {
-            cfg.values[SettingKey::S78.index()] = 50;
-            cfg.values[SettingKey::S79.index()] = 70;
-        }
-        // 悬停 70% → 50%（2026-12-07 第二次验收）：系统原生分两种，未选中图标 50%、
-        // 已选中图标 70%，那 20 个百分点由载荷在运行时补。上一次迁移把基础值写成了 70，
-        // 等于"任何时候都按选中态渲染"。判据是缺 S-83。
-        if parsed.values.len() <= SettingKey::S83.index() {
-            cfg.values[SettingKey::S66.index()] = 50;
-        }
-        // 图标区宽度 50% → 33%（2026-12-08 用户指定）。只迁**恰好等于旧默认 50** 的配置：
-        // 用户手动拖成 30 / 60 的必须原样保留（2026-12-08 实测：真机配置里存的是 30）。
-        // 判据是缺 S-86，写过之后尊重用户选择。
-        if parsed.values.len() <= SettingKey::S86.index()
-            && cfg.values[SettingKey::S21.index()] == 50
-        {
-            cfg.values[SettingKey::S21.index()] = 33;
-        }
-        // 托盘点击两项（2026-12-15）：旧 S-63 的 0=单击模式、1=双击模式
-        // 映射为「单击打开/双击无操作」或「单击无操作/双击打开」。
-        // 判据是缺 S-87；新配置写过后不再覆盖。
-        if parsed.values.len() <= SettingKey::S87.index() {
-            let old_double = cfg.values[SettingKey::S63.index()] == 1;
-            cfg.values[SettingKey::S87.index()] = i64::from(!old_double);
-            cfg.values[SettingKey::S88.index()] = i64::from(old_double);
-        }
-        // 加载后热重载计数从 1 重新开始（只关心"变没变"，不关心绝对值）。
-        cfg.version = 1;
-        cfg.sanitize();
-        cfg
-    }
-
-    /// 配置文件路径。
-    #[must_use]
-    pub fn config_path() -> PathBuf {
-        wb_shell::config_store::config_path()
-    }
-
-    /// 从磁盘加载；损坏/越界/不可读时回退默认并把损坏文件改名为 `.bak`（NFR-16）。
-    ///
-    /// 返回值第二项让调用方区分"没有文件 / 正常 / 损坏"，用于写一行启动日志。
-    #[must_use]
-    pub fn load() -> (Self, LoadOutcome) {
-        match wb_shell::config_store::load(&Self::config_path(), MIN_LEGACY_COUNT, SETTING_COUNT) {
-            LoadOutcome::Missing => (Self::default(), LoadOutcome::Missing),
-            LoadOutcome::Ok(parsed) => (Self::from_parsed(&parsed), LoadOutcome::Ok(parsed)),
-            LoadOutcome::Corrupt { backup } => {
-                // 损坏文件保留现场，不静默覆盖。
-                let where_ = backup.as_ref().map_or_else(
-                    || "backup failed".to_string(),
-                    |p| format!("backup={}", p.display()),
-                );
-                note(&format!("config corrupted, fallback to defaults; {where_}"));
-                (Self::default(), LoadOutcome::Corrupt { backup })
-            }
-        }
-    }
-
-    /// 落盘到指定路径（原子替换：先写 `.tmp` 再改名）。
-    ///
-    /// # Errors
-    ///
-    /// 目录不可建或文件不可写时返回 [`SbError::PathNotWritable`]。
-    pub fn save_to(&self, path: &Path) -> SbResult<()> {
-        wb_shell::config_store::save_atomic(path, &self.to_json())
-    }
-}
-
-/// `0xAARRGGBB` → 不透明 sRGB（alpha 只用于 L3 悬停块，判定色恒不透明）。
+/// 随影的产品默认值：颜色自适应默认开启、采样 1 秒、亮度阈值 500‰。
+///
+/// 任务栏两位必须为 `false`：随影没有「不合并 / 隐藏标签」功能，若沿用共享
+/// 默认（`true`），运行时会把任务栏标签隐藏掉。
 #[must_use]
-pub const fn argb_to_rgba(v: i64) -> Rgba {
-    let argb = v as u32;
-    Rgba::opaque((argb >> 16) as u8, (argb >> 8) as u8, argb as u8)
+pub fn defaults() -> Settings {
+    let mut s = Settings {
+        taskbar: Taskbar {
+            unmerge: false,
+            hide_labels: false,
+        },
+        ..Settings::default()
+    };
+    s.color.set(ColorSwitch::Enabled, true);
+    s.color.set_number("color.interval", 1000);
+    s.color.set_number("color.threshold", 500);
+    s
+}
+
+/// 配置文件路径。
+#[must_use]
+pub fn path() -> PathBuf {
+    wb_shell::config_store::config_path()
+}
+
+/// 加载结果（对上层只暴露三态；旧格式迁移成功也算 [`Self::Ok`]）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadOutcome {
+    /// 没有文件（首次运行）。
+    Missing,
+    /// 读到配置；`migrated` 表示这次是从 schema 1 迁移过来的。
+    Ok {
+        /// 是否刚从旧格式迁移。
+        migrated: bool,
+    },
+    /// 内容损坏，已备份为 `.bak`。
+    Corrupt {
+        /// 备份文件路径（改名成功时）。
+        backup: Option<PathBuf>,
+    },
+}
+
+/// 从磁盘加载。旧格式（schema 1）读一次并立刻写回 schema 2。
+#[must_use]
+pub fn load() -> (Settings, LoadOutcome) {
+    load_from(&path())
+}
+
+/// 从指定路径加载（单测用，绝不碰用户真实配置）。
+fn load_from(path: &Path) -> (Settings, LoadOutcome) {
+    match wb_settings::store::load(path) {
+        wb_settings::LoadOutcome::Missing => (defaults(), LoadOutcome::Missing),
+        wb_settings::LoadOutcome::Ok(doc) => (doc.settings, LoadOutcome::Ok { migrated: false }),
+        wb_settings::LoadOutcome::Legacy(text) => match migrate_text(&text) {
+            Some(settings) => {
+                // 迁移成功立刻写回：下次启动不再走旧格式。
+                if let Err(e) = save(&settings, 1, path) {
+                    note(&format!("config migrated but save failed: {e}"));
+                }
+                (settings, LoadOutcome::Ok { migrated: true })
+            }
+            None => {
+                note("config legacy shape unreadable, fallback to defaults");
+                (
+                    defaults(),
+                    LoadOutcome::Corrupt {
+                        backup: wb_settings::store::backup(path),
+                    },
+                )
+            }
+        },
+        wb_settings::LoadOutcome::Corrupt { backup } => {
+            let where_ = backup.as_ref().map_or_else(
+                || "backup failed".to_string(),
+                |p| format!("backup={}", p.display()),
+            );
+            note(&format!("config corrupted, fallback to defaults; {where_}"));
+            (defaults(), LoadOutcome::Corrupt { backup })
+        }
+    }
+}
+
+/// 解析旧格式文本并迁移。
+fn migrate_text(text: &str) -> Option<Settings> {
+    let parsed = wb_shell::config_store::parse(text, MIN_LEGACY_COUNT, SETTING_COUNT)?;
+    Some(migrate(&parsed.values))
+}
+
+/// 旧位置数组 → 结构化设置。
+///
+/// **这是唯一一处「旧槽位 → 字段」的映射**，只在升级时跑一次；
+/// 日常读写全部走 [`Settings`] 的字段与 `ColorSettings` 的键访问器。
+#[must_use]
+pub fn migrate(values: &[i64]) -> Settings {
+    let mut s = defaults();
+    let get = |key: SettingKey| values.get(key.index()).copied();
+    let has = |key: SettingKey| values.len() > key.index();
+
+    // 布尔项。
+    for (key, switch) in [
+        (SettingKey::S01, ColorSwitch::Enabled),
+        (SettingKey::S11, ColorSwitch::Follow),
+        (SettingKey::S30, ColorSwitch::Time),
+        (SettingKey::S31, ColorSwitch::Date),
+        (SettingKey::S32, ColorSwitch::Tray),
+        (SettingKey::S33, ColorSwitch::Indicator),
+        (SettingKey::S48, ColorSwitch::RegionClock),
+        (SettingKey::S49, ColorSwitch::RegionTray),
+        (SettingKey::S50, ColorSwitch::RegionIcons),
+    ] {
+        if let Some(v) = get(key) {
+            s.color.set(switch, v != 0);
+        }
+    }
+    // 数值项（`set_number` 自带范围钳制）。
+    for (key, target) in [
+        (SettingKey::S12, "color.threshold"),
+        (SettingKey::S16, "color.interval"),
+        (SettingKey::S18, "color.smoothing"),
+        (SettingKey::S60, "color.alpha"),
+        (SettingKey::S21, "color.region-width"),
+    ] {
+        if let Some(v) = get(key) {
+            let _ = s.color.set_number(target, v);
+        }
+    }
+    // 两个下拉。
+    if let Some(v) = get(SettingKey::S47) {
+        let _ = s
+            .color
+            .set_choice("color.mode", if v == 0 { "per-region" } else { "global" });
+    }
+    if let Some(v) = get(SettingKey::S20) {
+        let _ = s.color.set_choice(
+            "color.region-anchor",
+            if v == 0 { "left" } else { "center" },
+        );
+    }
+    // 二十个分项色：旧值可能带半透明 alpha，颜色项一律收回不透明。
+    for (slot, key) in COLOR_SLOTS {
+        if let Some(v) = get(key) {
+            let _ = s
+                .color
+                .set_color(COLOR_FIELDS[slot].0, (v as u32) | 0xFF00_0000);
+        }
+    }
+    // 其余透明度。
+    for (key, target) in [
+        (SettingKey::S66, "color.bg-hover-alpha"),
+        (SettingKey::S77, "color.bg-default-alpha"),
+        (SettingKey::S78, "color.bg-selected-alpha"),
+        (SettingKey::S79, "color.bg-attention-alpha"),
+        (SettingKey::S84, "color.border-hover-alpha"),
+        (SettingKey::S85, "color.border-selected-alpha"),
+    ] {
+        if let Some(v) = get(key) {
+            let _ = s.color.set_number(target, v);
+        }
+    }
+    if let Some(v) = get(SettingKey::S80) {
+        s.color.set_border_on(v != 0);
+    }
+    // 端色：旧值可能是半透明，端色一律不透明。
+    if let Some(v) = get(SettingKey::S13) {
+        s.endpoints.custom = v != 0;
+    }
+    if let Some(v) = get(SettingKey::S14) {
+        s.endpoints.dark = (v as u32) | 0xFF00_0000;
+    }
+    if let Some(v) = get(SettingKey::S15) {
+        s.endpoints.light = (v as u32) | 0xFF00_0000;
+    }
+    // 外观。
+    if let Some(v) = get(SettingKey::S61) {
+        s.appearance.accent = v;
+    }
+    if let Some(v) = get(SettingKey::S62) {
+        s.appearance.theme = v;
+    }
+    // 应用行为。S-41 旧值三档：只有 1 表示「退出程序」，其余都按隐藏到托盘。
+    if let Some(v) = get(SettingKey::S02) {
+        s.app.autostart = v != 0;
+    }
+    if let Some(v) = get(SettingKey::S03) {
+        s.app.start_minimized = v != 0;
+    }
+    if let Some(v) = get(SettingKey::S41) {
+        s.app.close_action = i64::from(v == 1);
+    }
+    if let Some(v) = get(SettingKey::S87) {
+        s.app.tray_single = i64::from(v != 0);
+    }
+    if let Some(v) = get(SettingKey::S88) {
+        s.app.tray_double = i64::from(v != 0);
+    }
+
+    // 一次性迁移：与旧 `from_parsed` 逐条一致，判据是「缺哪个标记项」，
+    // 不能用 `len < SETTING_COUNT`，否则每次加项都会重跑、覆盖用户选择。
+    if !has(SettingKey::S83) {
+        // 悬停 70% → 50%（系统原生：未选中 50%，已选中 +20 由载荷补）。
+        let _ = s.color.set_number("color.bg-hover-alpha", 50);
+    } else if !has(SettingKey::S81) {
+        // 更老的配置：悬停 50% → 70%。
+        let _ = s.color.set_number("color.bg-hover-alpha", 70);
+    }
+    if !has(SettingKey::S82) {
+        // 选中 0% → 50%、通知 0% → 70%。
+        let _ = s.color.set_number("color.bg-selected-alpha", 50);
+        let _ = s.color.set_number("color.bg-attention-alpha", 70);
+    }
+    if !has(SettingKey::S86) && get(SettingKey::S21) == Some(50) {
+        // 图标区宽度 50% → 33%；只迁恰好等于旧默认的配置。
+        let _ = s.color.set_number("color.region-width", 33);
+    }
+    if !has(SettingKey::S87) {
+        // 旧 S-63：0 = 单击模式、1 = 双击模式。
+        let old_double = get(SettingKey::S63) == Some(1);
+        s.app.tray_single = i64::from(!old_double);
+        s.app.tray_double = i64::from(old_double);
+    }
+    s
+}
+
+/// 落盘到指定路径（原子替换：先写 `.tmp` 再改名）。
+///
+/// # Errors
+///
+/// 目录不可建或文件不可写时返回 [`SbError::PathNotWritable`]。
+pub fn save(settings: &Settings, version: u64, path: &Path) -> SbResult<()> {
+    wb_settings::store::save_atomic(path, &wb_settings::store::encode(version, settings))
 }
 
 /// 极简日志：配置加载/损坏/落盘失败都留痕，不含任何用户隐私内容。
@@ -776,478 +601,282 @@ pub fn note(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wb_recolor::settings::ColorSwitch;
 
-    #[test]
-    fn exactly_52_settings_with_unique_indices() {
-        assert_eq!(SettingKey::ALL.len(), SETTING_COUNT);
-        let mut seen = [false; SETTING_COUNT];
-        for k in SettingKey::ALL {
-            assert!(!seen[k.index()], "duplicate index for {}", k.id());
-            seen[k.index()] = true;
+    /// 旧格式的完整默认值数组：按旧 `SettingMeta` 的默认值填满 77 项。
+    fn legacy_defaults() -> Vec<i64> {
+        let mut v = vec![0i64; SETTING_COUNT];
+        v[SettingKey::S01.index()] = 1;
+        v[SettingKey::S02.index()] = 1;
+        v[SettingKey::S03.index()] = 1;
+        v[SettingKey::S12.index()] = 500;
+        v[SettingKey::S16.index()] = 1000;
+        v[SettingKey::S17.index()] = 3;
+        v[SettingKey::S18.index()] = 300;
+        v[SettingKey::S21.index()] = 33;
+        v[SettingKey::S41.index()] = 0;
+        v[SettingKey::S45.index()] = 2;
+        v[SettingKey::S48.index()] = 1;
+        v[SettingKey::S49.index()] = 1;
+        v[SettingKey::S50.index()] = 1;
+        v[SettingKey::S60.index()] = 45;
+        v[SettingKey::S61.index()] = 0;
+        v[SettingKey::S62.index()] = 0;
+        v[SettingKey::S66.index()] = 50;
+        v[SettingKey::S77.index()] = 0;
+        v[SettingKey::S78.index()] = 50;
+        v[SettingKey::S79.index()] = 70;
+        v[SettingKey::S84.index()] = 50;
+        v[SettingKey::S85.index()] = 50;
+        v[SettingKey::S87.index()] = 0;
+        v[SettingKey::S88.index()] = 1;
+        for switch in [
+            ColorSwitch::Time,
+            ColorSwitch::Date,
+            ColorSwitch::Tray,
+            ColorSwitch::Indicator,
+            ColorSwitch::Follow,
+            ColorSwitch::RegionClock,
+            ColorSwitch::RegionTray,
+            ColorSwitch::RegionIcons,
+        ] {
+            let key = match switch {
+                ColorSwitch::Follow => SettingKey::S11,
+                ColorSwitch::Time => SettingKey::S30,
+                ColorSwitch::Date => SettingKey::S31,
+                ColorSwitch::Tray => SettingKey::S32,
+                ColorSwitch::Indicator => SettingKey::S33,
+                ColorSwitch::RegionClock => SettingKey::S48,
+                ColorSwitch::RegionTray => SettingKey::S49,
+                ColorSwitch::RegionIcons => SettingKey::S50,
+                ColorSwitch::Enabled => SettingKey::S01,
+            };
+            v[key.index()] = 1;
         }
-        assert!(seen.iter().all(|&b| b));
-    }
-
-    #[test]
-    fn border_alpha_defaults_and_round_trip() {
-        let c = Config::default();
-        assert_eq!(c.get(SettingKey::S84), 50, "边框·悬停透明度默认 50%");
-        assert_eq!(c.get(SettingKey::S85), 50, "边框·选中透明度默认 50%");
-
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S84, 30));
-        assert!(c.set(SettingKey::S85, 80));
-        let back = Config::from_json(&c.to_json()).expect("落盘后必须能读回");
-        assert_eq!(back.get(SettingKey::S84), 30);
-        assert_eq!(back.get(SettingKey::S85), 80);
-
-        // 上一版配置没有这两项：尾部缺失按默认 50% 补齐。
-        let mut values: Vec<i64> = (0..SETTING_COUNT)
-            .map(|i| back.get(SettingKey::ALL[i]))
-            .collect();
-        values.truncate(SettingKey::S84.index());
-        let legacy = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let old = Config::from_json(&legacy).expect("旧文件必须能读");
-        assert_eq!(old.get(SettingKey::S84), 50);
-        assert_eq!(old.get(SettingKey::S85), 50);
-    }
-
-    #[test]
-    fn defaults_match_requirements_table() {
-        let c = Config::default();
-        assert_eq!(c.get(SettingKey::S01), 1);
-        assert_eq!(c.get(SettingKey::S02), 1, "开机自启动默认开");
-        assert_eq!(c.get(SettingKey::S03), 1);
-        assert_eq!(c.get(SettingKey::S04), 0);
-        assert_eq!(c.get(SettingKey::S12), 500);
-        assert_eq!(c.get(SettingKey::S16), 1000);
-        assert_eq!(c.get(SettingKey::S17), 3);
-        assert_eq!(c.get(SettingKey::S18), 300);
-        assert_eq!(c.get(SettingKey::S19), 0);
-        assert_eq!(c.get(SettingKey::S21), 33, "图标区宽度默认 33%");
-        assert_eq!(c.get(SettingKey::S41), 0);
-        assert_eq!(c.get(SettingKey::S45), 2);
-        assert_eq!(c.get(SettingKey::S35), 0x38FF_FFFF);
-        assert_eq!(c.get(SettingKey::S37), 0x38FF_FFFF);
-        assert_eq!(c.get(SettingKey::S61), 0, "主题色默认橙");
-        assert_eq!(c.get(SettingKey::S62), 0, "明暗默认跟随系统");
-        assert_eq!(c.get(SettingKey::S63), 0, "旧托盘动作槽位保留默认值");
-        assert_eq!(c.get(SettingKey::S87), 0, "左键单击默认无操作");
-        assert_eq!(c.get(SettingKey::S88), 1, "左键双击默认打开软件界面");
-    }
-
-    /// 托盘点击两项：新配置可往返；旧配置按 S-63 映射；越界值回默认范围。
-    #[test]
-    fn tray_click_actions_default_and_migrate_from_s63() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S87, 1));
-        assert!(c.set(SettingKey::S88, 0));
-        let back = Config::from_json(&c.to_json()).expect("落盘后必须能读回");
-        assert_eq!(back.get(SettingKey::S87), 1);
-        assert_eq!(back.get(SettingKey::S88), 0);
-
-        // 旧配置（缺 S-87/S-88）：S-63=0（单击模式）→ 单击打开 / 双击无操作。
-        let mut values: Vec<i64> = (0..SETTING_COUNT)
-            .map(|i| c.get(SettingKey::ALL[i]))
-            .collect();
-        values.truncate(SettingKey::S87.index());
-        values[SettingKey::S63.index()] = 0;
-        let json = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let legacy = Config::from_json(&json).expect("旧文件必须能读");
-        assert_eq!(legacy.get(SettingKey::S87), 1);
-        assert_eq!(legacy.get(SettingKey::S88), 0);
-
-        // S-63=1（双击模式）→ 单击无操作 / 双击打开。
-        values[SettingKey::S63.index()] = 1;
-        let json = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let legacy = Config::from_json(&json).expect("旧文件必须能读");
-        assert_eq!(legacy.get(SettingKey::S87), 0);
-        assert_eq!(legacy.get(SettingKey::S88), 1);
-
-        // 新配置里写过 S-87/S-88 后，不再受旧 S-63 值影响。
-        let mut fresh = Vec::from(values.clone());
-        fresh.push(1);
-        fresh.push(1);
-        fresh[SettingKey::S63.index()] = 1;
-        let json = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            fresh.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let parsed = Config::from_json(&json).expect("新文件必须能读");
-        assert_eq!(parsed.get(SettingKey::S87), 1);
-        assert_eq!(parsed.get(SettingKey::S88), 1);
-    }
-
-    #[test]
-    fn json_roundtrip_preserves_all_values() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S16, 2000));
-        assert!(c.set(SettingKey::S04, 2));
-        assert!(c.set(SettingKey::S61, 3));
-        assert!(c.set(SettingKey::S62, 2));
-        let text = c.to_json();
-        let parsed = Config::from_json(&text);
-        assert!(parsed.is_some(), "own JSON must parse");
-        let Some(back) = parsed else {
-            return;
-        };
-        assert_eq!(back.get(SettingKey::S16), 2000);
-        assert_eq!(back.get(SettingKey::S04), 2);
-        assert_eq!(back.get(SettingKey::S61), 3);
-        assert_eq!(back.get(SettingKey::S62), 2);
-        assert_eq!(back.get(SettingKey::S35), c.get(SettingKey::S35));
-    }
-
-    #[test]
-    fn file_declares_schema_version() {
-        let text = Config::default().to_json();
-        assert!(
-            text.starts_with("{\"schema\":1,\"version\":1,\"values\":["),
-            "落盘形态不符：{text}"
-        );
-    }
-
-    /// v1.5.6 及更早的文件没有 `"schema"` 字段，必须仍按 schema 1 读回。
-    #[test]
-    fn legacy_file_without_schema_field_is_read_as_schema_one() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S16, 2400));
-        assert!(c.set(SettingKey::S04, 2));
-        let legacy = c.to_json().replacen("{\"schema\":1,", "{", 1);
-        assert!(
-            !legacy.contains("\"schema\""),
-            "构造的旧文件不该含 schema：{legacy}"
-        );
-        let back = Config::from_json(&legacy).expect("旧文件必须能读");
-        for k in SettingKey::ALL {
-            assert_eq!(back.get(k), c.get(k), "{} 读回后不一致", k.id());
+        // 二十个分项色的默认：交替白/黑。
+        for (slot, key) in COLOR_SLOTS {
+            let argb = if slot % 2 == 0 {
+                0xFFFF_FFFF
+            } else {
+                0xFF00_0000
+            };
+            v[key.index()] = argb;
         }
+        v
     }
 
-    /// 老解析器靠 `"values"` 标记定位数组、忽略其余键；新文件多出的 `"schema"`
-    /// 不能让那段逻辑失效，否则用户降级回 v1.5.6 就读不到配置了。
+    /// 产品默认值：颜色开、1 秒采样、阈值 500‰，任务栏两位必须关。
     #[test]
-    fn file_with_schema_is_still_readable_by_legacy_parser() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S16, 2000));
-        let text = c.to_json();
-        let marker = "\"values\"";
-        let key_at = text.find(marker).expect("新格式必须仍保留 values 键");
-        let rest = &text[key_at + marker.len()..];
-        let open = rest.find('[').expect("values 必须是数组");
-        let body = &rest[open + 1..];
-        let close = body.find(']').expect("数组必须闭合");
-        let values: Vec<i64> = body[..close]
-            .split(',')
-            .map(|t| t.trim().parse::<i64>().expect("数组元素必须是整数"))
-            .collect();
-        assert_eq!(values.len(), SETTING_COUNT);
-        assert_eq!(values[SettingKey::S16.index()], 2000);
-        assert_eq!(values[SettingKey::S01.index()], c.get(SettingKey::S01));
+    fn defaults_match_product_expectations() {
+        let s = defaults();
+        assert!(s.color.get(ColorSwitch::Enabled), "颜色自适应默认开");
+        assert_eq!(s.color.number("color.interval"), Some(1000));
+        assert_eq!(s.color.number("color.threshold"), Some(500));
+        assert_eq!(s.color.number("color.smoothing"), Some(300));
+        assert_eq!(s.color.number("color.alpha"), Some(45));
+        assert_eq!(s.color.number("color.region-width"), Some(33));
+        assert!(s.app.autostart);
+        assert!(s.app.start_minimized);
+        assert_eq!(s.app.tray_single, 0, "左键单击默认无操作");
+        assert_eq!(s.app.tray_double, 1, "左键双击默认打开界面");
+        assert!(!s.taskbar.unmerge, "随影没有任务栏功能，不得隐藏标签");
+        assert!(!s.taskbar.hide_labels);
     }
 
+    /// 旧格式全量迁移：关键项逐一落位，且不丢用户改动。
     #[test]
-    fn unknown_schema_version_is_rejected_not_guessed() {
-        let text = Config::default().to_json();
-        for bad in ["\"schema\":99", "\"schema\":0"] {
-            let t = text.replacen("\"schema\":1", bad, 1);
-            assert!(Config::from_json(&t).is_none(), "未知 schema 必须拒绝：{t}");
-        }
-        assert!(
-            Config::from_json("{\"schema\":,\"values\":[1]}").is_none(),
-            "schema 不是整数时按损坏处理"
+    fn migrate_maps_every_live_slot() {
+        let mut v = legacy_defaults();
+        v[SettingKey::S16.index()] = 2000;
+        v[SettingKey::S12.index()] = 620;
+        v[SettingKey::S18.index()] = 450;
+        v[SettingKey::S60.index()] = 30;
+        v[SettingKey::S21.index()] = 60;
+        v[SettingKey::S20.index()] = 25;
+        v[SettingKey::S47.index()] = 1;
+        v[SettingKey::S52.index()] = 0xFF11_2233;
+        v[SettingKey::S76.index()] = 0xFF44_5566;
+        v[SettingKey::S66.index()] = 20;
+        v[SettingKey::S80.index()] = 1;
+        v[SettingKey::S13.index()] = 1;
+        v[SettingKey::S14.index()] = 0xFFAA_BBCC;
+        v[SettingKey::S15.index()] = 0xFF11_2233;
+        v[SettingKey::S61.index()] = 4;
+        v[SettingKey::S62.index()] = 2;
+        v[SettingKey::S02.index()] = 0;
+        v[SettingKey::S03.index()] = 0;
+        v[SettingKey::S41.index()] = 1;
+        v[SettingKey::S87.index()] = 1;
+        v[SettingKey::S88.index()] = 0;
+
+        let s = migrate(&v);
+        assert_eq!(s.color.number("color.interval"), Some(2000));
+        assert_eq!(s.color.number("color.threshold"), Some(620));
+        assert_eq!(s.color.number("color.smoothing"), Some(450));
+        assert_eq!(s.color.number("color.alpha"), Some(30));
+        assert_eq!(s.color.number("color.region-width"), Some(60));
+        assert_eq!(
+            wb_recolor::settings::choice_value(&s.color, "color.region-anchor"),
+            Some("center")
         );
+        assert_eq!(
+            wb_recolor::settings::choice_value(&s.color, "color.mode"),
+            Some("global")
+        );
+        assert_eq!(s.color.color("color.normal-on-dark"), Some(0xFF11_2233));
+        assert_eq!(
+            s.color.color("color.border-selected-on-light"),
+            Some(0xFF44_5566)
+        );
+        assert_eq!(s.color.number("color.bg-hover-alpha"), Some(20));
+        assert!(s.color.border_on());
+        assert!(s.endpoints.custom);
+        assert_eq!(s.endpoints.dark, 0xFFAA_BBCC);
+        assert_eq!(s.endpoints.light, 0xFF11_2233);
+        assert_eq!(s.appearance.accent, 4);
+        assert_eq!(s.appearance.theme, 2);
+        assert!(!s.app.autostart);
+        assert!(!s.app.start_minimized);
+        assert_eq!(s.app.close_action, 1);
+        assert_eq!(s.app.tray_single, 1);
+        assert_eq!(s.app.tray_double, 0);
+        assert_eq!(s.to_runtime_cfg().interval_ms, 2000);
     }
 
+    /// 缺项（旧版本的短数组）保持默认，不判损坏。
     #[test]
-    fn corrupt_json_is_rejected_not_panicking() {
-        assert!(Config::from_json("{ this is not json").is_none());
-        assert!(Config::from_json("{\"values\":[1,2,3]}").is_none());
-        assert!(Config::from_json("{\"version\":1,\"values\":[]}").is_none());
+    fn migrate_short_array_keeps_defaults() {
+        // 只给前三项：S-12 / S-16 / S-21 等全部缺省，应按产品默认补齐。
+        let s = migrate(&[1, 1, 1]);
+        assert!(s.color.get(ColorSwitch::Enabled));
+        assert_eq!(s.color.number("color.region-width"), Some(33));
+        assert_eq!(s.color.number("color.interval"), Some(1000));
+        assert_eq!(s.color.number("color.threshold"), Some(500));
     }
 
+    /// 一次性迁移：缺标记项时按旧版规则修正，写过之后尊重用户值。
     #[test]
-    fn sanitize_clamps_out_of_range_values() {
+    fn migrate_runs_legacy_fixups_once() {
+        // 缺 S-83：悬停回到 50%。
+        let mut v = legacy_defaults();
+        v.truncate(SettingKey::S83.index());
+        v[SettingKey::S66.index()] = 70;
+        assert_eq!(
+            migrate(&v).color.number("color.bg-hover-alpha"),
+            Some(50),
+            "缺 S-83 必须把悬停改回 50%"
+        );
+
+        // 有 S-83：用户值原样保留。
+        let mut v = legacy_defaults();
+        v[SettingKey::S66.index()] = 70;
+        assert_eq!(migrate(&v).color.number("color.bg-hover-alpha"), Some(70));
+
+        // 缺 S-86 且宽度恰好是旧默认 50：迁到 33%。
+        let mut v = legacy_defaults();
+        v.truncate(SettingKey::S86.index());
+        v[SettingKey::S21.index()] = 50;
+        assert_eq!(migrate(&v).color.number("color.region-width"), Some(33));
+        // 用户手动调过（30）的必须保留。
+        v[SettingKey::S21.index()] = 30;
+        assert_eq!(migrate(&v).color.number("color.region-width"), Some(30));
+
+        // 缺 S-87：按 S-63 映射托盘点击。
+        let mut v = legacy_defaults();
+        v.truncate(SettingKey::S87.index());
+        v[SettingKey::S63.index()] = 1;
+        let s = migrate(&v);
+        assert_eq!(s.app.tray_single, 0);
+        assert_eq!(s.app.tray_double, 1);
+    }
+
+    /// schema 2 落盘往返：文件里必须是结构化的 `settings`，不是 `values`。
+    #[test]
+    fn save_and_load_roundtrip_schema_two() {
+        let dir = unique_dir("roundtrip");
+        let path = dir.join("config.json");
+
+        let mut s = defaults();
+        s.color.set_number("color.interval", 2500);
+        s.color.set_color("color.clock-on-dark", 0xFF11_2233);
+        save(&s, 3, &path).expect("落盘必须成功");
+
+        let text = std::fs::read_to_string(&path).expect("文件可读");
+        assert!(text.contains("\"schema\":2"), "必须是 schema 2：{text}");
+        assert!(!text.contains("\"values\""), "不得再写位置数组");
+
+        let (back, outcome) = load_from(&path);
+        assert_eq!(outcome, LoadOutcome::Ok { migrated: false });
+        assert_eq!(back, s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 旧文件：读一次、迁移、立刻写回 schema 2。
+    #[test]
+    fn legacy_file_is_migrated_and_rewritten() {
+        let dir = unique_dir("legacy");
+        let path = dir.join("config.json");
+        let values = legacy_defaults();
         let text = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            vec!["999999"; SETTING_COUNT].join(",")
-        );
-        let parsed = Config::from_json(&text);
-        assert!(parsed.is_some(), "structure valid");
-        let Some(c) = parsed else {
-            return;
-        };
-        for k in SettingKey::ALL {
-            let m = k.meta();
-            let v = c.get(k);
-            match m.kind {
-                ControlKind::Slider | ControlKind::Dropdown => {
-                    assert!(v >= m.min && v <= m.max, "{} out of range: {v}", k.id());
-                }
-                ControlKind::Toggle => assert!(v == 0 || v == 1),
-                _ => {}
-            }
-        }
-    }
-
-    #[test]
-    fn set_bumps_version_only_on_real_change() {
-        let mut c = Config::default();
-        let v = c.version();
-        assert!(!c.set(SettingKey::S01, 1));
-        assert_eq!(c.version(), v);
-        assert!(c.set(SettingKey::S01, 0));
-        assert_eq!(c.version(), v + 1);
-    }
-
-    #[test]
-    fn color_field_never_allows_fully_transparent() {
-        let m = SettingKey::S14.meta();
-        assert_eq!(m.clamp(0x00FF_FFFF), 0x01FF_FFFF);
-        assert_eq!(m.clamp(0xFFFF_FFFF), 0xFFFF_FFFF);
-    }
-
-    #[test]
-    fn end_colours_are_forced_opaque_but_fill_colours_keep_alpha() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S14, 0x8012_3456));
-        assert_eq!(
-            c.get(SettingKey::S14),
-            0xFF12_3456,
-            "端色 alpha 必须收回 0xFF"
-        );
-        assert!(c.set(SettingKey::S15, 0x8011_2233));
-        assert_eq!(c.get(SettingKey::S15), 0xFF11_2233);
-        // alpha=0 的输入先被 clamp 抬到 1，再被规范化为 0xFF
-        assert!(c.set(SettingKey::S15, 0x0011_2234));
-        assert_eq!(c.get(SettingKey::S15), 0xFF11_2234);
-        // S-35/S-37 的 alpha 有实际语义（默认 0x38），不能被抹平
-        assert!(!c.set(SettingKey::S35, 0x38FF_FFFF), "同值不应抖动");
-        assert_eq!(c.get(SettingKey::S35), 0x38FF_FFFF);
-        assert!(c.set(SettingKey::S35, 0x38E5_484D));
-        assert_eq!(c.get(SettingKey::S35), 0x38E5_484D);
-        assert!(c.set(SettingKey::S37, 0x20E5_484D));
-        assert_eq!(c.get(SettingKey::S37), 0x20E5_484D);
-        // 加载路径同样规范化：手改 config.json 写了半透明端色也收得回来
-        let mut d = Config::default();
-        d.values[SettingKey::S14.index()] = 0x8012_3456;
-        d.values[SettingKey::S35.index()] = 0x38FF_FFFF;
-        d.sanitize();
-        assert_eq!(d.get(SettingKey::S14), 0xFF12_3456);
-        assert_eq!(d.get(SettingKey::S35), 0x38FF_FFFF);
-    }
-
-    #[test]
-    fn changing_end_colour_switches_strategy_to_custom() {
-        let mut c = Config::default();
-        assert_eq!(c.get(SettingKey::S13), 0);
-        assert!(c.set(SettingKey::S14, 0x8012_3456));
-        assert_eq!(
-            c.get(SettingKey::S13),
-            1,
-            "端色改动必须把颜色策略切到自定义"
-        );
-        // 值没变就不该动 S-13（避免用户什么都没改却被切策略）
-        let mut d = Config::default();
-        assert!(!d.set(SettingKey::S14, 0xFFFF_FFFF));
-        assert_eq!(d.get(SettingKey::S13), 0);
-    }
-
-    #[test]
-    fn argb_to_rgba_always_drops_alpha() {
-        assert_eq!(argb_to_rgba(0x8012_3456).a, 255);
-        assert_eq!(argb_to_rgba(0x8012_3456), Rgba::opaque(0x12, 0x34, 0x56));
-    }
-
-    /// S-21 的宽度范围与栏匠同一口径（0~100，默认 50）。
-    #[test]
-    fn region_width_uses_shared_range() {
-        let m = SettingKey::S21.meta();
-        assert_eq!((m.min, m.max), (0, 100));
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S21, 120));
-        assert_eq!(c.get(SettingKey::S21), 100);
-        assert!(c.set(SettingKey::S21, 0));
-        assert_eq!(c.get(SettingKey::S21), 0);
-    }
-
-    /// 新增的 S-62 追加在末尾：旧 50 项文件（含 S-61）的每一项都必须保持不变。
-    #[test]
-    fn legacy_50_item_file_keeps_every_old_value() {
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S16, 2400));
-        assert!(c.set(SettingKey::S60, 70));
-        assert!(c.set(SettingKey::S61, 2));
-        let full = c.to_json();
-        // 把 S-62 那一位删掉，模拟 C 组时的 50 项文件。
-        let marker = "\"values\"";
-        let key_at = full.find(marker).expect("values");
-        let open =
-            key_at + marker.len() + full[key_at + marker.len()..].find('[').expect("open") + 1;
-        let close = open + full[open..].find(']').expect("close");
-        let mut values: Vec<i64> = full[open..close]
-            .split(',')
-            .map(|t| t.trim().parse().expect("int"))
-            .collect();
-        values.truncate(SETTING_COUNT - 1);
-        let legacy = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
+            "{{\"schema\":1,\"version\":3,\"values\":[{}]}}\n",
             values
                 .iter()
                 .map(i64::to_string)
                 .collect::<Vec<_>>()
                 .join(",")
         );
-        let back = Config::from_json(&legacy).expect("50 项旧文件必须能读");
-        assert_eq!(back.get(SettingKey::S16), 2400);
-        assert_eq!(back.get(SettingKey::S60), 70);
-        assert_eq!(back.get(SettingKey::S61), 2, "旧主题色必须原样保留");
-        assert_eq!(back.get(SettingKey::S62), 0, "缺项取默认跟随系统");
-    }
-
-    /// 悬停透明度迁移：上一轮把它改成了 70%，这一轮迁回 50%。
-    ///
-    /// 系统原生其实分两种：悬停在未选中图标上 50%，悬停在已选中图标上 70%；
-    /// 那 20 个百分点由载荷在运行时补，所以配置里存的"基础值"应该是 50%。
-    #[test]
-    fn hover_alpha_migrates_back_to_50_once() {
-        fn build(c: &mut Config, cut: usize) -> String {
-            let values: Vec<i64> = (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
-            let head = &values[..cut];
-            format!(
-                "{{\"version\":1,\"values\":[{}]}}",
-                head.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-            )
-        }
-
-        // 场景 1：很老的文件（连 S-81 标记都没有）。它会被 7.8 那条迁到 70，
-        // 紧接着又被本轮这条覆盖成 50——最终落在 50%。
-        // 默认值本来就是 50，这里不需要 set（改成本值会返回 false，那是"没变化"）。
-        let mut c = Config::default();
-        let legacy = build(&mut c, SettingKey::S81.index());
-        let back = Config::from_json(&legacy).expect("旧文件必须能读");
-        assert_eq!(back.get(SettingKey::S66), 50, "两个标记都缺时最终是 50%");
-
-        // 场景 2：上一轮迁过（有 S-81、缺 S-83），文件里存的是 70% → 迁回 50%。
-        // 截断位置按标记项下标算，不能用 SETTING_COUNT - 1：每加一个标记项数就变。
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S66, 70));
-        let legacy = build(&mut c, SettingKey::S83.index());
-        let back = Config::from_json(&legacy).expect("旧文件必须能读");
-        assert_eq!(back.get(SettingKey::S66), 50, "70% 迁回系统原生基础值 50%");
-
-        // 场景 3：迁完之后用户主动调回 70%，再次加载必须保持 70%。
-        let mut saved: Vec<i64> =
-            (0..SETTING_COUNT).map(|i| back.get(SettingKey::ALL[i])).collect();
-        saved[SettingKey::S66.index()] = 70;
-        let text = format!(
-            "{{\"schema\":1,\"version\":1,\"values\":[{}]}}",
-            saved.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
-        assert_eq!(parsed.get(SettingKey::S66), 70, "写过标记后尊重用户的 70%");
-    }
-
-    /// 选中/通知透明度迁移：随影这两项一直是 0%（不可见），一次换成 50% / 70%。
-    #[test]
-    fn selected_and_attention_alpha_migrate_to_defaults_once() {
-        // 迁移前的文件：截到 S-82 之前（没有标记），三项透明度都是 0。
-        let mut c = Config::default();
-        for k in [SettingKey::S77, SettingKey::S78, SettingKey::S79] {
-            // `set` 返回"有没有变化"，默认本来就是 0 的项会返回 false，不能用它断言。
-            let _ = c.set(k, 0);
-        }
-        let mut values: Vec<i64> = (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
-        values.truncate(SettingKey::S82.index());
-        let legacy = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-
-        let back = Config::from_json(&legacy).expect("旧文件必须能读");
-        assert_eq!(back.get(SettingKey::S77), 0, "默认态仍与系统一致（透明）");
-        assert_eq!(back.get(SettingKey::S78), 50, "选中迁到系统原生 50%");
-        assert_eq!(back.get(SettingKey::S79), 70, "通知迁到默认 70%");
-
-        // 迁移后用户主动把通知调回 0，再次加载必须保持 0。
-        let mut saved: Vec<i64> =
-            (0..SETTING_COUNT).map(|i| back.get(SettingKey::ALL[i])).collect();
-        saved[SettingKey::S79.index()] = 0;
-        let text = format!(
-            "{{\"schema\":1,\"version\":1,\"values\":[{}]}}",
-            saved.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
-        assert_eq!(parsed.get(SettingKey::S79), 0, "写过标记后尊重用户的 0%");
-    }
-
-    /// 图标区宽度迁移：老配置（缺 S-86）里的 50 迁到 33；写过标记后尊重用户选择。
-    #[test]
-    fn region_width_migrates_to_33_once() {
-        // 迁移前的文件：截到 S-86 之前（没有标记），宽度存的是旧默认 50。
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S21, 50));
-        let mut values: Vec<i64> =
-            (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
-        values.truncate(SettingKey::S86.index());
-        let legacy = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let back = Config::from_json(&legacy).expect("旧文件必须能读");
-        assert_eq!(back.get(SettingKey::S21), 33, "旧默认 50 迁到 33");
-
-        // 用户手动调过的 30 不能被迁移覆盖（真机实测存在这种配置）。
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S21, 30));
-        let mut own: Vec<i64> =
-            (0..SETTING_COUNT).map(|i| c.get(SettingKey::ALL[i])).collect();
-        own.truncate(SettingKey::S86.index());
-        let legacy = format!(
-            "{{\"version\":1,\"values\":[{}]}}",
-            own.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let kept = Config::from_json(&legacy).expect("旧文件必须能读");
-        assert_eq!(kept.get(SettingKey::S21), 30, "用户手动值 30 必须保留");
-
-        // 迁完之后用户主动拖到 50，再次加载必须保持 50。
-        let mut saved: Vec<i64> =
-            (0..SETTING_COUNT).map(|i| back.get(SettingKey::ALL[i])).collect();
-        saved[SettingKey::S21.index()] = 50;
-        let text = format!(
-            "{{\"schema\":1,\"version\":1,\"values\":[{}]}}",
-            saved.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        );
-        let parsed = Config::from_json(&text).expect("迁移后的文件必须能读");
-        assert_eq!(parsed.get(SettingKey::S21), 50, "写过标记后尊重用户的 50%");
-    }
-
-    #[test]
-    fn save_to_then_load_roundtrip() {
-        let dir = std::env::temp_dir().join(format!(
-            "shadebar-cfg-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
         std::fs::create_dir_all(&dir).expect("建临时目录");
-        let path = dir.join("config.json");
-        let mut c = Config::default();
-        assert!(c.set(SettingKey::S61, 2));
-        c.save_to(&path).expect("落盘");
-        let text = std::fs::read_to_string(&path).expect("读回");
-        let back = Config::from_json(&text).expect("解析");
-        assert_eq!(back.get(SettingKey::S61), 2);
+        std::fs::write(&path, &text).expect("写旧配置");
+
+        let (settings, outcome) = load_from(&path);
+        assert_eq!(outcome, LoadOutcome::Ok { migrated: true });
+        assert!(settings.color.get(ColorSwitch::Enabled));
+
+        let rewritten = std::fs::read_to_string(&path).expect("文件可读");
+        assert!(
+            rewritten.contains("\"schema\":2"),
+            "迁移后必须写回 schema 2：{rewritten}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 坏文件：备份为 `.bak`，用默认值启动，不崩溃。
+    #[test]
+    fn corrupt_file_falls_back_and_backs_up() {
+        let dir = unique_dir("corrupt");
+        let path = dir.join("config.json");
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        std::fs::write(&path, "{ not json").expect("写坏配置");
+
+        let (settings, outcome) = load_from(&path);
+        assert_eq!(settings, defaults());
+        let LoadOutcome::Corrupt { backup } = outcome else {
+            panic!("必须报损坏");
+        };
+        assert!(backup.expect("必须留备份").exists());
+        assert!(!path.exists(), "原文件必须已改名");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 旧槽位下标表必须自洽：77 项、无重复。
+    #[test]
+    fn setting_key_indices_are_unique_and_dense() {
+        assert_eq!(SettingKey::ALL.len(), SETTING_COUNT);
+        let mut seen = [false; SETTING_COUNT];
+        for key in SettingKey::ALL {
+            assert!(!seen[key.index()], "重复下标：{}", key.id());
+            seen[key.index()] = true;
+        }
+        assert!(seen.iter().all(|&b| b));
+    }
+
+    fn unique_dir(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        std::env::temp_dir().join(format!(
+            "shadebar-config-{name}-{}-{nanos}",
+            std::process::id()
+        ))
     }
 }

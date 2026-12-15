@@ -45,15 +45,13 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::HWND;
 
 use wb_core::identity::{self, ProductIdentity, SHADEBAR};
+use wb_settings::Settings;
 use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
-use wb_shell::tray::{
-    is_left_double_click, tray_click_plan, TrayClickPlan, TRAY_RBUTTONUP,
-};
-use wb_shell::{config_store, logging, session};
+use wb_shell::tray::{is_left_double_click, tray_click_plan, TrayClickPlan, TRAY_RBUTTONUP};
+use wb_shell::{logging, session};
 use wb_ui::{Window, WindowSpec};
 
-use crate::config::SettingKey;
 use crate::ipc_server::MAIN_WINDOW_CLASS;
 use crate::tray::{TrayIcon, MENU_EXIT, MENU_MAIN, MENU_OPEN, MENU_VERSION};
 
@@ -183,7 +181,7 @@ struct App {
 impl App {
     /// 加载配置、写启动日志。此时还没有窗口。
     fn start(id: &'static ProductIdentity) -> Self {
-        let (cfg, outcome) = config::Config::load();
+        let (cfg, outcome) = config::load();
         let app = Self {
             id,
             hwnd: None,
@@ -192,7 +190,7 @@ impl App {
             window: None,
             single_click_pending: false,
         };
-        if let config_store::LoadOutcome::Corrupt { backup } = outcome {
+        if let config::LoadOutcome::Corrupt { backup } = outcome {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
             app.note(
                 "配置",
@@ -404,7 +402,7 @@ impl App {
         if tray.is_added() {
             self.tray = Some(tray);
             self.note("托盘", "图标已挂载");
-            if self.lock().settings.get(SettingKey::S02) == 0 {
+            if !self.lock().settings.app.autostart {
                 TrayIcon::show_balloon(hwnd);
             }
         } else {
@@ -464,7 +462,7 @@ fn print_usage(id: &ProductIdentity) -> ExitCode {
 fn print_status(id: &ProductIdentity) -> ExitCode {
     // 先按真实策略定位数据目录（含首次启动的旧目录清理），再读配置。
     let dir = storage::prepare();
-    let (cfg, _) = config::Config::load();
+    let (cfg, _) = config::load();
     for line in status_lines(id, &dir.display().to_string(), &cfg) {
         println!("{line}");
     }
@@ -472,7 +470,7 @@ fn print_status(id: &ProductIdentity) -> ExitCode {
 }
 
 /// `--status` 的输出行。纯函数，便于单测锁死格式。
-fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &config::Config) -> Vec<String> {
+fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &Settings) -> Vec<String> {
     vec![
         format!("产品        : {}", id.full_name()),
         format!("版本        : v{VERSION}"),
@@ -482,7 +480,7 @@ fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &config::Config) -> V
         format!("激活管道    : {}", id.activate_pipe),
         format!(
             "着色        : 总开关={}",
-            on_off_text(cfg.get(SettingKey::S01) != 0)
+            on_off_text(cfg.color.get(wb_recolor::settings::ColorSwitch::Enabled))
         ),
     ]
 }
@@ -677,7 +675,7 @@ mod tests {
     /// `--status` 必须能答出"我是谁、数据在哪、着色开没开"。
     #[test]
     fn status_lines_expose_identity_and_data_dir() {
-        let cfg = config::Config::default();
+        let cfg = config::defaults();
         let lines = status_lines(&SHADEBAR, "C:\\ShadeBar", &cfg);
         assert!(lines.iter().any(|l| l.contains(&SHADEBAR.full_name())));
         assert!(lines.iter().any(|l| l.contains("C:\\ShadeBar\\")));
