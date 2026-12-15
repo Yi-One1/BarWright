@@ -12,6 +12,9 @@ publish.workspace = true
 
 [dependencies]
 wb-core = { path = "../wb-core" }
+# 设置契约的序列化：schema 2 的 config.json 用语义字段名存 ColorSettings。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # 与其余 crate 锁同一版本（=0.58.0，升级须单独 PR + 回归体积）。
 # 着色采样需要：Gdi（BitBlt / DIB）与 Foundation（HWND）。

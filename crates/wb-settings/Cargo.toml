@@ -1,0 +1,18 @@
+[package]
+name = "wb-settings"
+description = "栏匠家族共享配置模型：Schema 2 结构化设置（两个产品同一份结构与序列化）"
+# 继承 workspace 版本：内部库版本，不是任何产品的对外版本。
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+wb-core = { path = "../wb-core" }
+# 颜色自适应的设置契约（ColorSettings 及其 serde 实现）。
+wb-recolor = { path = "../wb-recolor" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

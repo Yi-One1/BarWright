@@ -1081,7 +1081,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 6,
+            // 亮度阈值与平滑系数不在这一节的模型里（见各自的构建路径）。
+            SLIDER_FIELDS.len() - 2 + COLOR_COUNT + 2 + 6,
             "全部滑块（含配色行内透明度）+ 二十个分项色 + 两个着色下拉 + 关窗/托盘左键两项/数据目录/主题/强调色"
         );
     }

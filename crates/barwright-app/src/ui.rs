@@ -1311,7 +1311,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 6,
+            // 亮度阈值与平滑系数只在随影显示，栏匠不画这两项。
+            SLIDER_FIELDS.len() - 2 + COLOR_COUNT + 2 + 6,
             "字段数量 = 全部滑块（含配色行内透明度）+ 二十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 左键单击/双击托盘图标 + 数据目录"
         );
     }

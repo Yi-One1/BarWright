@@ -268,22 +268,33 @@ pub const BG_ALPHA_DEFAULT: i64 = 0;
 
 /// 界面上真正显示的滑块。
 ///
-/// **亮度阈值与平滑系数不在这里**（用户明确"看不懂、不要显示"）：它们是判定
-/// 内部的调参旋钮，默认值已经适配绝大多数壁纸，露出来只会让人以为必须调。
-/// 值仍然落盘、仍然参与换算——隐藏的是入口，不是能力。
-///
 /// 采样间隔留下：它对应一个用户能理解的问题——"多久看一次壁纸"。
+/// 亮度阈值与平滑系数是判定内部的调参旋钮：栏匠不显示，随影显示。
+/// 两项都放在这里，`set_number` / 序列化因此自动认得它们；
+/// 显示与否由产品侧的清单决定（同一份设置契约，两种界面）。
 ///
 /// 六个不透明度项分别点明作用对象：`default_alpha` / `hover_alpha` /
 /// `selected_alpha` / `attention_alpha` 作用于对应状态的图标背景，
 /// `border_hover_alpha` / `border_selected_alpha` 作用于图标边框。
 /// 它们在界面上不单独成行，而是挂在各自配色行里（见 [`COLOR_PAIRS`] 的 `alpha`）。
-pub const SLIDER_FIELDS: [NumberSpec; 9] = [
+pub const SLIDER_FIELDS: [NumberSpec; 11] = [
     NumberSpec {
         key: "color.interval",
         title: "采样间隔",
         target: NumberTarget::Slot(N_INTERVAL),
         unit: "s",
+    },
+    NumberSpec {
+        key: "color.threshold",
+        title: "亮度阈值",
+        target: NumberTarget::Slot(N_THRESHOLD),
+        unit: "‰",
+    },
+    NumberSpec {
+        key: "color.smoothing",
+        title: "平滑系数",
+        target: NumberTarget::Slot(N_EWMA),
+        unit: "‰",
     },
     NumberSpec {
         key: "color.bg-default-alpha",
@@ -908,6 +919,123 @@ fn argb_to_rgba(argb: u32) -> Rgba {
     }
 }
 
+// ---------------------------------------------------------------------------
+// schema 2：结构化序列化（一份实现，两个产品共用）
+// ---------------------------------------------------------------------------
+//
+// 字段名 = 稳定键去掉 `color.` 前缀；遍历 `ColorSwitch::ALL` / `SLIDER_FIELDS`
+// / `COLOR_FIELDS` 生成，新增设置项时序列化自动跟上，不需要再维护一张表。
+// 落盘形态是平铺对象，示例：
+//
+// ```json
+// "color": { "enabled": true, "interval": 1000, "mode": "per-region",
+//            "normal-on-dark": "#FFFFFFFF", "border-on": false, ... }
+// ```
+
+use serde::ser::SerializeMap as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// 两个下拉的字段名（完整键见 [`CHOICE_FIELDS`]）。
+const ANCHOR_FIELD: &str = "region-anchor";
+const MODE_FIELD: &str = "mode";
+
+/// 稳定键 → 配置字段名（去掉 `color.` 前缀）。
+fn short_key(key: &str) -> &str {
+    key.strip_prefix("color.").unwrap_or(key)
+}
+
+/// `#AARRGGBB` / `#RRGGBB` → `0xAARRGGBB`；无法解析返回 `None`。
+fn parse_argb(text: &str) -> Option<u32> {
+    let hex = text.strip_prefix('#')?;
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    match hex.len() {
+        6 => Some(0xFF00_0000 | value),
+        8 => Some(value),
+        _ => None,
+    }
+}
+
+impl Serialize for ColorSettings {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        for switch in ColorSwitch::ALL {
+            map.serialize_entry(short_key(switch.key()), &self.get(switch))?;
+        }
+        for spec in SLIDER_FIELDS {
+            let value = match spec.target {
+                NumberTarget::Slot(slot) => self.numbers[slot],
+                NumberTarget::HoverAlpha => self.hover_alpha,
+                NumberTarget::DefaultAlpha => self.default_alpha,
+                NumberTarget::SelectedAlpha => self.selected_alpha,
+                NumberTarget::AttentionAlpha => self.attention_alpha,
+                NumberTarget::BorderHoverAlpha => self.border_hover_alpha,
+                NumberTarget::BorderSelectedAlpha => self.border_selected_alpha,
+            };
+            map.serialize_entry(short_key(spec.key), &value)?;
+        }
+        map.serialize_entry(
+            ANCHOR_FIELD,
+            if self.numbers[N_ANCHOR] == 1 {
+                "center"
+            } else {
+                "left"
+            },
+        )?;
+        map.serialize_entry(
+            MODE_FIELD,
+            if self.mode == 1 { "global" } else { "per-region" },
+        )?;
+        for (index, (key, _)) in COLOR_FIELDS.iter().enumerate() {
+            map.serialize_entry(short_key(key), &format!("#{:08X}", self.colors[index]))?;
+        }
+        map.serialize_entry("border-on", &self.border_on)?;
+        map.serialize_entry("bg-on", &self.bg_on)?;
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for ColorSettings {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // 宽松读取：未知字段忽略、类型不对的字段跳过（保持默认），
+        // 手工改坏的单个值不该让整份配置作废。
+        let raw = std::collections::BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+        let mut out = Self::default();
+        for (field, value) in &raw {
+            let full = format!("color.{field}");
+            if let Some(switch) = ColorSwitch::from_key(&full) {
+                if let Some(on) = value.as_bool() {
+                    out.set(switch, on);
+                }
+                continue;
+            }
+            if let Some(number) = value.as_i64() {
+                let _ = out.set_number(&full, number);
+                continue;
+            }
+            if let Some(text) = value.as_str() {
+                if field == MODE_FIELD || field == ANCHOR_FIELD {
+                    let _ = out.set_choice(&full, text);
+                } else if let Some(argb) = parse_argb(text) {
+                    let _ = out.set_color(&full, argb);
+                }
+                continue;
+            }
+            if let Some(on) = value.as_bool() {
+                match field.as_str() {
+                    "border-on" => {
+                        out.set_border_on(on);
+                    }
+                    "bg-on" => {
+                        out.set_bg_on(on);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1068,9 +1196,11 @@ mod tests {
         // 值没变时返回 false（调用方据此跳过落盘）。
         assert_eq!(s.set_number("color.alpha", 0), Some(false));
 
-        // 已从界面移除的两项不再是合法滑块键：拒绝，而不是"用默认值凑合"。
-        assert_eq!(s.set_number("color.threshold", 700), None);
-        assert_eq!(s.number("color.ewma"), None);
+        // 已从界面移除的两项现在只由产品决定显示与否，读写本身必须可用。
+        assert_eq!(s.set_number("color.threshold", 700), Some(true));
+        assert_eq!(s.number("color.threshold"), Some(700));
+        assert_eq!(s.set_number("color.smoothing", 400), Some(true));
+        assert_eq!(s.number("color.smoothing"), Some(400));
 
         // 从越界的落盘值读回来也要夹。
         let mut values = ColorSettings::default().to_values();
@@ -1182,5 +1312,84 @@ mod tests {
             ColorSettings::default().to_runtime_cfg(),
             "旧值不得再影响运行时策略"
         );
+    }
+
+    /// schema 2 往返必须覆盖每一类值：开关、显示滑块、隐藏滑块、两个下拉、
+    /// 二十个颜色、六透明度、两个总开关。
+    #[test]
+    fn serde_roundtrip_covers_every_value_kind() {
+        let mut s = ColorSettings::default();
+        s.set(ColorSwitch::Enabled, true);
+        s.set(ColorSwitch::RegionTray, false);
+        s.set_number("color.interval", 1200);
+        s.set_number("color.alpha", 30);
+        s.set_number("color.region-width", 60);
+        s.set_number("color.bg-attention-alpha", 80);
+        s.numbers[N_THRESHOLD] = 620;
+        s.numbers[N_EWMA] = 250;
+        s.set_choice("color.mode", "global");
+        s.set_choice("color.region-anchor", "center");
+        s.set_color("color.clock-on-dark", 0xFF11_2233);
+        s.set_color("color.normal-on-light", 0xFF44_5566);
+        s.set_border_on(true);
+
+        let text = serde_json::to_string(&s).expect("序列化必须成功");
+        let back: ColorSettings = serde_json::from_str(&text).expect("反序列化必须成功");
+        assert_eq!(back, s, "往返后设置漂移：{text}");
+    }
+
+    /// 缺字段按字段默认值处理，不把整份配置判坏。
+    #[test]
+    fn serde_missing_fields_use_defaults() {
+        let s: ColorSettings =
+            serde_json::from_str(r#"{"enabled":true}"#).expect("缺字段必须可读");
+        assert!(s.get(ColorSwitch::Enabled));
+        assert!(s.get(ColorSwitch::RegionClock), "缺项保持默认（开）");
+        assert_eq!(s.number("color.interval"), Some(500));
+    }
+
+    /// 未知字段、类型不对的单值都跳过，其余照常读。
+    #[test]
+    fn serde_ignores_unknown_and_bad_values() {
+        let s: ColorSettings = serde_json::from_str(
+            r#"{"enabled":"yes","interval":"fast","future-field":123,"alpha":50}"#,
+        )
+        .expect("宽松读取必须成功");
+        assert!(!s.get(ColorSwitch::Enabled), "类型不对时保持默认");
+        assert_eq!(s.number("color.interval"), Some(500));
+        assert_eq!(s.number("color.alpha"), Some(50), "合法项照常读");
+    }
+
+    /// 颜色接受 `#RRGGBB`（补不透明）与 `#AARRGGBB`。
+    #[test]
+    fn serde_accepts_both_hex_forms() {
+        let s: ColorSettings = serde_json::from_str(
+            r##"{"normal-on-dark":"#112233","normal-on-light":"#80112233"}"##,
+        )
+        .expect("颜色必须可读");
+        assert_eq!(s.color("color.normal-on-dark"), Some(0xFF11_2233));
+        assert_eq!(s.color("color.normal-on-light"), Some(0x8011_2233));
+    }
+
+    /// 配置字段名必须与稳定键一致：改名等于打断兼容，测试提前拦住。
+    #[test]
+    fn serde_field_names_match_stable_keys() {
+        assert_eq!(
+            format!("color.{MODE_FIELD}"),
+            CHOICE_FIELDS[0].0,
+            "mode 字段名与下拉键必须一致"
+        );
+        assert_eq!(
+            format!("color.{ANCHOR_FIELD}"),
+            CHOICE_FIELDS[1].0,
+            "anchor 字段名与下拉键必须一致"
+        );
+        for spec in SLIDER_FIELDS {
+            assert!(
+                spec.key.starts_with("color."),
+                "滑块键必须带 color. 前缀：{}",
+                spec.key
+            );
+        }
     }
 }

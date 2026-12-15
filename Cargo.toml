@@ -18,6 +18,7 @@ members = [
     "crates/wb-core",
     "crates/wb-shell",
     "crates/wb-recolor",
+    "crates/wb-settings",
     "crates/wb-glom",
     "crates/wb-ui",
     "crates/shadebar-app",
