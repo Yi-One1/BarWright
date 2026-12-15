@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.15.0 已发布；当前分支开发中：关闭窗口即销毁 WebView2、重开还原页面/节/窗口几何，未发版）。
+> 最后更新：2026-12-16（v1.16.0 已通过验收并发布；本文件已按收尾口径整理）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -9,16 +9,15 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.15.0**（MINOR：托盘左键单击/双击独立设置、记住上次界面、窗口层恢复 Tauri 2 + WebView2、注入载荷改为 Rust cdylib）。
-  **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.15.0`，
-  Release 文案见 `docs/release-notes-v1.15.0.md`；上一个已发布版本是 1.14.1（原生窗口试验版，已撤回）。
-  当前分支另有一批**未发版**改动（关闭窗口即销毁 WebView2、重开还原页面/节/窗口几何），版本号与 CHANGELOG 待收尾时定。
-- 测试基线（2026-12-15 实测，含本批未发版改动）：
+- 版本：**1.16.0**（MINOR：配置层升级为结构化 schema 2、关闭窗口即销毁 WebView2 并重开还原）。
+  **2026-12-16 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.16.0`，Release 文案写在 GitHub Release；
+  上一个已发布版本是 1.15.0（1.14.x 原生窗口试验版已撤回）。
+- 测试基线（2026-12-16 实测）：
   - `cargo test --release --workspace` = **436 passed / 0 failed / 1 ignored**（含 `shadebar-inject` 载荷 10 项）
   - `cargo test --profile release-inject -p shadebar-inject` = **10 passed**
   - `npm test`（`crates/wb-ui/ui`）= **48 passed / 7 个文件**（字号、排版预算、几何、颜色、光标、主题观感、初始视图七份契约）
   - `python tools/check_author_name.py`、`python tools/check_release_naming.py` = 通过
-- 开发中（未发版，2026-12-15）：
+- 本版内容（已并入 1.16.0）：
   - 关闭窗口即销毁窗口，WebView2 进程随之退出、内存释放；进程退回托盘，重开时在原线程按需重建（决策 37）。
   - 重开还原上次关闭前的页面 + 所在节 + 窗口大小/位置/最大化；重启软件回默认主界面、880×620 居中。
   - 窗口以隐藏态建出、前端首次读到模型再显示（5 秒兜底），避免 WebView2 加载期白底。
@@ -34,7 +33,7 @@
     ③**随影「恢复默认设置」漏颜色**——`COLOR_SECTION_KEYS` 只列了旧槽位 S-16~S-22 / S-30~S-37，
     没列界面真正读写的 S-52~S-60 / S-64~S-80 / S-84~S-85，导致暗底/亮底颜色与透明度不重置；
     补齐 54 项并加断言（栏匠走整体 `settings.color` 替换，无此问题）。
-- 开发中（未发版，2026-12-15 起）：**配置层升级到 schema 2**（已完成，三组提交）
+- **配置层升级到 schema 2**（组 1–3，已并入本版）：两产品共用一份设置模型。
   - 新增 `crates/wb-settings`：`Settings { color, endpoints, appearance, app, taskbar }`，
     两个产品共用同一份结构、序列化、默认值与 `to_runtime_cfg()`；
     `ColorSettings` 的 serde 实现按稳定键生成字段名（无手写"第 N 项"表）。
@@ -55,15 +54,13 @@
   - `wb-shell::config_store` 同步瘦身：只留旧格式只读解析（`parse`）与数据目录路径，
     删掉 `encode` / `save_atomic` / `load` / `LoadOutcome` 与 `SCHEMA_VERSION`——
     落盘只剩 `wb_settings::store` 一份。
-  - 提交：`crates/wb-settings` 共享模型、随影接入、栏匠接入（三个本地 commit，未 push）。
-- 本版内容（已并入 v1.15.0）：
-  - 【设置>通用】删除「托盘左键动作」，新增「左键单击托盘图标」「左键双击托盘图标」两项（选项：无操作 / 打开软件界面；默认单击无操作、双击打开；不加小字提示；旧配置按原选择迁移）。
-  - 「打开软件界面」记住上次关闭前的界面（页面 + 所在节）；重启软件默认主界面。
-  - 项目署名统一为「毅One」（Cargo / LICENSE / 两产品 exe CompanyName / 安装器 Publisher / 工具头；不改应用 ID、GitHub 链接、需求文档已有作者列与历史文档）。
-  - `docs/01-requirements.md` 升到 1.9（CR-09）：同步 S-87/S-88、FR-05/FR-07/FR-14/FR-44/NFR-06/NFR-10/A-04/A-05/A-27/T04.3/T04.5 口径；`docs/images/barwright-main.png` 更新为 1.13.5 界面。
-  - 注入载荷由 C++ 改为 Rust cdylib（`crates/shadebar-inject`）；原生 Rust 窗口改造已回退，界面保持 Tauri 2 + WebView2（见 §8C / §8D）。
-- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.15.0 实跑）；
+  - 提交：`2451b72` 共享模型、`6b8b1c0` 随影接入、`12c40a8` 栏匠接入、`9df1575` 文档与 wb-shell 瘦身。
+- 上一版 1.15.0：托盘单击/双击独立设置、记住上次界面、窗口层恢复 Tauri 2 + WebView2、注入载荷改 Rust cdylib；细节见 `CHANGELOG.md`。
+- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（**2026-12-16 两产品 1.16.0 实跑**）；
   `payload/build.sh` 编译通过。
+- 下一步（1.16.0 之后）：
+  - 无阻塞项。候选：Win10 兼容性验证（目前只在 Win11 26H2 实测）、多显示器支持（当前只跟主屏）。
+  - `wb-recolor` 与 `shadebar-inject` 有历史 clippy 告警，全仓 `-D warnings` 仍会红；只对改动 crate 单独跑。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 24.22.1 / npm 12.2.3。
 - 发布资产命名（**1.13.5 起**）：本地 `dist\` 用中文名
   `栏匠BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`（随影同理）；
