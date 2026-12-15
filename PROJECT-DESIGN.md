@@ -5,34 +5,35 @@
 
 | 项 | 内容 |
 |---|---|
-| 平台 | Windows 11 桌面（Win32 宿主 + Tauri 2 + WebView2） |
-| 技术栈 | Rust（crates/wb-*）+ React 18 + Vite；前端产物编译期内嵌进 exe |
+| 平台 | Windows 11 桌面（Win32 原生窗口 + Direct2D / DirectWrite） |
+| 技术栈 | Rust（crates/wb-*）；`wb-ui` 原生自绘界面，无 WebView2 / React / 前端构建链 |
 | 界面范围 | 单个主窗口，内部两页：功能页（任务栏 / 颜色）+ 设置页（通用 / 外观 / 关于） |
-| 选用设计系统 | **Fluent 2 / Windows 11（WinUI 3）**，零组件库、自绘近似 |
+| 选用设计系统 | **Fluent 2 / Windows 11（WinUI 3）**，零组件库、原生自绘近似 |
 | 官方入口 | 排版 learn.microsoft.com/windows/apps/design/style/typography<br>几何 learn.microsoft.com/windows/apps/design/signature-experiences/geometry<br>标题栏 learn.microsoft.com/windows/apps/design/basics/titlebar-design<br>颜色 learn.microsoft.com/windows/apps/design/signature-experiences/color<br>Fluent 2 fluent2.microsoft.design |
-| 核对日期 | 2026-12-12 |
-| 品牌字体 | **三档光学尺寸**：正文 `"Segoe UI Variable Text"`、≤12px `"… Small"`、≥20px `"… Display"`。裸名 `"Segoe UI Variable"` **禁用**——浏览器解析不到它（实测与不存在的字体名同宽），写了等于白写；等宽 `Cascadia Mono` → `Consolas`；图标 `Segoe Fluent Icons` |
+| 核对日期 | 2026-12-12（设计值）；2026-12-15 原生窗口按同一套值重绘 |
+| 品牌字体 | **三档光学尺寸**：正文 `"Segoe UI Variable Text"`、≤12px `"… Small"`、≥20px `"… Display"`。裸名 `"Segoe UI Variable"` **禁用**；等宽 `Cascadia Mono` → `Consolas` |
 | 品牌色 | 无独立品牌色。前三档主题用 Win11 系统蓝（浅 `#0067c0` / 深 `#4cc2ff`）；自定义档提供橙 / 粉 / 绿 / 蓝 / 紫五套，只改 `--accent*` 与相关 tint |
 | 负责人 | 毅One |
 | 相关文档 | 评审报告 `docs/05-design-review.md`；界面规范 `win11-desktop-ui-standards`（用户级 skill） |
 
 ## 一、为什么是"自绘近似"而不是引入组件库
 
-Tauri + WebView2 里能用 Fluent UI React，但会带进一整套依赖与另一套视觉口径，而这个界面
-只有「左栏 + 卡片行 + 六种控件」，自绘的成本更低、体积更小、且能精确对齐 Win11 的实测值。
-代价是：官方的每一条样式规则都得自己写，所以规则集中在唯一一份 `crates/wb-ui/ui/src/styles.css`，
-并用测试锁住（见 §四）。
+界面只有「左栏 + 卡片行 + 六种控件」，直接由 `crates/wb-ui` 用 Direct2D + DirectWrite
+原生绘制，不引入组件库，也不带 WebView2 / 前端运行时，体积与后台占用更小，且能精确对齐
+Win11 的实测值。代价是官方样式规则都得自己写，所以数值与配色集中在
+`crates/wb-ui/src/native/theme.rs` 与 `draw.rs`，布局与交互在 `native/layout.rs`，
+并用 Rust 单测锁住（见 §四）。
 
 ## 二、与官方默认值一致的部分（不要改回去）
 
 - 类型梯度：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600、对话框标题 18/24/600；
   字重只用 400 / 600；字号下限 12。
-- 数值读数（滑轨右侧）用 Small 档 12/16 + `font-variant-numeric: tabular-nums`，**不用等宽字体**；
+- 数值读数（滑轨右侧）用 Small 档 12/16 + 等宽数字（tabular figures），**不用等宽字体**；
   等宽（`Cascadia Mono` → `Consolas` → `Microsoft YaHei UI`）只给路径 / URL / 版本串这类机器字符串。
 - 圆角分两级（**取值是有意偏离，见 §三**）：容器 12、控件 6；胶囊 999；内嵌小件 4。
 - 间距 4 的网格；按钮之间 8、控件与标签 12、内容区之间 12。
 - 深色：底 `#202020`、卡片 `#2b2b2b`、控件 `#323232`、三级文字与边框一起换；窗口按钮关闭悬停 `#c42b1c`。
-- 阴影底色中性黑（`--shadow-rgb`），跟随主题，不带暖棕。
+- 阴影底色中性黑（中性 shadow token），跟随主题，不带暖棕。
 
 ## 三、例外清单（偏离官方，已确认保留）
 
@@ -66,20 +67,18 @@ Tauri + WebView2 里能用 Fluent UI React，但会带进一整套依赖与另�
 macOS 面板 10–12。所以 12/6 落在主流区间内，不是自造值。
 
 **4px 只允许出现在比控件更小的内嵌件上**：18/26px 的图标、取色器内填充、磁贴里的演示色块。
-`geometry.test.ts` 用白名单盯住这一点，其他位置出现 4px 会被测试判红。
+原生布局测试用白名单盯住这一点，其他位置出现 4px 会被测试判红。
 
 ## 四、怎么守住这些值
 
-前端有 6 份契约测试（`crates/wb-ui/ui/tests/`，`npm test` 跑，项数以实际输出为准）：
+界面契约测试随 `cargo test --release --workspace` 一起跑（`crates/wb-ui`）：
 
-| 文件 | 锁住的东西 |
+| 测试位置 | 锁住的东西 |
 |---|---|
-| `type-scale.test.ts` | 字号白名单、字号下限 12、字重 400/600、字号与行高配对、三档字体族各自以正确族名开头、裸名禁令、12px 必须挂 Small、页标题必须挂 Display |
-| `layout-budget.test.ts` | 固定高度控件装得下文字行高、最小窗口下标签宽度、页面骨架尺寸 |
-| `geometry.test.ts` | 容器 12 / 控件 6 两级、4px 只准出现在内嵌小件、色块与取色器同尺寸、间距 4 的网格 |
-| `color.test.ts` | 阴影走变量、无暖棕残留、深色档配色齐全 |
-| `cursor.test.ts` | 可点控件用手型、禁用态回箭头、窗口按钮保持箭头、文本框用 I 形 |
-| `theme.test.ts` | 磁贴底色 `--ctl` 两档、悬停叠加色、色块内阴影 / 1.06 放大 / 禁用 35%、取色器同款放大 |
+| `native/theme.rs` 单测 | 浅色 / 深色 token 与旧样式逐项一致、自定义五色强调色、跟随系统 / 固定明暗解析、色块原色 |
+| `native/layout.rs` 单测 | 标题栏命中区、设置入口尺寸、联动禁用项不产生命中、开关 / 分段 / 下拉的命令参数、滚动范围与命中裁剪、模态遮罩阻断背景命中、搜索过滤、布局尺寸与间距 |
+| `native/draw.rs` 单测 | 矩形裁剪、内嵌 logo PNG 解码（预乘 BGRA） |
+| `field.rs` / `model.rs` 单测 | 数值钳制与步长、分段与联动条件、节装配 / 能力集 / 空节提示、命令与更新信息 |
 
 改这些值时，测试会先红——**先在 `PROJECT-DESIGN.md` 登记例外，再改测试**，不要直接把断言改宽。
 

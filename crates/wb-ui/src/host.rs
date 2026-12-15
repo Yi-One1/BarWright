@@ -1,8 +1,8 @@
 //! 窗口与进程之间的契约：`UiHost` 与命令分发。
 //!
-//! 窗口（WebView）不能直接改系统——它只能发 [`UiCommand`]。命令交给实现了
+//! 窗口不能直接改系统——它只能发 [`UiCommand`]。命令交给实现了
 //! [`UiHost`] 的装配点（两个 `main.rs` 里的 `App`）执行，执行完再回一份新的
-//! [`Model`]。这一层是纯逻辑，**不需要 Tauri 就能测**（见文件末尾的 `FakeHost`）。
+//! [`Model`]。这一层是纯逻辑，**不需要窗口就能测**（见文件末尾的 `FakeHost`）。
 
 use std::path::PathBuf;
 

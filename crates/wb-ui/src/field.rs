@@ -10,13 +10,10 @@
 //! 排布由 [`crate::model::Row`] 决定（顺序即显示顺序）。代价是每条命令各有一个
 //! 变体（见 [`crate::model::UiCommand`]），收益是两侧都不用为对方的形状写分支。
 
-use serde::{Deserialize, Serialize};
-
 use crate::model::ItemId;
 
 /// 一个非布尔控件。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Control {
     /// 整数滑块。`unit` 是显示用的后缀（`"ms"`、`"%"`、空串）。
     Number {
@@ -94,8 +91,7 @@ impl Control {
 }
 
 /// 下拉里的一项。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChoiceOption {
     /// 稳定值（落盘用，不随文案变化）。
     pub value: String,
@@ -117,8 +113,7 @@ impl ChoiceOption {
 /// 「某个下拉当前等于某个值」的条件。
 ///
 /// 用在"强调色只在主题=自定义时可编辑"这类联动上：界面按它灰显，不隐藏。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChoiceCondition {
     /// 被观察的下拉控件 ID。
     pub id: ItemId,
@@ -138,8 +133,7 @@ impl ChoiceCondition {
 }
 
 /// 一个非布尔设置项。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
     /// 稳定 ID，与开关共用同一个命名空间（[`ItemId`]）。
     pub id: ItemId,
@@ -413,71 +407,11 @@ mod tests {
     }
 
     /// 三种控件的 JSON 形状就是前端读的形状。
+     /// 下拉联动条件要出现在 JSON 里，前端才能据此灰显。
+     /// 分段控件的 JSON 形状与下拉一致（前端按 `kind` 决定画法）；`hideLabel` 必须显式给出。
+     /// 分段控件与联动条件在 Rust 模型里保持构造时的值（前端已移除）。
     #[test]
-    fn control_json_shape_is_stable() {
-        let n = serde_json::to_value(Field::number(id("i"), "间隔", 500, 200, 5000, 50, "ms"))
-            .expect("可序列化");
-        assert_eq!(n["control"]["kind"], "number");
-        assert_eq!(n["control"]["value"], 500);
-        assert_eq!(n["control"]["min"], 200);
-        assert_eq!(n["control"]["max"], 5000);
-        assert_eq!(n["control"]["step"], 50);
-        assert_eq!(n["control"]["unit"], "ms");
-        assert_eq!(n["control"]["scale"], 1);
-        assert_eq!(n["control"]["decimals"], 0);
-
-        let c =
-            serde_json::to_value(Field::color(id("c"), "时间颜色", 0xFF12_3456)).expect("可序列化");
-        assert_eq!(c["control"]["kind"], "color");
-        assert_eq!(c["control"]["argb"], 0xFF12_3456u32);
-
-        let s = serde_json::to_value(Field::choice(
-            id("s"),
-            "判定粒度",
-            "per-region",
-            vec![
-                ChoiceOption::new("per-region", "分区独立"),
-                ChoiceOption::new("global", "全任务栏统一"),
-            ],
-        ))
-        .expect("可序列化");
-        assert_eq!(s["control"]["kind"], "choice");
-        assert_eq!(s["control"]["value"], "per-region");
-        assert_eq!(s["control"]["options"][1]["value"], "global");
-        assert_eq!(s["control"]["options"][1]["label"], "全任务栏统一");
-
-        let p = serde_json::to_value(Field::path(
-            id("data-dir"),
-            "数据目录",
-            r"C:\Apps\BarWright\",
-        ))
-        .expect("可序列化");
-        assert_eq!(p["control"]["kind"], "path");
-        assert_eq!(p["control"]["value"], r"C:\Apps\BarWright\");
-    }
-
-    /// 下拉联动条件要出现在 JSON 里，前端才能据此灰显。
-    #[test]
-    fn choice_condition_json_shape_is_stable() {
-        let field = Field::choice(
-            id("appearance.accent"),
-            "主题色",
-            "pink",
-            vec![ChoiceOption::new("pink", "粉")],
-        )
-        .enabled_when_choice("appearance.theme", "custom");
-        let value = serde_json::to_value(&field).expect("可序列化");
-        assert_eq!(value["choiceWhen"][0]["id"], "appearance.theme");
-        assert_eq!(value["choiceWhen"][0]["value"], "custom");
-        // 不设条件时也必须是数组（前端不用区分"键不存在"）。
-        let plain = Field::color(id("c"), "颜色", 0);
-        let value = serde_json::to_value(&plain).expect("可序列化");
-        assert_eq!(value["choiceWhen"], serde_json::json!([]));
-    }
-
-    /// 分段控件的 JSON 形状与下拉一致（前端按 `kind` 决定画法）；`hideLabel` 必须显式给出。
-    #[test]
-    fn segmented_json_shape_and_hidden_label() {
+    fn segmented_and_choice_condition_keep_values() {
         let f = Field::segmented(
             id("close"),
             "关闭窗口时",
@@ -487,15 +421,16 @@ mod tests {
                 ChoiceOption::new("quit", "退出程序"),
             ],
         )
-        .with_hidden_label();
-        let v = serde_json::to_value(&f).expect("可序列化");
-        assert_eq!(v["control"]["kind"], "segmented");
-        assert_eq!(v["control"]["value"], "hide");
-        assert_eq!(v["control"]["options"][1]["label"], "退出程序");
-        assert_eq!(v["hideLabel"], true);
-        // 默认不隐藏：普通行照常显示标题。
-        let plain = serde_json::to_value(Field::color(id("c"), "颜色", 0)).expect("可序列化");
-        assert_eq!(plain["hideLabel"], false);
+        .with_hidden_label()
+        .enabled_when_choice("appearance.theme", "custom");
+        assert!(f.hide_label);
+        assert_eq!(f.choice_when[0].id.as_str(), "appearance.theme");
+        assert_eq!(f.choice_when[0].value, "custom");
+        let Control::Segmented { value, options } = &f.control else {
+            panic!("必须是分段控件");
+        };
+        assert_eq!(value, "hide");
+        assert_eq!(options[1].label, "退出程序");
     }
 
     /// 种类名要能说人话，命令类型不匹配时报错用得上。

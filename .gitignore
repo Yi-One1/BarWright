@@ -51,14 +51,5 @@
 *.ilk
 *.obj
 
-# 前端：依赖不提交，构建产物必须提交
-#
-# `ui/dist` 是 `cargo build` 的输入（tauri.conf.json 的 frontendDist），
-# 不入库的话新克隆一上来就编不过，还得先装 Node。所以 dist 进仓库、
-# node_modules 不进。改完前端要 `npm run build` 再一起提交。
-crates/wb-ui/ui/node_modules/
-# tauri-build 每次编译重新生成的能力清单 schema
-crates/wb-ui/gen/
-
 # 预览脚本记录的已加载载荷哈希（本机运行产物）
 /payload/build/.explorer-payload-hash

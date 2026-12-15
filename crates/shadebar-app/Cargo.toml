@@ -48,7 +48,7 @@ verify = []
 wb-core = { path = "../wb-core" }
 wb-shell = { path = "../wb-shell" }
 wb-recolor = { path = "../wb-recolor" }
-# 共享窗口层：与栏匠同一套 Tauri 窗口（model/host 两层不依赖 Tauri，可单测）。
+# 共享窗口层：与栏匠同一套原生 Win32 + Direct2D 窗口（model/host/layout 可单测）。
 wb-ui = { path = "../wb-ui" }
 
 # 版本锁定 =0.58.0（升级须单独 PR + 回归体积，§9.1）。

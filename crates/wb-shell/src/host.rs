@@ -203,7 +203,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 /// 从任意线程向宿主窗口投递一条菜单命令。
 ///
-/// 用途：窗口线程（Tauri）要让主线程执行托盘级操作（例如"关闭时退出"）时，
+/// 用途：窗口层（wb-ui）要让宿主执行托盘级操作（例如"关闭时退出"）时，
 /// 走与菜单完全相同的 `WM_COMMAND` 路径，而不是自己另写一套退出逻辑。
 /// `PostMessageW` 是线程安全的，不要求调用方在窗口线程上。
 pub fn post_command(hwnd: HWND, command: u32) {

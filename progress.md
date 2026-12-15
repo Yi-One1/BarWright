@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日完成本轮待验收改动：托盘左键单击/双击独立设置并记住上次界面、项目署名统一为「毅One」、需求/进度口径对齐与 README 截图更新，未升版）。
+> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」第 1 组完成：窗口层改为原生 Rust（Win32 + Direct2D），移除 Tauri / WebView2 / React 与前端目录；待用户验收，未升版）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -13,18 +13,17 @@
   更新器只认带 `-x64-` 的新名；无功能变化、无配置结构变更）。
   **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.13.5`，
   Release 文案见 `docs/release-notes-v1.13.5.md`；上一个已发布版本是 1.13.4。
-- 测试基线（2026-12-15 实测）：
-  - `cargo test --release --workspace` = **432 passed / 0 failed / 1 ignored**（本轮新增托盘两项设置、左右键判定、记住界面等测试后）
-  - `npm test`（`crates/wb-ui/ui`）= **45 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
+- 测试基线（2026-12-15 实测，原生窗口改造后）：
+  - `cargo test --release --workspace` = **441 passed / 0 failed / 1 ignored**（单元 437 + doctest 4；其中 `wb-ui` 原生界面与模型 52 项）
+  - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
   - `python tools/check_author_name.py` = 通过（署名统一检查）
-- 本轮待验收改动（基于 1.13.5，**尚未升版/打包/发布**）：
-  - 【设置>通用】删除「托盘左键动作」，新增「左键单击托盘图标」「左键双击托盘图标」两项（选项：无操作 / 打开软件界面；默认单击无操作、双击打开；不加小字提示；旧配置按原选择迁移）。
-  - 「打开软件界面」记住上次隐藏到托盘前的界面（页面 + 所在节）；重启软件默认主界面。
-  - 项目署名统一为「毅One」（Cargo / LICENSE / 两产品 exe CompanyName / 安装器 Publisher / 工具头；不改应用 ID、GitHub 链接、需求文档已有作者列与历史文档）。
-  - `docs/01-requirements.md` 升到 1.9（CR-09）：同步 S-87/S-88、FR-05/FR-07/FR-14/FR-44/NFR-06/NFR-10/A-04/A-05/A-27/T04.3/T04.5 口径；`docs/images/barwright-main.png` 更新为 1.13.5 界面。
+- 当前进行中（基于 1.13.5，**尚未升版/打包/发布**）：第二轮「运行时全 Rust + 后台性能优化」，
+  第 1 组（原生 Rust 窗口层）已完成，详见 §8C.1；第 2 组（Rust 注入载荷）、第 3 组（性能实测与收口）待做。
+- 上一轮（8B，托盘左键两项独立设置、记住界面、署名统一、README 截图）用户已于 2026-12-15 验收通过
+  （「本轮验收没问题」），收尾事项等用户安排，未升版。
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.13.5 实跑）；
   `payload/build.sh` 编译通过。
-- 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
+- 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Rust stable 1.99.1。
 - 发布资产命名（**1.13.5 起**）：本地 `dist\` 用中文名
   `栏匠BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`（随影同理）；
   GitHub Release 用英文名 `BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`。
@@ -213,6 +212,11 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 40. **崩溃恢复收口为「只留证据 + 清理」**（延续决策 14）：不做自动重启 / 守护进程；panic 钩子能捕获的
     崩溃写证据，任务管理器强杀不保证留证；下次启动清理残留。`docs/01` 的 FR-14 / NFR-06 / A-27 / T04.3
     已对齐，A-27 关闭，不再作为待验收项。
+41. **窗口层改为原生 Rust（Win32 + Direct2D / DirectWrite），移除 Tauri / WebView2 / React / Node 运行时**：
+    用户要求后台内存大幅优化（以实测为准）+ 运行时尽量只留 Rust，并保持现有视觉与交互。窗口直接建在
+    主线程复用既有消息循环，不再单开窗口线程；布局 / 主题 / 绘制命令为平台无关纯逻辑可单测，渲染层只执行
+    命令；隐藏 / 最小化释放 D2D 目标。设计数值不改；前端 vitest 契约测试由 `wb-ui` Rust 单测接替。
+    详见 `docs/adr/0002-native-rust-ui.md`。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -250,6 +254,7 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
   打开安装版 1.13.5 窗口后日志出现「窗口已打开（功能页）」「前端已就绪（读到了模型）」，
   截图确认整个界面正常渲染，未复现白屏。此前判断为 WebView2 环境问题；目前不再阻塞视觉验收。
   若再次出现，仍按环境问题排查（换用户数据目录 / 修复 WebView2 运行时），不要先怀疑界面代码。
+  （2026-12-15 同日窗口层已改原生 Rust，不再依赖 WebView2，此问题不再适用。）
 
 ## 5. 踩坑记录
 
@@ -289,6 +294,15 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 - **公开仓库的截图先遮账户信息**：`docs/spikes/ref-settings.png` 曾带 Windows 账户名、
   头像与 QQ 邮箱，2026-12-14 已删除、结论改成文字；以后桌面 / 设置 / 资源管理器截图
   入仓前先裁掉或遮住账户区。
+- **原生窗口去系统标题栏要用 `WS_POPUP | WS_THICKFRAME ...`**：仅靠 `WM_NCCALCSIZE` 返回 0
+  仍会看到系统标题栏叠在自绘标题栏上方（双层标题栏）。
+- **Direct2D 颜色带 alpha 时 `with_alpha` 要按原 alpha 相乘**，不能把已有透明度直接覆盖为 255
+  （分段控件灰槽曾因此被画成深色实心块）。
+- **模态遮罩期间必须隐藏搜索 EDIT 子窗口**：子窗口永远盖在父窗口 D2D 内容之上，否则遮罩上会露出白框。
+- **模态弹窗（选色 / 下拉菜单 / 选目录）不能在持有 `&mut WindowState` 时进模态循环**：
+  走 `WM_UI_DEFERRED` 延迟队列，由自由函数分短借用处理。
+- **跨进程 PostMessage 测试脚本需显式 `CharSet.Unicode`**：PowerShell 默认绑定 ANSI 版，
+  `WM_CHAR` 的中文 `wParam` 会被截成低字节（曾把「关闭」打成「s镇」）。
 
 ## 6. 常用命令
 
@@ -296,12 +310,9 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 # 载荷（C++，静态 CRT）
 & "C:\Program Files\Git\bin\bash.exe" payload/build.sh
 
-# 全量测试
+# 全量测试（含 wb-ui 原生界面 / 布局 / 主题 / 模型单测；不再有 npm 测试）
 cargo test --release --workspace
-cd crates\wb-ui\ui; npm test        # 前端契约测试（45 项）
-
-# 前端（改完必须重建，dist 进仓库）
-cd crates\wb-ui\ui; npm run build
+cargo build --release --workspace
 
 # 打包（五项门禁 + dist + NSIS 安装器）
 pwsh -NoProfile -File build.ps1 -Product shadebar
@@ -492,23 +503,49 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   `check_author_name.py` 通过；新构建视觉核对「设置 > 通用」两项分段控件与无小字提示。
 - 尚未做（等用户验收后另行安排）：版本号提升、CHANGELOG 定稿、打包、发布、清理。
 
+## 8C. 本批次改造：运行时全 Rust 与后台性能优化（基线 1.13.5，待验收）
+
+用户要求：大幅优化后台占用（重点后台内存，以实测大幅改善为准）；运行时尽量只保留 Rust 一种语言；
+界面保持现有视觉与交互。按「1. 原生 Rust 窗口层 → 2. Rust 注入载荷 → 3. 性能实测与收口」三组推进。
+
+### 8C.1 窗口层改原生 Rust（第 1 组，已完成）
+
+- 移除：`wb-ui` 的 Tauri 2 / serde / serde_json / tauri-build 依赖，`build.rs`、`tauri.conf.json`、
+  `capabilities/`，以及整个前端目录 `crates/wb-ui/ui`（React / TypeScript / Vite / CSS / HTML / npm 配置与 45 项 vitest）。
+- 新增界面实现（纯 Rust）：
+  - `src/native/theme.rs`：浅色 / 深色 / 五套自定义强调色 token（与原 CSS 逐项一致）、系统深浅色读注册表。
+  - `src/native/draw.rs`：Rect / 字体档位（Segoe UI Variable Display / Small / Text、Cascadia Mono）/ 绘制命令 / PNG logo 解码预乘 BGRA。
+  - `src/native/layout.rs`：平台无关布局与命中区（标题栏、左栏、卡片行、开关 / 滑条 / 分段 / 色块 / 磁贴 / 下拉 / 路径 / 关于 / 确认弹窗 / 滚动裁剪 / 搜索过滤）。
+  - `src/native/render.rs`：Direct2D 软件渲染 + DirectWrite 文本，按 DPI `SetDpi` 全 DIP 坐标；目标重建处理 `D2DERR_RECREATE_TARGET`。
+  - `src/window.rs`：无边框 Win32 窗口（`WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN` + `WS_EX_APPWINDOW`、DWM 圆角、WM_NCHITTEST 拖动 / 缩放 / 按钮）；主线程复用既有消息循环；隐藏 / 最小化释放渲染目标，显示重建；记住页面与所在节；
+    搜索用原生 EDIT 子窗口（中文输入法 / 右键 / 占位符），子类处理 Esc / Ctrl+F 并同步主窗口焦点快捷键；模态确认期间隐藏 EDIT；
+    取色（ChooseColor）/ 下拉菜单 / 选目录走 `WM_UI_DEFERRED` 延迟队列；更新检查与安装在后台线程 + 2s 轮询定时器。
+  - `model.rs` / `field.rs` 去掉 serde 派生与 JSON 契约测试，补 Rust 层值测试。
+- 测试：`wb-ui` 52 项；全 workspace `cargo test --release --workspace` = **441 passed / 0 failed / 1 ignored**。
+- 实测核对（授权截图，仅本软件窗口）：主界面 / 设置（通用、外观、关于）/ 颜色页 / 确认弹窗 / 搜索过滤 / 最大化 / 滚动 / 滑条拖动 / 开关 / Esc 关弹窗与旧界面一致；release exe 约 1.1 MB（原约 3.7 MB）。
+- 文档与脚本：README、`PROJECT-DESIGN.md`、`docs/00-repo-layout.md`、`docs/adr/0002-native-rust-ui.md`（取代 ADR-0001）、
+  `build.ps1` 去掉前端产物门禁、`.gitignore` 去掉前端项；README 主界面截图换为原生重绘后的 1.13.5 界面。
+- 后续组：第 2 组把 C++ 注入载荷改写为 Rust；第 3 组做后台内存 / CPU / 打开耗时对照实测与文档收口。
+
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
 静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，用户已验收，
-已按 `收尾.md` 完成 tag / Release。**本轮待验收改动**见 §8B：托盘左键两项独立设置与记住界面、
-署名统一、文档口径对齐、README 截图更新。
+已按 `收尾.md` 完成 tag / Release。上一轮 8B（托盘两项独立设置、记住界面、署名统一、文档与截图）
+用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：第 1 组（原生 Rust 窗口层）已完成，
+第 2 组（Rust 载荷）与第 3 组（性能实测与收口）待做。
 
 **未完成待办**：A-04 / A-05 开机自启的**重启电脑登录复验**（代码与本机注册表项已核对；
 A-27 已按决策 14 对齐关闭，不再是待办）。
 
 **下一步**
 
-1. 等用户验收 §8B 改动（验收步骤详见提交说明）；验收通过后按用户具体安排做收尾，
-   不提前升版 / 打包 / 发布。
-2. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。
-3. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
+1. 继续第二轮改造第 2 组：把 C++ 注入载荷改写为 Rust cdylib（保持导出、COM、IPC 行为与还原逻辑）。
+2. 第 3 组：实测改造前后后台内存 / CPU / 打开耗时，更新文档，再请用户验收；收尾 / 升版 / 打包 / 发布
+   等用户回复「没问题」后按安排进行。
+3. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。
+4. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **阻塞项**
 
-- 当前无。此前本机 WebView2 白屏（§4.3）已于 2026-12-15 复检恢复正常。
+- 当前无。

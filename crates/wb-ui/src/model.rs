@@ -1,7 +1,7 @@
 //! 送进窗口的那份数据：产品信息 + 节 + 组 + 开关。
 //!
-//! 这一层**不认识 Tauri、不碰任何 Win32**，全是可单测的纯数据。窗口层只负责把它
-//! 序列化成 JSON 交给前端，前端只负责按它渲染。三件事因此被拆开：
+//! 这一层**不认识窗口实现、不碰任何 Win32**，全是可单测的纯数据。窗口层只负责读取它
+//! 并渲染成界面。三件事因此被拆开：
 //!
 //! 1. **谁能看到哪些节** —— [`Capabilities`]，由装配点（两个 `main.rs`）决定；
 //! 2. **每一节里有什么** —— [`SectionContent`]，同样由装配点填；
@@ -11,13 +11,10 @@
 //! 内容"这件事**只能通过能力集发生**：装配点就算把「颜色」的内容递给栏匠，
 //! [`assemble`] 也会把它丢掉（见 `content_for_disabled_section_is_dropped`）。
 
-use serde::{Deserialize, Serialize};
-
 use crate::field::{ChoiceCondition, Field};
 
 /// 产品信息。窗口标题与关于节读它。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductInfo {
     /// 产品全名，例如 `栏匠 BarWright`。直接来自 `wb_core::identity`。
     pub name: String,
@@ -31,8 +28,7 @@ pub struct ProductInfo {
 ///
 /// 这是**可选**能力：产品没有更新器时窗口拿到的就是 `None`，前端据此
 /// 不渲染更新卡片。窗口层只认识这几个字段，不认识"GitHub / tag / 安装包"。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateInfo {
     /// 状态：`idle` / `checking` / `up-to-date` / `available` / `downloading` / `error`。
     pub state: String,
@@ -53,8 +49,7 @@ pub struct UpdateInfo {
 /// 这个产品带哪些节。
 ///
 /// 「关于」不受控制——每个产品都有，否则用户连版本号都看不到。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     /// 「任务栏」节：不合并、隐藏标签。**只有栏匠有**。
     pub taskbar: bool,
@@ -103,8 +98,7 @@ impl Capabilities {
 }
 
 /// 左侧导航的一项。导航顺序由 [`SectionId::ALL`] 决定，不是这里的声明顺序。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SectionId {
     /// 任务栏按钮：不合并、隐藏标签。
     Taskbar,
@@ -157,8 +151,7 @@ impl SectionId {
 }
 
 /// 一个布尔开关。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toggle {
     /// 稳定 ID。前端发命令、进程校验命令都靠它。
     pub id: ItemId,
@@ -250,8 +243,7 @@ impl Toggle {
 }
 
 /// 节内部的一组开关（界面上是一张卡片）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     /// 稳定 ID，仅用于前端渲染 key 与测试断言。
     pub id: String,
@@ -274,8 +266,7 @@ pub struct Group {
 ///
 /// `Colors` 变体比另外两个大（两格颜色 + 可选行内滑块），但行数是个位数，
 /// 用 `Vec<Row>` 存整体不会造成可观浪费；装箱反而让构造与前端序列化更绕。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Row {
     /// 一个开关。
@@ -290,8 +281,7 @@ pub enum Row {
 }
 
 /// 并排的两个颜色格。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColorPair {
     /// 行的稳定 ID（给前端做 key，不是控件 ID）。
     pub id: String,
@@ -393,8 +383,7 @@ impl SectionContent {
 }
 
 /// 窗口里的一节（装配后的成品）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     /// 节 ID。
     pub id: SectionId,
@@ -411,8 +400,7 @@ pub struct Section {
 }
 
 /// 窗口看到的全部数据。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
     /// 产品信息。
     pub product: ProductInfo,
@@ -559,8 +547,7 @@ pub fn assemble(product: ProductInfo, caps: Capabilities, content: Vec<SectionCo
 }
 
 /// 前端能发的命令。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiCommand {
     /// 把一个数值控件设成指定值。同样是"设为"，不是"加/减"。
     SetNumber {
@@ -615,8 +602,7 @@ pub enum UiCommand {
 ///
 /// 代价是拼错不会在编译期报错，所以有两条兜底：`dispatch` 拒绝模型里不存在的
 /// ID（有测试），装配点那边另有自己的枚举做编译期约束（见 `barwright-app`）。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ItemId(String);
 
 impl From<&str> for ItemId {
@@ -898,88 +884,26 @@ mod tests {
     }
 
     /// 序列化后的字段名就是前端读的字段名。改了这里前端就白屏，所以锁死。
+     /// 开关也支持 `choiceWhen` 联动（灰显但不隐藏），字段名与 Field 一致。
+     /// 命令的 JSON 形状：`{"kind":"setToggle","id":"unmerge","on":false}`。
+     /// 更新状态的字段名就是前端读的名字；可选字段也必须出现（值为 null）。
+     /// 选路径的命令形状：`{"kind":"pickPath","id":"app.data-dir"}`。
+     /// 恢复默认的命令形状：`{"kind":"resetSection","section":"app"}`。
+     /// 模型能原样往返：前端拿到的、和进程再读回来的，是同一份。
+     /// 模型与命令不依赖任何序列化层：原生窗口直接读取 Rust 值。
     #[test]
-    fn json_shape_is_stable() {
-        let model = assemble(
-            product(),
-            Capabilities {
-                taskbar: true,
-                ..Capabilities::none()
-            },
-            vec![SectionContent::new(SectionId::Taskbar, taskbar_groups())],
-        );
-        let value = serde_json::to_value(&model).expect("Model 必须可序列化");
-
-        assert_eq!(value["product"]["name"], "栏匠 BarWright");
-        assert_eq!(value["product"]["version"], "0.4.0");
-        assert_eq!(value["accent"], "orange");
-        assert_eq!(value["theme"], "follow", "默认明暗必须跟随系统");
-        assert_eq!(value["sections"][0]["id"], "taskbar");
-        assert_eq!(value["sections"][0]["title"], "任务栏图标");
-        assert!(
-            value["sections"][0]["subtitle"]
-                .as_str()
-                .is_some_and(|s| !s.is_empty()),
-            "每一节都要有非空副标题，否则页面标题下面会空一行"
-        );
-        assert_eq!(value["sections"][0]["groups"][0]["id"], "behaviour");
-        assert_eq!(
-            value["sections"][0]["groups"][0]["title"], "行为",
-            "每张卡片都要有子标题"
-        );
-        assert!(
-            value["sections"][0]["groups"][0].get("note").is_none(),
-            "小字说明已移除，模型里不该再有 note 字段"
-        );
-        // 行是带标签的联合体：前端按 `kind` 分支渲染，所以 kind 必须在最外层。
-        let row = &value["sections"][0]["groups"][0]["rows"][0];
-        assert_eq!(row["kind"], "toggle");
-        assert_eq!(row["id"], "unmerge");
-        assert_eq!(row["on"], true);
-        assert_eq!(row["available"], true);
-        // 可选字段也必须出现（值为 null），前端才不用区分"键不存在"和"值为空"。
-        assert!(row.get("hint").is_some(), "hint 键必须存在");
-        assert!(
-            row.get("unavailableReason").is_some(),
-            "unavailableReason 键必须存在"
-        );
-        assert!(
-            row.get("enabledWhen").is_some(),
-            "enabledWhen 键必须存在（None 也要序列化为 null）"
-        );
-        // `choiceWhen` 只属于非布尔控件，形状在 `field.rs` 的测试里锁定。
-        assert_eq!(row["label"], "合并任务栏图标");
-    }
-
-    /// 开关也支持 `choiceWhen` 联动（灰显但不隐藏），字段名与 Field 一致。
-    #[test]
-    fn toggle_choice_when_serializes() {
-        let toggle = Toggle::new(id("region-icons"), "图标区", true)
-            .enabled_when_choice("color.mode", "per-region");
-        let value = serde_json::to_value(&toggle).expect("开关必须可序列化");
-        assert_eq!(value["choiceWhen"][0]["id"], "color.mode");
-        assert_eq!(value["choiceWhen"][0]["value"], "per-region");
-    }
-
-    /// 命令的 JSON 形状：`{"kind":"setToggle","id":"unmerge","on":false}`。
-    #[test]
-    fn command_json_shape_is_stable() {
-        let cmd = UiCommand::SetToggle {
-            id: id("unmerge"),
-            on: false,
+    fn native_model_carries_commands_and_update_info() {
+        let cmd = UiCommand::SetChoice {
+            id: id("app.close-action"),
+            choice: String::from("quit"),
         };
-        let value = serde_json::to_value(&cmd).expect("命令必须可序列化");
-        assert_eq!(value["kind"], "setToggle");
-        assert_eq!(value["id"], "unmerge");
-        assert_eq!(value["on"], false);
-
-        let back: UiCommand = serde_json::from_value(value).expect("命令必须可反序列化");
-        assert_eq!(back, cmd);
-    }
-
-    /// 更新状态的字段名就是前端读的名字；可选字段也必须出现（值为 null）。
-    #[test]
-    fn update_info_json_shape_is_stable() {
+        assert_eq!(
+            cmd,
+            UiCommand::SetChoice {
+                id: ItemId::new("app.close-action"),
+                choice: String::from("quit"),
+            }
+        );
         let info = UpdateInfo {
             state: String::from("available"),
             current: String::from("0.3.0"),
@@ -989,73 +913,9 @@ mod tests {
             notes: Some(String::from("修复若干问题")),
             can_install: true,
         };
-        let value = serde_json::to_value(&info).expect("更新状态必须可序列化");
-        assert_eq!(value["state"], "available");
-        assert_eq!(value["current"], "0.3.0");
-        assert_eq!(value["latest"], "0.4.0");
-        assert_eq!(value["installed"], true);
-        assert_eq!(value["canInstall"], true);
-        assert!(value.get("note").is_some(), "note 键必须存在");
-        assert_eq!(value["notes"], "修复若干问题");
-
-        let idle = UpdateInfo {
-            state: String::from("idle"),
-            current: String::from("0.3.0"),
-            latest: None,
-            installed: false,
-            note: None,
-            notes: None,
-            can_install: false,
-        };
-        let value = serde_json::to_value(&idle).expect("序列化");
-        assert!(value["latest"].is_null(), "没有新版时 latest 为 null");
-        assert!(value["note"].is_null(), "没有说明时 note 为 null");
-        assert!(value["notes"].is_null(), "没有更新内容时 notes 为 null");
-    }
-
-    /// 选路径的命令形状：`{"kind":"pickPath","id":"app.data-dir"}`。
-    #[test]
-    fn pick_path_command_json_shape_is_stable() {
-        let cmd = UiCommand::PickPath {
-            id: id("app.data-dir"),
-        };
-        let value = serde_json::to_value(&cmd).expect("命令必须可序列化");
-        assert_eq!(value["kind"], "pickPath");
-        assert_eq!(value["id"], "app.data-dir");
-        let back: UiCommand = serde_json::from_value(value).expect("命令必须可反序列化");
-        assert_eq!(back, cmd);
-    }
-
-    /// 恢复默认的命令形状：`{"kind":"resetSection","section":"app"}`。
-    #[test]
-    fn reset_section_command_json_shape_is_stable() {
-        let cmd = UiCommand::ResetSection {
-            section: SectionId::App,
-        };
-        let value = serde_json::to_value(&cmd).expect("命令必须可序列化");
-        assert_eq!(value["kind"], "resetSection");
-        assert_eq!(value["section"], "app");
-        let back: UiCommand = serde_json::from_value(value).expect("命令必须可反序列化");
-        assert_eq!(back, cmd);
-    }
-
-    /// 模型能原样往返：前端拿到的、和进程再读回来的，是同一份。
-    #[test]
-    fn model_roundtrips() {
-        let model = assemble(
-            product(),
-            Capabilities {
-                taskbar: true,
-                color: true,
-                appearance: false,
-                app: true,
-                about: true,
-            },
-            vec![SectionContent::new(SectionId::Taskbar, taskbar_groups())],
-        );
-        let json = serde_json::to_string(&model).expect("序列化");
-        let back: Model = serde_json::from_str(&json).expect("反序列化");
-        assert_eq!(back, model);
+        assert_eq!(info.state, "available");
+        assert_eq!(info.latest.as_deref(), Some("0.4.0"));
+        assert!(info.can_install);
     }
 
     /// 只有「关于」也是合法窗口——没有任何功能时窗口也不能崩。

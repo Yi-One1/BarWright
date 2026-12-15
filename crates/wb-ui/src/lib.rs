@@ -3,14 +3,14 @@
 //! 两个产品（随影 ShadeBar / 栏匠 BarWright）**共用这一套窗口**，靠
 //! [`Capabilities`] 决定各自看到哪些节。分层是这样切的：
 //!
-//! | 层 | 文件 | 认不认识 Tauri |
+//! | 层 | 文件 | 认不认识窗口后端 |
 //! |---|---|---|
 //! | 数据契约（节/组/开关/命令） | [`model`] | 不认识，纯逻辑，可单测 |
 //! | 命令分发与装配点接口 | [`host`] | 不认识，纯逻辑，可单测 |
-//! | Tauri 窗口与 IPC | [`window`] | 认识，只做接线 |
+//! | 原生 Win32 + Direct2D 窗口 | [`window`] | 认识，只做接线 |
 //!
 //! 这样"谁能看到什么、命令怎么校验"这些真正容易写错的东西全部落在可测的两层里，
-//! Tauri 那层只剩"把窗口开出来、把命令转过去"。
+//! 窗口层只剩"把窗口开出来、把命令转过去"。
 //!
 //! # 典型用法
 //!
@@ -37,6 +37,7 @@ pub mod app_settings;
 pub mod field;
 pub mod host;
 pub mod model;
+mod native;
 pub mod window;
 
 pub use app_settings::{

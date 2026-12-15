@@ -83,7 +83,7 @@
 
 ## 界面
 
-两个产品共用同一套窗口（`crates/wb-ui`，Tauri 2 + React），**只有一个窗口、窗口内分两页**。顶部是自绘标题栏（左侧产品名与版本号，右侧最小化 / 最大化 / 关闭；整条可拖动、双击最大化）。功能页左栏顶部是品牌区，左下角「设置」进设置页。
+两个产品共用同一套窗口（`crates/wb-ui`，原生 Win32 + Direct2D，纯 Rust 绘制），**只有一个窗口、窗口内分两页**。顶部是自绘标题栏（左侧产品名与版本号，右侧最小化 / 最大化 / 关闭；整条可拖动、双击最大化）。功能页左栏顶部是品牌区，左下角「设置」进设置页。
 
 **设置页三节**（两产品一致）：
 
@@ -135,10 +135,10 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | 运行库 | **无需安装 VC++ 运行库**（静态 CRT） |
 | 权限 | 普通用户，`asInvoker`，**全生命周期 UAC = 0** |
 | 网络 | 仅检查更新时访问 `api.github.com` / `github.com`（失败回退 `releases.atom`）；无遥测、无后台上传 |
-| 体积 | 单 exe 约 3.6–3.7 MB（硬上限 4096 KB）。载荷 DLL 内嵌，运行时释放到各自数据目录 |
+| 体积 | 单 exe 约 1.1 MB（硬上限 4096 KB）。载荷 DLL 内嵌，运行时释放到各自数据目录 |
 | CPU | 托盘常驻约 **0.05%** |
 
-打开窗口后由 WebView2 另起渲染进程，所以「常驻内存 ≤ 20 MB」的旧口径不再适用。
+窗口用系统自带的 Direct2D / DirectWrite 在进程内直接绘制，不再启动 WebView2 或其他浏览器渲染进程；窗口收起后只保留托盘进程。
 
 ## 与其它工具共存
 
@@ -186,22 +186,14 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 ## 构建
 
-需要 Rust（`rust-toolchain.toml` 锁定 stable 与 `x86_64-pc-windows-msvc`，实测 1.99.1）、Visual Studio 2022 Build Tools 的「Desktop development with C++」工作负载、Windows 11 SDK。
+需要 Rust（`rust-toolchain.toml` 锁定 stable 与 `x86_64-pc-windows-msvc`，实测 1.99.1）、Visual Studio 2022 Build Tools 的「Desktop development with C++」工作负载（当前 C++ 注入载荷用 MSVC 编译）、Windows 11 SDK。
 
-**前端不用装 Node 也能编**——`crates/wb-ui/ui/dist` 已入库。只有改界面时才需要：
+界面层 `crates/wb-ui` 是**纯 Rust 的原生 Win32 + Direct2D 实现**，不需要 Node / npm / WebView2，也没有前端构建步骤。改界面前先读 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)（选了哪套设计系统、哪些地方与 Windows 官方不同及理由）与 `crates/wb-ui/src/native/theme.rs` 的配色 token；原生布局、主题、交互单测随 `cargo test` 一起跑，锁住字号梯度、圆角两级、间距网格、控件尺寸、配色与命令路由；红了先看是不是「改了值却没登记例外」。
 
-```bash
-cd crates/wb-ui/ui && npm ci && npm run build   # 改完把 dist 一起提交
-npm test                                        # 45 项契约测试（串行）
-```
-
-改界面前先读 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)（选了哪套设计系统、哪些地方与 Windows 官方不同及理由）与 `crates/wb-ui/ui/src/styles.css` 顶部的主题分工注释。`npm test` 锁住字号梯度、圆角两级、间距网格、阴影变量、光标与主题悬停；红了先看是不是「改了值却没登记例外」。
-
-**测试**（提交前两条都要跑）：
+**测试**（提交前必跑）：
 
 ```bash
-cargo test --release --workspace   # 429 passed / 1 ignored
-cd crates/wb-ui/ui && npm test     # 45 passed / 6 个文件
+cargo test --release --workspace   # 441 passed / 1 ignored
 ```
 
 **编译顺序不能反**：
@@ -225,7 +217,7 @@ dist\栏匠BarWright-v1.13.5-x64-portable.zip
 
 便携 zip 里固定三项：`栏匠BarWright.exe`（或 `随影ShadeBar.exe`）、`LICENSE.txt`、`使用说明.txt`，解压到任意目录双击即可。`dist\` 根目录**只放当前版本**，历史件在 `dist\历史版本\`，同名不覆盖（新构建写成 `.new.exe` / `.new.zip` 保留原件）。换版本后把上一版挪进去。
 
-自动更新的 SHA-256 直接读 GitHub Release 资产的 `digest`，**不再生成或上传 `.sha256`**。安装器用 `makensis`（Tauri 缓存里的 NSIS 或系统 NSIS 3）；本机没有 makensis 时脚本明确报错，不会静默跳过。
+自动更新的 SHA-256 直接读 GitHub Release 资产的 `digest`，**不再生成或上传 `.sha256`**。安装器用 `makensis`（系统 NSIS 3，脚本也会查 Tauri 的旧缓存路径）；本机没有 makensis 时脚本明确报错，不会静默跳过。
 
 **版本号只有一个来源**：各产品 crate 的 `[package] version`。workspace 的 `[workspace.package] version` 只管内部库，不代表产品版本——因此文件名 / 关于页 / exe 属性三处不会漂移。
 
@@ -243,7 +235,7 @@ crates/wb-core/       家族共享核心：引擎、几何、直方图、判定 
 crates/wb-recolor/    着色本体：采样 / 判定 / IPC / 注入 / 服务线程（两产品共用）
 crates/wb-glom/       「不合并按钮 + 隐藏标签」（栏匠专用）
 crates/wb-shell/      产品无关的壳：配置落盘、托盘、单实例、消息循环、日志、载荷释放
-crates/wb-ui/         共享窗口层：Tauri 2 + 节清单 + IPC + 内嵌 React（dist 已入库）
+crates/wb-ui/         共享窗口层：原生 Win32 + Direct2D 绘制（纯 Rust）+ 节清单 + 命令分发；无 WebView2 / 前端构建链
 crates/shadebar-app/  随影主程序
 crates/barwright-app/ 栏匠主程序
 payload/              C++ 注入载荷（ShadeBarTap：着色 + 隐藏标签）
