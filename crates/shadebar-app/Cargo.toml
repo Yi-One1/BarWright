@@ -16,7 +16,8 @@ description = "随影 ShadeBar 主程序（Windows 11 任务栏自适应着色�
 # 1.13.2：字体族改为按字号选 Small/Text/Display（PATCH，无功能变化）。
 # 1.13.3：更新器只认短横线资产名，取消下划线兼容副本（PATCH）。
 # 1.13.4：光标规范、外观主题配色/悬停对齐 Barline、取色块悬停（PATCH，无功能变化）。
-version = "1.13.4"
+# 1.13.5：资产名加 x64 架构标识，便携版改为 zip（PATCH，分发方式变更）。
+version = "1.13.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
