@@ -412,6 +412,10 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 1.13.4 的四个旧产物已移入 `dist\历史版本\`（现 76 个文件），`dist\` 根目录只剩
   1.13.5 的四个文件。
 - 发布后仍需真机复验两条更新路径（§4.2），并确认 GitHub 资产 digest 与本地一致。
+- **清理（2026-12-15 已确认执行）**：删除 `dist\release-upload`（9.31 MB）、
+  `dist\verify`（3.68 MB）、`.screenshots`（0.14 MB）、`scratch\ui-audit`（0.04 MB）与
+  `%TEMP%\bw-build-shadebar.log`；共约 13.2 MB。保留 `target\`、`payload\build\`、
+  `node_modules\`、`dist\` 当前 4 个包与 `dist\历史版本\` 76 个包。
 - **文档检查**：README / progress / CHANGELOG / `docs/00-repo-layout.md` / 本页 Release notes
   已更新；`PROJECT-DESIGN.md`、`docs/01`–`05`、历史 Release notes 已检查，43 个 Markdown
   文件的相对链接 0 处缺失；按「历史文档不改写」跳过旧版正文。截图已查：
