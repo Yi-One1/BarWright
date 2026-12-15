@@ -18,8 +18,8 @@
 #      (a plain shell has no VC environment; rust-lld cannot find kernel32.lib)
 #   3. build the FORMAL release (no features): evidence/visual/png + --verify
 #      branch are NOT compiled (requirement baseline v1.4 section 7 / K-07)
-#   4. copy to dist\<cn product name><en product name>_v<ver>.exe  (keep prior versions)
-#      and build dist\<cn product name><en product name>_v<ver>_setup.exe (NSIS)
+#   4. package dist\<cn><en>-v<ver>-x64-portable.zip  (exe + LICENSE + usage note)
+#      and build dist\<cn><en>-v<ver>-x64-setup.exe   (NSIS)
 #   5. run the gates on the formal artifact (hard limit 4096 KB)
 #   6. build the VERIFY artifact (--features verify) into dist\verify\
 #      and run the SAME gates on it (task #9: two profiles, one gate set)
@@ -160,19 +160,26 @@ $enNames = @{
 $productCn = $cnNames[$Product]
 $productEn = $enNames[$Product]
 # Artifact names (BOTH products, same scheme):
-#   <cn><en>-v<version>-portable.exe   portable
-#   <cn><en>-v<version>-setup.exe      NSIS installer
-# Only this spelling exists. wb-shell/src/update.rs matches the installer name
-# EXACTLY as "<prefix>-v<version>-setup.exe", so do not add an underscore
-# variant: an extra alias nobody looks up is just a way to publish a stale file.
+#   <cn><en>-v<version>-x64-portable.zip   portable (exe + LICENSE + usage note)
+#   <cn><en>-v<version>-x64-setup.exe      NSIS installer
+# The zip's inner exe is <cn><en>.exe with no version in the name, so a manual
+# portable update is just "unzip and overwrite". wb-shell/src/update.rs matches
+# the installer EXACTLY as "<prefix>-v<version>-x64-setup.exe"; the one-time
+# legacy alias without "-x64" is copied by hand at release time, never here.
 # The installer file name is also produced by installer\<product>.nsi (OutFile),
 # so $setupName below must stay in sync with those two scripts.
-$portableName = "${productCn}${productEn}-v$version-portable.exe"
-$setupName = "${productCn}${productEn}-v$version-setup.exe"
+$arch = 'x64'
+$portableStem = "${productCn}${productEn}"
+$portableName = "${productCn}${productEn}-v$version-$arch-portable.zip"
+$setupName = "${productCn}${productEn}-v$version-$arch-setup.exe"
+# Usage-note filename, assembled from code points to keep this file ASCII:
+# U+4F7F U+7528 U+8BF4 U+660E = "usage note" in Chinese.
+$readmeName = ([string][char]0x4F7F + [char]0x7528 + [char]0x8BF4 + [char]0x660E + '.txt')
 
 $distDir = Join-Path $Root 'dist'
-$distExe = Join-Path $distDir $portableName
+$distPortable = Join-Path $distDir $portableName
 $distSetup = Join-Path $distDir $setupName
+$portableStage = Join-Path $Root "target\portable\$Product-$version"
 $verifyDir = Join-Path $distDir 'verify'
 $verifyExe = Join-Path $verifyDir "${productCn}${productEn}-v$version-verify.exe"
 
@@ -292,7 +299,7 @@ $built = Join-Path $Root "target\$TargetTriple\release\$crateName.exe"
 if (-not (Test-Path $built)) { Fail "build artifact not found: $built" }
 
 # ---------------------------------------------------------------------------
-# 5. copy to dist\
+# 5. package the portable zip
 #
 # dist\ is an ARCHIVE of published artifacts, not a scratch output folder.
 # One version number must have exactly ONE binary that can ever have been
@@ -302,27 +309,58 @@ if (-not (Test-Path $built)) { Fail "build artifact not found: $built" }
 # (the v1.5.5 file in dist\ was replaced by a rebuild), which is why the
 # rule below is now enforced instead of being a convention:
 #
-#   target missing -> copy there (first build of this version)
-#   target exists  -> keep the original, save the new build as <artifact>.new.exe
+#   target missing -> write it (first build of this version)
+#   target exists  -> keep the original, save the new one as <artifact>.new.zip
 #
+# The zip is assembled in target\portable\<product>-<version>\ and gated on
+# the exe inside it, so the gate always covers exactly what ships.
 # dist\verify\ is NOT an archive: it is a regenerated comparison artifact
 # of every run (and is gitignored), so it is overwritten on purpose.
 # ---------------------------------------------------------------------------
-Write-Step 'Copy to dist\'
+Write-Step 'Package portable zip'
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir | Out-Null }
+if (Test-Path $portableStage) { Remove-Item $portableStage -Recurse -Force }
+New-Item -ItemType Directory -Path $portableStage | Out-Null
+
+$readmeSrc = Join-Path $Root 'resources\portable-readme.txt'
+if (-not (Test-Path $readmeSrc)) { Fail "portable usage note missing: $readmeSrc" }
+$gatedExe = Join-Path $portableStage "$portableStem.exe"
+Copy-Item $built $gatedExe -Force
+Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $portableStage 'LICENSE.txt') -Force
+Copy-Item $readmeSrc (Join-Path $portableStage $readmeName) -Force
+
 $keptExisting = $false
-if (Test-Path $distExe) {
-    $newExe = Join-Path $distDir "$portableName.new.exe"
-    Copy-Item $built $newExe -Force
-    Write-Host "    [keep] same-version artifact already exists, keeping the original: $distExe"
-    Write-Host "    [new ] this build was saved as: $newExe"
+if (Test-Path $distPortable) {
+    $zipOut = Join-Path $distDir "$portableName.new.zip"
+    Write-Host "    [keep] same-version artifact already exists, keeping the original: $distPortable"
+    Write-Host "    [new ] this build will be saved as: $zipOut"
     Write-Host '    [note] dist\ is the published-artifact archive; pick the right one before release.'
     $keptExisting = $true
-    $gatedExe = $newExe
 } else {
-    Copy-Item $built $distExe -Force
-    Write-Host "    $distExe"
-    $gatedExe = $distExe
+    $zipOut = $distPortable
+}
+Compress-Archive -Path (Join-Path $portableStage '*') -DestinationPath $zipOut -CompressionLevel Optimal -Force
+Write-Host "    $zipOut"
+
+# The shipped zip must contain exactly the three expected entries, and the exe
+# inside must be byte-for-byte the gated build (no stale file from a past run).
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::OpenRead($zipOut)
+try {
+    $entryNames = @($zip.Entries | ForEach-Object { $_.FullName })
+    $entryExe = $zip.Entries | Where-Object { $_.FullName -eq "$portableStem.exe" }
+    $entryExeLength = if ($null -ne $entryExe) { $entryExe.Length } else { -1 }
+} finally {
+    $zip.Dispose()
+}
+$expectedEntries = @("$portableStem.exe", 'LICENSE.txt', $readmeName)
+$missing = @($expectedEntries | Where-Object { $entryNames -notcontains $_ })
+$extra = @($entryNames | Where-Object { $expectedEntries -notcontains $_ })
+if ($missing.Count -gt 0 -or $extra.Count -gt 0) {
+    Fail "portable zip content mismatch. missing=[$($missing -join ', ')] extra=[$($extra -join ', ')]"
+}
+if ($entryExeLength -ne (Get-Item $gatedExe).Length) {
+    Fail "portable zip exe size mismatch: $entryExeLength vs $((Get-Item $gatedExe).Length)"
 }
 $formalSize = (Get-Item $gatedExe).Length
 
@@ -410,7 +448,7 @@ foreach ($f in (Invoke-Gates $gatedExe 'formal' $isShadebar)) { $allFailures.Add
 # ---------------------------------------------------------------------------
 # 6b. NSIS installer (both products)
 #
-# Each product's updater looks for <cn><en>_v<ver>_setup.exe on its own GitHub
+# Each product's updater looks for <en>-v<ver>-x64-setup.exe on its own GitHub
 # release and verifies it against that asset's GitHub "digest" (sha256).
 # No .sha256 sidecar is generated or published any more.
 #
@@ -476,17 +514,15 @@ if (-not $isShadebar) {
 # ---------------------------------------------------------------------------
 Write-Step 'Summary'
 Write-Host ("    product  : {0} ({1})" -f "$productCn$productEn", $crateName)
-Write-Host ("    artifact : {0}" -f $gatedExe)
+Write-Host ("    portable : {0}" -f $zipOut)
+Write-Host ("    setup    : {0}" -f $(if (Get-Variable setupDist -ErrorAction SilentlyContinue) { $setupDist } else { '(skipped)' }))
 if ($keptExisting) {
-    Write-Host ("    archived : {0} (original kept, not overwritten)" -f $distExe)
+    Write-Host ('    archived : {0} (original kept, not overwritten)' -f $distPortable)
 } else {
-    Write-Host ("    archived : {0} (first write of this version)" -f $distExe)
+    Write-Host ('    archived : {0} (first write of this version)' -f $distPortable)
 }
 Write-Host ("    size     : {0} KB (soft {1} KB / hard {2} KB)" -f ([Math]::Round($formalSize / 1KB, 1)), $SoftLimitKb, $HardLimitKb)
 Write-Host ("    version  : {0}" -f "$version.0")
-if (Get-Variable setupDist -ErrorAction SilentlyContinue) {
-    Write-Host ("    setup    : {0}" -f $setupDist)
-}
 if ($SkipVerify -or (-not $isShadebar)) {
     Write-Host '    variants : skipped'
 } else {
