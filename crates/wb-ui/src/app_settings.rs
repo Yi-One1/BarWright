@@ -21,8 +21,10 @@ pub const AUTOSTART_KEY: &str = "autostart";
 pub const START_MINIMIZED_KEY: &str = "app.start-minimized";
 /// 「关闭窗口时」的稳定键。
 pub const CLOSE_ACTION_KEY: &str = "app.close-action";
-/// 「托盘左键动作」的稳定键。
-pub const TRAY_CLICK_KEY: &str = "app.tray-click";
+/// 「左键单击托盘图标」的稳定键。
+pub const TRAY_SINGLE_KEY: &str = "app.tray-single";
+/// 「左键双击托盘图标」的稳定键。
+pub const TRAY_DOUBLE_KEY: &str = "app.tray-double";
 /// 「数据目录」的稳定键。
 pub const DATA_DIR_KEY: &str = "app.data-dir";
 /// 「主题」的稳定键。
@@ -92,31 +94,31 @@ impl CloseAction {
     }
 }
 
-/// 托盘左键动作。
+/// 托盘左键单击 / 双击各自的动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i64)]
-pub enum TrayClick {
-    /// 单击打开主界面。默认值。
+pub enum TrayAction {
+    /// 无操作。默认值。
     #[default]
-    Single = 0,
-    /// 双击打开主界面。
-    Double = 1,
+    None = 0,
+    /// 打开软件界面（回到上次最小化到托盘时的界面）。
+    Open = 1,
 }
 
-impl TrayClick {
+impl TrayAction {
     /// 落盘值。
     #[must_use]
     pub const fn index(self) -> i64 {
         self as i64
     }
 
-    /// 由落盘值还原；越界按默认（单击）。
+    /// 由落盘值还原；越界按默认（无操作）。
     #[must_use]
     pub const fn from_index(value: i64) -> Self {
-        if value == Self::Double as i64 {
-            Self::Double
+        if value == Self::Open as i64 {
+            Self::Open
         } else {
-            Self::Single
+            Self::None
         }
     }
 
@@ -124,8 +126,8 @@ impl TrayClick {
     #[must_use]
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Single => "single",
-            Self::Double => "double",
+            Self::None => "none",
+            Self::Open => "open",
         }
     }
 
@@ -133,8 +135,8 @@ impl TrayClick {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Single => "单击打开主界面",
-            Self::Double => "双击打开主界面",
+            Self::None => "无操作",
+            Self::Open => "打开软件界面",
         }
     }
 
@@ -142,8 +144,8 @@ impl TrayClick {
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
-            "single" => Some(Self::Single),
-            "double" => Some(Self::Double),
+            "none" => Some(Self::None),
+            "open" => Some(Self::Open),
             _ => None,
         }
     }
@@ -309,8 +311,10 @@ pub const ACCENT_DISPLAY: [Accent; 5] = [
 pub const DEFAULT_ACCENT: Accent = Accent::Orange;
 /// 默认主题。
 pub const DEFAULT_THEME: ThemeChoice = ThemeChoice::Follow;
-/// 默认托盘左键动作。
-pub const DEFAULT_TRAY_CLICK: TrayClick = TrayClick::Single;
+/// 默认左键单击托盘图标：无操作。
+pub const DEFAULT_TRAY_SINGLE: TrayAction = TrayAction::None;
+/// 默认左键双击托盘图标：打开软件界面。
+pub const DEFAULT_TRAY_DOUBLE: TrayAction = TrayAction::Open;
 
 /// 由稳定键反查强调色的落盘下标。
 #[must_use]
@@ -336,16 +340,16 @@ pub fn theme_key(index: i64) -> &'static str {
     ThemeChoice::from_index(index).key()
 }
 
-/// 由稳定键反查托盘左键动作的落盘下标。
+/// 由稳定键反查托盘动作的落盘下标。
 #[must_use]
-pub fn tray_click_index(key: &str) -> Option<i64> {
-    TrayClick::from_key(key).map(TrayClick::index)
+pub fn tray_action_index(key: &str) -> Option<i64> {
+    TrayAction::from_key(key).map(TrayAction::index)
 }
 
-/// 由落盘下标取托盘左键动作键；越界返回默认（单击）。
+/// 由落盘下标取托盘动作键；越界返回默认（无操作）。
 #[must_use]
-pub fn tray_click_key(index: i64) -> &'static str {
-    TrayClick::from_index(index).key()
+pub fn tray_action_key(index: i64) -> &'static str {
+    TrayAction::from_index(index).key()
 }
 
 /// 关窗行为的下拉选项。
@@ -357,10 +361,10 @@ pub fn close_options() -> Vec<ChoiceOption> {
         .collect()
 }
 
-/// 托盘左键动作的下拉选项。
+/// 托盘左键动作的选项。
 #[must_use]
-pub fn tray_click_options() -> Vec<ChoiceOption> {
-    [TrayClick::Single, TrayClick::Double]
+pub fn tray_action_options() -> Vec<ChoiceOption> {
+    [TrayAction::None, TrayAction::Open]
         .into_iter()
         .map(|action| ChoiceOption::new(action.key(), action.label()))
         .collect()
@@ -398,8 +402,10 @@ pub struct AppValues {
     pub start_minimized: bool,
     /// 关闭窗口时。
     pub close_action: CloseAction,
-    /// 托盘左键动作。
-    pub tray_click: TrayClick,
+    /// 左键单击托盘图标。
+    pub tray_single: TrayAction,
+    /// 左键双击托盘图标。
+    pub tray_double: TrayAction,
     /// 当前数据目录（展示形态，通常以 `\` 结尾）。
     pub data_dir: String,
 }
@@ -431,10 +437,16 @@ pub fn app_group(values: &AppValues) -> Group {
                 close_options(),
             )),
             Row::Field(Field::segmented(
-                ItemId::new(TRAY_CLICK_KEY),
-                "托盘左键动作",
-                values.tray_click.key(),
-                tray_click_options(),
+                ItemId::new(TRAY_SINGLE_KEY),
+                "左键单击托盘图标",
+                values.tray_single.key(),
+                tray_action_options(),
+            )),
+            Row::Field(Field::segmented(
+                ItemId::new(TRAY_DOUBLE_KEY),
+                "左键双击托盘图标",
+                values.tray_double.key(),
+                tray_action_options(),
             )),
             Row::Field(
                 Field::path(
@@ -537,14 +549,15 @@ mod tests {
         assert_eq!(options[3].label, "自定义");
     }
 
-    /// 通用卡片固定 5 行，顺序与文案不许漂移。
+    /// 通用卡片固定 6 行，顺序与文案不许漂移。
     #[test]
-    fn app_group_has_five_rows_in_order() {
+    fn app_group_has_six_rows_in_order() {
         let group = app_group(&AppValues {
             autostart: true,
             start_minimized: true,
             close_action: CloseAction::HideToTray,
-            tray_click: TrayClick::Single,
+            tray_single: TrayAction::None,
+            tray_double: TrayAction::Open,
             data_dir: String::from(r"C:\Apps\ShadeBar\"),
         });
         assert_eq!(group.title, "启动、关闭与数据");
@@ -563,14 +576,32 @@ mod tests {
                 "开机自启动",
                 "启动时最小化",
                 "关闭窗口时",
-                "托盘左键动作",
+                "左键单击托盘图标",
+                "左键双击托盘图标",
                 "数据目录"
             ]
         );
         assert!(matches!(&group.rows[0], Row::Toggle(t) if t.on));
         assert!(matches!(&group.rows[1], Row::Toggle(t) if t.on));
+        // 双击/单击两项都是分段控件、没有小字提示，选项固定为 无操作 / 打开软件界面。
+        for (index, id, label) in [
+            (3, TRAY_SINGLE_KEY, "none"),
+            (4, TRAY_DOUBLE_KEY, "open"),
+        ] {
+            let Row::Field(field) = &group.rows[index] else {
+                panic!("第 {} 行必须是字段", index + 1);
+            };
+            assert_eq!(field.id.as_str(), id);
+            assert!(field.hint.is_none(), "这两项不加小字提示");
+            let Control::Segmented { value, options } = &field.control else {
+                panic!("{id} 必须是分段控件");
+            };
+            assert_eq!(value, label);
+            let option_labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+            assert_eq!(option_labels, ["无操作", "打开软件界面"]);
+        }
         assert!(matches!(
-            &group.rows[4],
+            &group.rows[5],
             Row::Field(f) if matches!(&f.control, Control::Path { value } if value == r"C:\Apps\ShadeBar\")
         ));
     }
@@ -626,10 +657,17 @@ mod tests {
         for action in [CloseAction::HideToTray, CloseAction::Quit] {
             assert_eq!(CloseAction::from_key(action.key()), Some(action));
         }
-        for action in [TrayClick::Single, TrayClick::Double] {
-            assert_eq!(TrayClick::from_key(action.key()), Some(action));
+        for action in [TrayAction::None, TrayAction::Open] {
+            assert_eq!(TrayAction::from_key(action.key()), Some(action));
         }
         assert_eq!(CloseAction::from_index(99), CloseAction::HideToTray);
-        assert_eq!(TrayClick::from_index(99), TrayClick::Single);
+        assert_eq!(TrayAction::from_index(99), TrayAction::None);
+        assert_eq!(TrayAction::from_key("single"), None, "旧键不再认");
+        assert_eq!(tray_action_index("open"), Some(1));
+        assert_eq!(tray_action_key(99), "none");
+        let labels: Vec<String> = tray_action_options().into_iter().map(|o| o.label).collect();
+        assert_eq!(labels, ["无操作", "打开软件界面"]);
+        assert_eq!(DEFAULT_TRAY_SINGLE, TrayAction::None);
+        assert_eq!(DEFAULT_TRAY_DOUBLE, TrayAction::Open);
     }
 }

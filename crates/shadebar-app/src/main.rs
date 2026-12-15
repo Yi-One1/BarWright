@@ -279,11 +279,17 @@ impl App {
             self.show_menu();
             return;
         }
-        let double_mode = self.lock().tray_open_on_double();
-        let hit = if double_mode {
-            is_left_double_click(event)
+        let (single_open, double_open) = {
+            let rt = self.lock();
+            (
+                rt.tray_single_action() == wb_ui::app_settings::TrayAction::Open,
+                rt.tray_double_action() == wb_ui::app_settings::TrayAction::Open,
+            )
+        };
+        let hit = if is_left_double_click(event) {
+            double_open
         } else {
-            is_left_click(event)
+            is_left_click(event) && single_open
         };
         if hit {
             self.open_view(ui::WindowView::Main);

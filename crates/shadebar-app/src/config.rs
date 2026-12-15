@@ -33,7 +33,7 @@ use wb_core::SbResult;
 use wb_shell::config_store::LoadOutcome;
 
 /// 设置项总数（落盘数组长度）。
-pub const SETTING_COUNT: usize = 75;
+pub const SETTING_COUNT: usize = 77;
 
 /// 设置项编号。顺序与落盘数组一致，`as usize` 即值表下标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,6 +145,10 @@ pub enum SettingKey {
     // 7.12 「图标区宽度已迁到 33%」标记（1，S-86）——只用于迁移，界面不显示。
     // 旧配置缺这一项时，把 S-21 从旧的默认 50% 换成 33%；写过之后尊重用户选择。
     S86,
+    // 7.13 左键单击 / 双击托盘图标（2，S-87 ~ S-88）——追加在末尾：
+    // 0 无操作 / 1 打开软件界面。旧配置缺这两项时按 S-63 映射。
+    S87,
+    S88,
 }
 
 impl SettingKey {
@@ -225,6 +229,8 @@ impl SettingKey {
         Self::S84,
         Self::S85,
         Self::S86,
+        Self::S87,
+        Self::S88,
     ];
 
     /// 值表下标。
@@ -313,6 +319,8 @@ impl SettingKey {
             Self::S84 => "S-84",
             Self::S85 => "S-85",
             Self::S86 => "S-86",
+            Self::S87 => "S-87",
+            Self::S88 => "S-88",
         }
     }
 
@@ -407,6 +415,10 @@ impl SettingKey {
             Self::S85 => SettingMeta::slider(50, 0, 100, 1),
             // 迁移标记：默认 1，界面上不出现。
             Self::S86 => SettingMeta::toggle(1),
+            // 左键单击托盘图标：默认无操作（0 无操作 / 1 打开软件界面）。
+            Self::S87 => SettingMeta::dropdown(0, 2),
+            // 左键双击托盘图标：默认打开软件界面。
+            Self::S88 => SettingMeta::dropdown(1, 2),
         }
     }
 
@@ -690,6 +702,14 @@ impl Config {
         {
             cfg.values[SettingKey::S21.index()] = 33;
         }
+        // 托盘点击两项（2026-12-15）：旧 S-63 的 0=单击模式、1=双击模式
+        // 映射为「单击打开/双击无操作」或「单击无操作/双击打开」。
+        // 判据是缺 S-87；新配置写过后不再覆盖。
+        if parsed.values.len() <= SettingKey::S87.index() {
+            let old_double = cfg.values[SettingKey::S63.index()] == 1;
+            cfg.values[SettingKey::S87.index()] = i64::from(!old_double);
+            cfg.values[SettingKey::S88.index()] = i64::from(old_double);
+        }
         // 加载后热重载计数从 1 重新开始（只关心"变没变"，不关心绝对值）。
         cfg.version = 1;
         cfg.sanitize();
@@ -814,7 +834,57 @@ mod tests {
         assert_eq!(c.get(SettingKey::S37), 0x38FF_FFFF);
         assert_eq!(c.get(SettingKey::S61), 0, "主题色默认橙");
         assert_eq!(c.get(SettingKey::S62), 0, "明暗默认跟随系统");
-        assert_eq!(c.get(SettingKey::S63), 0, "托盘左键默认单击打开主界面");
+        assert_eq!(c.get(SettingKey::S63), 0, "旧托盘动作槽位保留默认值");
+        assert_eq!(c.get(SettingKey::S87), 0, "左键单击默认无操作");
+        assert_eq!(c.get(SettingKey::S88), 1, "左键双击默认打开软件界面");
+    }
+
+    /// 托盘点击两项：新配置可往返；旧配置按 S-63 映射；越界值回默认范围。
+    #[test]
+    fn tray_click_actions_default_and_migrate_from_s63() {
+        let mut c = Config::default();
+        assert!(c.set(SettingKey::S87, 1));
+        assert!(c.set(SettingKey::S88, 0));
+        let back = Config::from_json(&c.to_json()).expect("落盘后必须能读回");
+        assert_eq!(back.get(SettingKey::S87), 1);
+        assert_eq!(back.get(SettingKey::S88), 0);
+
+        // 旧配置（缺 S-87/S-88）：S-63=0（单击模式）→ 单击打开 / 双击无操作。
+        let mut values: Vec<i64> = (0..SETTING_COUNT)
+            .map(|i| c.get(SettingKey::ALL[i]))
+            .collect();
+        values.truncate(SettingKey::S87.index());
+        values[SettingKey::S63.index()] = 0;
+        let json = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let legacy = Config::from_json(&json).expect("旧文件必须能读");
+        assert_eq!(legacy.get(SettingKey::S87), 1);
+        assert_eq!(legacy.get(SettingKey::S88), 0);
+
+        // S-63=1（双击模式）→ 单击无操作 / 双击打开。
+        values[SettingKey::S63.index()] = 1;
+        let json = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let legacy = Config::from_json(&json).expect("旧文件必须能读");
+        assert_eq!(legacy.get(SettingKey::S87), 0);
+        assert_eq!(legacy.get(SettingKey::S88), 1);
+
+        // 新配置里写过 S-87/S-88 后，不再受旧 S-63 值影响。
+        let mut fresh = Vec::from(values.clone());
+        fresh.push(1);
+        fresh.push(1);
+        fresh[SettingKey::S63.index()] = 1;
+        let json = format!(
+            "{{\"version\":1,\"values\":[{}]}}",
+            fresh.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        );
+        let parsed = Config::from_json(&json).expect("新文件必须能读");
+        assert_eq!(parsed.get(SettingKey::S87), 1);
+        assert_eq!(parsed.get(SettingKey::S88), 1);
     }
 
     #[test]

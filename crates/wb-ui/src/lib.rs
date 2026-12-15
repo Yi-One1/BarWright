@@ -41,8 +41,9 @@ pub mod window;
 
 pub use app_settings::{
     accent_index, accent_key, accent_options, app_group, appearance_group, close_options,
-    theme_index, theme_key, theme_options, tray_click_index, tray_click_key, tray_click_options,
-    Accent, AppValues, AppearanceValues, CloseAction as AppCloseAction, ThemeChoice, TrayClick,
+    theme_index, theme_key, theme_options, tray_action_index, tray_action_key,
+    tray_action_options, Accent, AppValues, AppearanceValues, CloseAction as AppCloseAction,
+    ThemeChoice, TrayAction,
 };
 pub use field::{ChoiceCondition, ChoiceOption, Control, Field};
 pub use host::{dispatch, set_toggle_value, CloseAction, UiHost, WindowSpec};

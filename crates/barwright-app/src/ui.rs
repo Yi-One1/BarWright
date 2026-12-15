@@ -57,8 +57,11 @@ const THEME_KEY: &str = wb_ui::app_settings::THEME_KEY;
 /// 「关闭窗口时怎么做」的稳定键。
 const CLOSE_ACTION_KEY: &str = wb_ui::app_settings::CLOSE_ACTION_KEY;
 
-/// 「托盘左键动作」的稳定键：单击或双击打开主界面。
-const TRAY_CLICK_KEY: &str = wb_ui::app_settings::TRAY_CLICK_KEY;
+/// 「左键单击托盘图标」的稳定键。
+const TRAY_SINGLE_KEY: &str = wb_ui::app_settings::TRAY_SINGLE_KEY;
+
+/// 「左键双击托盘图标」的稳定键。
+const TRAY_DOUBLE_KEY: &str = wb_ui::app_settings::TRAY_DOUBLE_KEY;
 
 /// 「开机自启动」的稳定键。
 const AUTOSTART_KEY: &str = wb_ui::app_settings::AUTOSTART_KEY;
@@ -354,14 +357,18 @@ impl Runtime {
             }
             return Ok(());
         }
-        // 托盘左键动作同样是产品自己的设置。
-        if key == TRAY_CLICK_KEY {
-            let index = settings::tray_click_index(choice)
+        // 托盘点击两项同样是产品自己的设置。
+        if key == TRAY_SINGLE_KEY || key == TRAY_DOUBLE_KEY {
+            let next = settings::TrayAction::from_key(choice)
                 .ok_or_else(|| format!("托盘左键动作没有「{choice}」这个选项"))?;
-            if self.settings.tray_click != index {
-                self.settings.tray_click = index;
-                let label = settings::TrayClick::from_index(index).label();
-                self.note("配置", &format!("托盘左键动作 → {label}，已保存"));
+            let (field, title) = if key == TRAY_SINGLE_KEY {
+                (&mut self.settings.tray_single, "左键单击托盘图标")
+            } else {
+                (&mut self.settings.tray_double, "左键双击托盘图标")
+            };
+            if *field != next {
+                *field = next;
+                self.note("配置", &format!("{title} → {}，已保存", next.label()));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
             }
@@ -481,7 +488,8 @@ impl Runtime {
                 self.settings.autostart = defaults.autostart;
                 self.settings.start_minimized = defaults.start_minimized;
                 self.settings.close_action = defaults.close_action;
-                self.settings.tray_click = defaults.tray_click;
+                self.settings.tray_single = defaults.tray_single;
+                self.settings.tray_double = defaults.tray_double;
             }
             SectionId::About => {
                 return Err(String::from("「关于」没有可恢复的默认设置"));
@@ -1011,7 +1019,8 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
         autostart: rt.settings.autostart,
         start_minimized: rt.settings.start_minimized,
         close_action: rt.settings.close_action,
-        tray_click: settings::TrayClick::from_index(rt.settings.tray_click),
+        tray_single: rt.settings.tray_single,
+        tray_double: rt.settings.tray_double,
         data_dir: display_data_dir(),
     })];
     let appearance = vec![app_settings::appearance_group(&AppearanceValues {
@@ -1027,7 +1036,8 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     let at_app = rt.settings.autostart == defaults.autostart
         && rt.settings.start_minimized == defaults.start_minimized
         && rt.settings.close_action == defaults.close_action
-        && rt.settings.tray_click == defaults.tray_click;
+        && rt.settings.tray_single == defaults.tray_single
+        && rt.settings.tray_double == defaults.tray_double;
     let at_appearance =
         rt.settings.accent == defaults.accent && rt.settings.theme == defaults.theme;
 
@@ -1271,12 +1281,13 @@ mod tests {
                 let known = match &field.control {
                     Control::Number { .. } => rt.settings.color.number(key).is_some(),
                     Control::Color { .. } => rt.settings.color.color(key).is_some(),
-                    // 主题色是产品自己的选项；关窗行为与托盘左键动作是产品选项、
+                    // 主题色是产品自己的选项；关窗行为与托盘点击两项是产品选项、
                     // 画成分段控件，不在着色功能里。
                     Control::Choice { .. } => key == ACCENT_KEY,
                     Control::Segmented { .. } => {
                         key == CLOSE_ACTION_KEY
-                            || key == TRAY_CLICK_KEY
+                            || key == TRAY_SINGLE_KEY
+                            || key == TRAY_DOUBLE_KEY
                             || wb_recolor::settings::choice_options(key).is_some()
                     }
                     // 主题四档用磁贴画，选项仍归产品自己所有（见 `appearance_group`）。
@@ -1290,8 +1301,8 @@ mod tests {
         }
         assert_eq!(
             seen,
-            SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 5,
-            "字段数量 = 全部滑块（含配色行内透明度）+ 二十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 托盘左键动作 + 数据目录"
+            SLIDER_FIELDS.len() + COLOR_COUNT + 2 + 6,
+            "字段数量 = 全部滑块（含配色行内透明度）+ 二十个分项色 + 两个着色下拉 + 主题色 + 明暗 + 关窗行为 + 左键单击/双击托盘图标 + 数据目录"
         );
     }
 
@@ -1304,7 +1315,8 @@ mod tests {
             "color.mode",
             "color.region-anchor",
             CLOSE_ACTION_KEY,
-            TRAY_CLICK_KEY,
+            TRAY_SINGLE_KEY,
+            TRAY_DOUBLE_KEY,
         ] {
             let field = model.field(&ItemId::new(key)).expect("字段必须存在");
             assert!(
@@ -1698,7 +1710,8 @@ mod tests {
                 AUTOSTART_KEY,
                 START_MINIMIZED_KEY,
                 CLOSE_ACTION_KEY,
-                TRAY_CLICK_KEY,
+                TRAY_SINGLE_KEY,
+                TRAY_DOUBLE_KEY,
                 DATA_DIR_KEY,
             ]
         );
@@ -1738,6 +1751,40 @@ mod tests {
         assert_eq!(rt.settings.close_action, settings::CloseAction::Quit);
     }
 
+    /// 左键单击 / 双击托盘图标两项独立落盘，默认单击无操作、双击打开软件界面。
+    #[test]
+    fn tray_click_choices_map_to_two_independent_settings() {
+        let mut rt = runtime(false, false);
+        assert_eq!(rt.settings.tray_single, settings::TrayAction::None);
+        assert_eq!(rt.settings.tray_double, settings::TrayAction::Open);
+
+        rt.set_choice(&ItemId::new(TRAY_SINGLE_KEY), "open")
+            .expect("打开软件界面是合法选项");
+        assert_eq!(rt.settings.tray_single, settings::TrayAction::Open);
+        assert_eq!(rt.settings.tray_double, settings::TrayAction::Open);
+
+        rt.set_choice(&ItemId::new(TRAY_DOUBLE_KEY), "none")
+            .expect("无操作是合法选项");
+        assert_eq!(rt.settings.tray_single, settings::TrayAction::Open);
+        assert_eq!(rt.settings.tray_double, settings::TrayAction::None);
+
+        let err = rt
+            .set_choice(&ItemId::new(TRAY_SINGLE_KEY), "single")
+            .expect_err("旧选项键不再合法");
+        assert!(err.contains("左键单击托盘图标") || err.contains("托盘左键动作"));
+        assert_eq!(rt.settings.tray_single, settings::TrayAction::Open);
+
+        let model = build_model_with(&rt, Availability::Ready);
+        let single = model
+            .field(&ItemId::new(TRAY_SINGLE_KEY))
+            .expect("左键单击字段");
+        let double = model
+            .field(&ItemId::new(TRAY_DOUBLE_KEY))
+            .expect("左键双击字段");
+        assert!(single.hint.is_none());
+        assert!(double.hint.is_none());
+    }
+
     /// 首次页面提示取一次就清空：之后前端再怎么刷新都不会被拉回设置页。
     #[test]
     fn initial_page_is_taken_once() {
@@ -1760,7 +1807,8 @@ mod tests {
         rt.settings.theme = 2;
         rt.settings.close_action = settings::CloseAction::Quit;
         rt.settings.autostart = true;
-        rt.settings.tray_click = 1;
+        rt.settings.tray_single = settings::TrayAction::Open;
+        rt.settings.tray_double = settings::TrayAction::None;
 
         rt.reset_section(SectionId::Appearance)
             .expect("外观可恢复默认");
@@ -1780,7 +1828,16 @@ mod tests {
         );
         assert!(rt.settings.autostart, "通用恢复默认开启开机自启动");
         assert!(rt.settings.start_minimized, "通用恢复默认开启启动时最小化");
-        assert_eq!(rt.settings.tray_click, 1, "通用恢复默认双击打开主界面");
+        assert_eq!(
+            rt.settings.tray_single,
+            settings::TrayAction::None,
+            "通用恢复默认左键单击无操作"
+        );
+        assert_eq!(
+            rt.settings.tray_double,
+            settings::TrayAction::Open,
+            "通用恢复默认左键双击打开软件界面"
+        );
         assert!(!rt.settings.unmerge, "恢复通用不许碰任务栏");
         assert!(!rt.settings.hide_labels, "恢复通用不许碰任务栏");
     }

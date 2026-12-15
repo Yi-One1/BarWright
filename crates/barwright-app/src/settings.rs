@@ -23,8 +23,8 @@ use wb_recolor::settings::{
 use wb_shell::config_store;
 use wb_ui::app_settings;
 pub use wb_ui::app_settings::{
-    accent_index, accent_key, theme_index, theme_key, tray_click_index, Accent, CloseAction,
-    ThemeChoice, TrayClick,
+    accent_index, accent_key, theme_index, theme_key, tray_action_index, Accent, CloseAction,
+    ThemeChoice, TrayAction,
 };
 
 /// 下标 0：「任务栏按钮不合并」开关。
@@ -53,7 +53,9 @@ pub const ITEM_CLOSE_ACTION: usize = ITEM_AUTOSTART + 1;
 /// 「窗口主题」的下标。追加在尾部，缺项取默认（跟随系统）。
 pub const ITEM_THEME: usize = ITEM_CLOSE_ACTION + 1;
 
-/// 「托盘左键动作」的下标。追加在尾部，缺项取默认（单击打开主界面）。
+/// 旧「托盘左键动作」的下标（0 单击模式 / 1 双击模式）。
+///
+/// 槽位保留以保证数组布局不变，只用于从旧配置迁移到新增的两项。
 pub const ITEM_TRAY_CLICK: usize = ITEM_THEME + 1;
 
 /// 「启动时最小化」的下标。追加在尾部，缺项取默认（开）。
@@ -139,8 +141,14 @@ pub const ITEM_BORDER_SELECTED_ALPHA: usize = ITEM_BORDER_HOVER_ALPHA + 1;
 /// 用户自己真调过 50 的也认不出区别，所以统一迁一次；写过标记之后尊重用户选择。
 pub const ITEM_WIDTH_33: usize = ITEM_BORDER_SELECTED_ALPHA + 1;
 
+/// 「左键单击托盘图标」的下标（追加在末尾；缺项按旧设置迁移）。
+pub const ITEM_TRAY_SINGLE: usize = ITEM_WIDTH_33 + 1;
+
+/// 「左键双击托盘图标」的下标（追加在末尾；缺项按旧设置迁移）。
+pub const ITEM_TRAY_DOUBLE: usize = ITEM_TRAY_SINGLE + 1;
+
 /// 配置项数（落盘数组长度）。
-pub const ITEM_COUNT: usize = ITEM_WIDTH_33 + 1;
+pub const ITEM_COUNT: usize = ITEM_TRAY_DOUBLE + 1;
 
 /// 默认主题色下标。
 pub const DEFAULT_ACCENT: i64 = app_settings::DEFAULT_ACCENT.index();
@@ -165,8 +173,10 @@ pub struct Settings {
     pub close_action: CloseAction,
     /// 窗口主题下标（见 [`ThemeChoice`]）。
     pub theme: i64,
-    /// 托盘左键动作下标（见 [`TrayClick`]）：0 单击、1 双击。
-    pub tray_click: i64,
+    /// 左键单击托盘图标。
+    pub tray_single: TrayAction,
+    /// 左键双击托盘图标。
+    pub tray_double: TrayAction,
     /// 启动时最小化（只进托盘）。
     pub start_minimized: bool,
 }
@@ -175,7 +185,8 @@ impl Default for Settings {
     /// 栏匠的产品默认值（2026-12-02 用户指定，**只属于栏匠**，随影不受影响）。
     ///
     /// 以用户当时正在使用的配置为基线：任务栏不合并 + 隐藏标签、着色总开关开、
-    /// 采样间隔 1000ms、图标区宽度 33%（2026-12-08 用户指定，原 50）、托盘左键双击。
+    /// 采样间隔 1000ms、图标区宽度 33%（2026-12-08 用户指定，原 50）、
+    /// 托盘左键动作默认「单击无操作 / 双击打开软件界面」（2026-12-15 用户指定）。
     fn default() -> Self {
         let mut color = ColorSettings::default();
         color.set(ColorSwitch::Enabled, true);
@@ -189,7 +200,8 @@ impl Default for Settings {
             autostart: app_settings::DEFAULT_AUTOSTART,
             close_action: CloseAction::default(),
             theme: DEFAULT_THEME,
-            tray_click: TrayClick::Double.index(),
+            tray_single: app_settings::DEFAULT_TRAY_SINGLE,
+            tray_double: app_settings::DEFAULT_TRAY_DOUBLE,
             start_minimized: app_settings::DEFAULT_START_MINIMIZED,
         }
     }
@@ -290,6 +302,21 @@ impl Settings {
         if values.get(ITEM_WIDTH_33).is_none() && color.number("color.region-width") == Some(50) {
             let _ = color.set_number("color.region-width", 33);
         }
+        // 托盘点击两项：新配置以末尾两项为准；旧配置缺这两项时按旧的
+        // 「托盘左键动作」映射（0 单击模式 → 单击打开/双击无操作；
+        // 1 或缺失 → 单击无操作/双击打开，与栏匠旧默认一致）。
+        let legacy = values.get(ITEM_TRAY_CLICK).copied().unwrap_or(1);
+        let (legacy_single, legacy_double) = if legacy == 0 {
+            (TrayAction::Open, TrayAction::None)
+        } else {
+            (TrayAction::None, TrayAction::Open)
+        };
+        let tray_single = values
+            .get(ITEM_TRAY_SINGLE)
+            .map_or(legacy_single, |value| TrayAction::from_index(*value));
+        let tray_double = values
+            .get(ITEM_TRAY_DOUBLE)
+            .map_or(legacy_double, |value| TrayAction::from_index(*value));
         Self {
             unmerge: value_or(values.get(ITEM_UNMERGE), defaults.unmerge),
             hide_labels: value_or(values.get(ITEM_HIDE_LABELS), defaults.hide_labels),
@@ -310,11 +337,8 @@ impl Settings {
                 .copied()
                 .unwrap_or(defaults.theme)
                 .clamp(0, ThemeChoice::Custom.index()),
-            tray_click: values
-                .get(ITEM_TRAY_CLICK)
-                .copied()
-                .unwrap_or(defaults.tray_click)
-                .clamp(0, TrayClick::Double.index()),
+            tray_single,
+            tray_double,
             start_minimized: value_or(values.get(ITEM_START_MINIMIZED), defaults.start_minimized),
         }
     }
@@ -338,7 +362,15 @@ impl Settings {
         values.push(on_off(self.autostart));
         values.push(self.close_action.index());
         values.push(self.theme);
-        values.push(self.tray_click);
+        // 旧槽位只保留布局兼容：仅「单击打开、双击无操作」记为旧单击模式，其余记为旧双击模式。
+        let legacy_tray_click = if self.tray_single == TrayAction::Open
+            && self.tray_double != TrayAction::Open
+        {
+            0
+        } else {
+            1
+        };
+        values.push(legacy_tray_click);
         values.push(on_off(self.start_minimized));
         // 悬停背景（旧版本已有）。
         values.push(color_at("color.bg-hover-on-dark"));
@@ -374,6 +406,9 @@ impl Settings {
         values.push(number_at("color.border-selected-alpha"));
         // 图标区宽度 33% 的迁移标记（同上）。
         values.push(1);
+        // 左键单击 / 双击托盘图标（追加在最后；旧配置缺项按旧动作迁移）。
+        values.push(self.tray_single.index());
+        values.push(self.tray_double.index());
         debug_assert_eq!(values.len(), ITEM_COUNT);
         values
     }
@@ -517,7 +552,9 @@ mod tests {
         assert_eq!(values[ITEM_AUTOSTART], 1, "开机自启动默认开");
         assert_eq!(values[ITEM_CLOSE_ACTION], 0, "关窗行为默认隐藏到托盘");
         assert_eq!(values[ITEM_THEME], DEFAULT_THEME, "主题默认跟随系统");
-        assert_eq!(values[ITEM_TRAY_CLICK], 1, "托盘左键默认双击打开主界面");
+        assert_eq!(values[ITEM_TRAY_CLICK], 1, "旧动作槽位保留布局兼容");
+        assert_eq!(values[ITEM_TRAY_SINGLE], 0, "左键单击默认无操作");
+        assert_eq!(values[ITEM_TRAY_DOUBLE], 1, "左键双击默认打开软件界面");
         assert_eq!(values[ITEM_START_MINIMIZED], 1, "启动时最小化默认开");
     }
 
@@ -558,7 +595,8 @@ mod tests {
         assert_eq!(parsed.accent, defaults.accent, "主题色不得被读成悬停色");
         assert_eq!(parsed.autostart, defaults.autostart, "自启动不得错位");
         assert_eq!(parsed.theme, defaults.theme, "主题不得错位");
-        assert_eq!(parsed.tray_click, defaults.tray_click, "托盘动作不得错位");
+        assert_eq!(parsed.tray_single, defaults.tray_single, "托盘动作不得错位");
+        assert_eq!(parsed.tray_double, defaults.tray_double, "托盘动作不得错位");
         assert!(parsed.start_minimized, "启动时最小化不得错位");
         assert_eq!(
             parsed.color.color("color.bg-hover-on-dark"),
@@ -769,7 +807,16 @@ mod tests {
             "缺项时关窗行为默认隐藏到托盘"
         );
         assert_eq!(parsed.theme, DEFAULT_THEME, "缺项时主题默认跟随系统");
-        assert_eq!(parsed.tray_click, 1, "缺项时托盘左键取栏匠默认（双击）");
+        assert_eq!(
+            parsed.tray_single,
+            TrayAction::None,
+            "缺项时左键单击取栏匠默认（无操作）"
+        );
+        assert_eq!(
+            parsed.tray_double,
+            TrayAction::Open,
+            "缺项时左键双击取栏匠默认（打开软件界面）"
+        );
         assert!(parsed.start_minimized, "缺项时启动时最小化默认开");
     }
 
@@ -794,23 +841,52 @@ mod tests {
         assert_eq!(Settings::from_values(&settings.to_values()), settings);
     }
 
-    /// 托盘左键动作必须能原样往返，未知键不许被猜成某个值。
+    /// 托盘两项动作必须能原样往返；未知键不许被猜成某个值；旧配置按旧选择迁移。
     #[test]
-    fn tray_click_roundtrips_and_rejects_unknown() {
+    fn tray_actions_roundtrip_and_migrate_old_choice() {
+        assert_eq!(TrayAction::from_key("single"), None, "旧键不再认");
+        assert_eq!(tray_action_index("triple"), None);
+        assert_eq!(tray_action_index("open"), Some(TrayAction::Open.index()));
         let settings = Settings {
-            tray_click: tray_click_index("double").expect("双击是合法选项"),
+            tray_single: TrayAction::Open,
+            tray_double: TrayAction::None,
             ..Settings::default()
         };
         assert_eq!(Settings::from_values(&settings.to_values()), settings);
-        assert_eq!(TrayClick::from_index(settings.tray_click).key(), "double");
-        assert_eq!(tray_click_index("triple"), None);
-        // 手工改坏的配置夹回合法范围。
-        let mut values = Settings::default().to_values();
-        values[ITEM_TRAY_CLICK] = 99;
-        assert_eq!(
-            Settings::from_values(&values).tray_click,
-            TrayClick::Double.index()
-        );
+        assert_eq!(TrayAction::from_index(settings.tray_single.index()).key(), "open");
+
+        // 旧配置长度（缺末尾两项）：旧槽 0 = 单击模式 → 单击打开 / 双击无操作。
+        let mut legacy = Settings::default().to_values();
+        legacy.truncate(ITEM_TRAY_SINGLE);
+        legacy[ITEM_TRAY_CLICK] = 0;
+        let migrated = Settings::from_values(&legacy);
+        assert_eq!(migrated.tray_single, TrayAction::Open);
+        assert_eq!(migrated.tray_double, TrayAction::None);
+
+        // 旧槽 1 = 双击模式 → 单击无操作 / 双击打开。
+        legacy[ITEM_TRAY_CLICK] = 1;
+        let migrated = Settings::from_values(&legacy);
+        assert_eq!(migrated.tray_single, TrayAction::None);
+        assert_eq!(migrated.tray_double, TrayAction::Open);
+
+        // 新配置里显式写的值优先于旧槽位，不会被再次迁移覆盖。
+        let mut both = Settings {
+            tray_single: TrayAction::Open,
+            tray_double: TrayAction::Open,
+            ..Settings::default()
+        }
+        .to_values();
+        both[ITEM_TRAY_CLICK] = 1;
+        let parsed = Settings::from_values(&both);
+        assert_eq!(parsed.tray_single, TrayAction::Open);
+        assert_eq!(parsed.tray_double, TrayAction::Open);
+
+        // 手工改坏的越界值按无操作处理。
+        both[ITEM_TRAY_DOUBLE] = 99;
+        assert_eq!(Settings::from_values(&both).tray_double, TrayAction::None);
+        let mut corrupt = Settings::default().to_values();
+        corrupt[ITEM_TRAY_SINGLE] = 99;
+        assert_eq!(Settings::from_values(&corrupt).tray_single, TrayAction::None);
     }
 
     /// 主题必须能原样往返，未知键不许被猜成某个值。
