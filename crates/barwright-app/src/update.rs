@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(REG_INSTALL_DIR, "InstallDir");
         assert_eq!(TAG_PREFIX, "barwright-v");
         assert_eq!(INSTALLED_EXE, "barwright-app.exe");
-        // GitHub 上的安装包资产名：<英文名>_v<版本>_setup.exe（中文会被滤掉）
+        // GitHub 上的安装包资产名：<英文名>-v<版本>-x64-setup.exe（中文会被改写）
         assert_eq!(POLICY.asset_prefix, "BarWright");
     }
 

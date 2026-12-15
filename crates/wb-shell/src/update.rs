@@ -92,8 +92,8 @@ pub struct Policy {
     pub tag_prefix: &'static str,
     /// 是否同时接受不带前缀的 `v1.2.3`（随影的历史发布就是这种）。
     pub accept_plain_v: bool,
-    /// 安装包文件名里的产品名，例如 `BarWright`（拼成 `BarWright-v<版本>-setup.exe`，
-    /// 见 [`setup_asset_name`]）。
+    /// 安装包文件名里的产品名，例如 `BarWright`（拼成
+    /// `BarWright-v<版本>-x64-setup.exe`，见 [`setup_asset_name`]）。
     pub asset_prefix: &'static str,
     /// 安装器写入的程序文件名。
     pub exe_name: &'static str,
@@ -365,14 +365,14 @@ fn tag_link(entry: &str) -> Option<&str> {
     None
 }
 
-/// 一版安装包的文件名，例如 `BarWright-v1.13.3-setup.exe`。
+/// 一版安装包的文件名，例如 `BarWright-v1.13.5-x64-setup.exe`。
 ///
-/// **只认这一种命名**，不做旧命名的兜底：两套名字长期并存会让「发布端该传哪个」
-/// 永远说不清，漏传一次就断更。代价是 1.13.2 及以前装出去的客户端——它们的
-/// 匹配规则固化在各自二进制里，只找下划线名——需要手工重装一次 1.13.3。
+/// **只认这一种命名**：带架构段 `-x64-`，不做旧命名的兜底。老客户端
+/// （≤1.13.4）的匹配规则固化在二进制里，只找 `BarWright-v<版本>-setup.exe`；
+/// 1.13.5 的发布页面会额外挂一份该旧名文件，让它们能升上来，仅此一次。
 #[must_use]
 fn setup_asset_name(policy: &Policy, version: &str) -> String {
-    format!("{}-v{version}-setup.exe", policy.asset_prefix)
+    format!("{}-v{version}-x64-setup.exe", policy.asset_prefix)
 }
 
 /// 从 GitHub 的发布列表里挑出比 `current` 新的最高版本。
@@ -856,10 +856,10 @@ mod tests {
       {"tag_name":"v1.5.6","draft":false,"prerelease":false,"html_url":"https://example/shade",
        "assets":[{"name":"ShadeBar_v1.5.6.exe","browser_download_url":"https://example/shadebar.exe"}]},
       {"tag_name":"testproduct-v0.3.0","draft":false,"prerelease":false,"html_url":"https://example/tp3",
-       "assets":[{"name":"TestProduct-v0.3.0-setup.exe","browser_download_url":"https://example/setup3",
+       "assets":[{"name":"TestProduct-v0.3.0-x64-setup.exe","browser_download_url":"https://example/setup3",
                   "digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333"}]},
       {"tag_name":"testproduct-v0.4.0","draft":false,"prerelease":false,"html_url":"https://example/tp4",
-       "assets":[{"name":"TestProduct-v0.4.0-setup.exe","browser_download_url":"https://example/setup4",
+       "assets":[{"name":"TestProduct-v0.4.0-x64-setup.exe","browser_download_url":"https://example/setup4",
                   "digest":"sha256:4444444444444444444444444444444444444444444444444444444444444444"}]}
     ]"#;
 
@@ -984,9 +984,9 @@ mod tests {
     fn only_sha256_digest_is_accepted() {
         let json = r#"[{"tag_name":"testproduct-v0.6.0","html_url":"https://example/tp6",
           "assets":[
-            {"name":"TestProduct-v0.6.0-setup.exe","browser_download_url":"https://example/setup6",
+            {"name":"TestProduct-v0.6.0-x64-setup.exe","browser_download_url":"https://example/setup6",
              "digest":"md5:abc"},
-            {"name":"TestProduct-v0.6.0-setup.exe.sha256","browser_download_url":"https://example/sha6"}
+            {"name":"TestProduct-v0.6.0-x64-setup.exe.sha256","browser_download_url":"https://example/sha6"}
           ]}]"#;
         let candidate = pick_release(&TEST_POLICY, json, "0.5.0")
             .expect("样例合法")
@@ -998,34 +998,40 @@ mod tests {
         );
     }
 
-    /// 认短横线命名（`-v…-setup.exe`），旧的下划线命名不再兜底。
+    /// 只认带架构段的新命名（`-v…-x64-setup.exe`）。
+    /// 无架构段的 1.13.4 旧名（发布页会为老客户端临时挂一份）与下划线旧名都不匹配。
     #[test]
-    fn only_dash_asset_name_is_installable() {
-        let dash = r#"[{"tag_name":"testproduct-v1.0.0","html_url":"https://example/tp",
+    fn only_new_arch_asset_name_is_installable() {
+        let current = r#"[{"tag_name":"testproduct-v1.0.0","html_url":"https://example/tp",
           "assets":[
-            {"name":"TestProduct-v1.0.0-setup.exe","browser_download_url":"https://example/dash",
+            {"name":"TestProduct-v1.0.0-x64-setup.exe","browser_download_url":"https://example/current",
              "digest":"sha256:2222222222222222222222222222222222222222222222222222222222222222"}
           ]}]"#;
-        let candidate = pick_release(&TEST_POLICY, dash, "0.9.0")
+        let candidate = pick_release(&TEST_POLICY, current, "0.9.0")
             .expect("样例合法")
             .expect("有新版本");
-        assert_eq!(candidate.setup_url.as_deref(), Some("https://example/dash"));
+        assert_eq!(
+            candidate.setup_url.as_deref(),
+            Some("https://example/current")
+        );
         assert_eq!(
             candidate.setup_digest.as_deref(),
             Some("2222222222222222222222222222222222222222222222222222222222222222")
         );
 
-        let legacy = r#"[{"tag_name":"testproduct-v1.0.0","html_url":"https://example/tp",
+        let old_without_arch = r#"[{"tag_name":"testproduct-v1.0.0","html_url":"https://example/tp",
           "assets":[
-            {"name":"TestProduct_v1.0.0_setup.exe","browser_download_url":"https://example/legacy",
-             "digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333"}
+            {"name":"TestProduct-v1.0.0-setup.exe","browser_download_url":"https://example/legacy-dash",
+             "digest":"sha256:3333333333333333333333333333333333333333333333333333333333333333"},
+            {"name":"TestProduct_v1.0.0_setup.exe","browser_download_url":"https://example/legacy-underscore",
+             "digest":"sha256:4444444444444444444444444444444444444444444444444444444444444444"}
           ]}]"#;
-        let candidate = pick_release(&TEST_POLICY, legacy, "0.9.0")
+        let candidate = pick_release(&TEST_POLICY, old_without_arch, "0.9.0")
             .expect("样例合法")
             .expect("有新版本");
         assert!(
             candidate.setup_url.is_none(),
-            "旧命名不再当作安装包，只提示到发布页"
+            "旧名不再当作安装包，只提示到发布页"
         );
         assert_eq!(candidate.page_url, "https://example/tp");
     }
@@ -1035,9 +1041,9 @@ mod tests {
     fn similar_asset_names_are_ignored() {
         let json = r#"[{"tag_name":"testproduct-v1.0.0","html_url":"https://example/tp",
           "assets":[
-            {"name":"TestProduct-v1.0.0-portable.exe","browser_download_url":"https://example/portable",
+            {"name":"TestProduct-v1.0.0-x64-portable.zip","browser_download_url":"https://example/portable",
              "digest":"sha256:4444444444444444444444444444444444444444444444444444444444444444"},
-            {"name":"TestProduct-v0.9.0-setup.exe","browser_download_url":"https://example/older",
+            {"name":"TestProduct-v0.9.0-x64-setup.exe","browser_download_url":"https://example/older",
              "digest":"sha256:5555555555555555555555555555555555555555555555555555555555555555"}
           ]}]"#;
         let candidate = pick_release(&TEST_POLICY, json, "0.9.0")
