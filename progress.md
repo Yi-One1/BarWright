@@ -19,7 +19,7 @@
   - `python tools/check_author_name.py`、`python tools/check_release_naming.py` = 通过
 - 本版内容（已并入 v1.15.0）：
   - 【设置>通用】删除「托盘左键动作」，新增「左键单击托盘图标」「左键双击托盘图标」两项（选项：无操作 / 打开软件界面；默认单击无操作、双击打开；不加小字提示；旧配置按原选择迁移）。
-  - 「打开软件界面」记住上次隐藏到托盘前的界面（页面 + 所在节）；重启软件默认主界面。
+  - 「打开软件界面」记住上次关闭前的界面（页面 + 所在节）；重启软件默认主界面。
   - 项目署名统一为「毅One」（Cargo / LICENSE / 两产品 exe CompanyName / 安装器 Publisher / 工具头；不改应用 ID、GitHub 链接、需求文档已有作者列与历史文档）。
   - `docs/01-requirements.md` 升到 1.9（CR-09）：同步 S-87/S-88、FR-05/FR-07/FR-14/FR-44/NFR-06/NFR-10/A-04/A-05/A-27/T04.3/T04.5 口径；`docs/images/barwright-main.png` 更新为 1.13.5 界面。
   - 注入载荷由 C++ 改为 Rust cdylib（`crates/shadebar-inject`）；原生 Rust 窗口改造已回退，界面保持 Tauri 2 + WebView2（见 §8C / §8D）。
@@ -201,9 +201,11 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     旧 `托盘左键动作` = 单击打开时 → 单击打开 / 双击无操作；= 双击打开时 → 单击无操作 / 双击打开。
     当单击=打开且双击=无操作时，单击要等一个系统双击间隔（`GetDoubleClickTime`）再打开，双击不动作；
     其余组合按各自动作直接生效（见 `wb_shell::tray::tray_click_plan`）。旧槽位只保留布局/迁移，不再展示。
-37. **打开软件界面记住上次隐藏到托盘前的「页面 + 所在节」**：窗口隐藏但未销毁，React 状态天然保留；
-    `open_remembered` 只 `show()` 不发送 `navigate` 事件，所以不会跳页。**重启软件（新进程/新窗口）
-    默认主界面**，不持久化上次页面。`open_view`（设置 / 主界面等显式入口）仍正常切页。
+37. **关闭窗口即销毁 WebView2，重开恢复「页面 + 所在节」**：点关闭不再隐藏，而是 `destroy()` 窗口，
+    WebView2 进程随之退出；Tauri 事件循环常驻（`RunEvent::ExitRequested` 里 `prevent_exit`），
+    下次打开在原线程按需重建。页面与所在节由 `wb_ui::ViewMemory` 记在内存（前端 `ui_note_view`
+    上报、`ui_take_initial_view` 取回），`open_remembered` 只 `show()`，`open_view` 才指定页面。
+    **重启软件默认主界面**，不持久化上次页面。代价是每次打开多一次 WebView2 初始化。
 38. **项目署名统一为「毅One」**：范围限定在 Cargo authors、LICENSE 版权行、两个产品 exe 的
     CompanyName、两个 NSIS 安装器 Publisher、`tools/compare-exe-builds.py` 作者头、以及新增变更记录；
     **不改**应用 ID（`Yi-One1.ShadeBar` / `Yi-One1.BarWright`）、GitHub 账号/链接、需求文档已有作者列

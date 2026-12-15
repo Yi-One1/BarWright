@@ -30,8 +30,8 @@ use wb_shell::{config_store, logging};
 use wb_ui::app_settings::{self, AppValues, AppearanceValues};
 use wb_ui::CloseAction as WindowClose;
 use wb_ui::{
-    assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, ItemId, Model, ProductInfo, Row,
-    SectionContent, SectionId, Toggle, UiCommand, UiHost, UpdateInfo,
+    assemble, Capabilities, ChoiceOption, ColorPair, Field, Group, InitialView, ItemId, Model,
+    ProductInfo, Row, SectionContent, SectionId, Toggle, UiCommand, UiHost, UpdateInfo, ViewMemory,
 };
 
 use crate::autostart;
@@ -501,8 +501,9 @@ pub struct WindowHost {
     /// 存 `isize` 而不是 `HWND`：`HWND` 是裸指针、不满足 `Send`，而窗口线程的
     /// 装配点必须 `Send + Sync`。
     hwnd: Option<isize>,
-    /// 窗口首次打开时要先切到哪一页。前端启动后取走一次即清空。
-    initial_page: Mutex<Option<String>>,
+    /// 「下次打开落到哪」与「上次关窗停在哪」。窗口关闭即销毁，
+    /// React 状态留不住，页面与所在节只能记在这里（只存内存）。
+    views: ViewMemory,
     /// 前端第一次取模型时置位，用来区分"窗口开出来了"与"页面真的渲染了"。
     frontend_ready: AtomicBool,
 }
@@ -514,15 +515,19 @@ impl WindowHost {
         Self {
             runtime,
             hwnd,
-            initial_page: Mutex::new(None),
+            views: ViewMemory::default(),
             frontend_ready: AtomicBool::new(false),
         }
     }
 
-    /// 指定窗口首次打开时要先切到哪一页。
-    pub fn set_initial_page(&self, page: WindowView) {
-        *self.initial_page.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(String::from(page.as_str()));
+    /// 指定下一次打开窗口要落到哪一页；`None` = 用记住的界面。
+    pub fn set_next_view(&self, view: Option<InitialView>) {
+        self.views.set_next(view);
+    }
+
+    /// 指定下一次打开窗口落到哪一页（该页第一节）。
+    pub fn set_next_page(&self, page: WindowView) {
+        self.set_next_view(InitialView::new(page.as_str(), None));
     }
 
     fn lock(&self) -> MutexGuard<'_, Runtime> {
@@ -570,11 +575,16 @@ impl UiHost for WindowHost {
         self.lock().close_action()
     }
 
-    fn take_initial_page(&self) -> Option<String> {
-        self.initial_page
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
+    fn set_next_view(&self, view: Option<InitialView>) {
+        self.views.set_next(view);
+    }
+
+    fn take_initial_view(&self) -> InitialView {
+        self.views.take()
+    }
+
+    fn note_view(&self, page: &str, section: Option<&str>) {
+        self.views.note(page, section);
     }
 
     fn request_quit(&self) {
@@ -1402,14 +1412,25 @@ mod tests {
         assert_eq!(rt.settings.get(SettingKey::S20), 0);
     }
 
-    /// 首次页面提示取一次就清空。
+    /// 首次页面提示取一次就清空，之后回到记住的界面。
     #[test]
-    fn initial_page_is_taken_once() {
+    fn initial_view_is_taken_once() {
         let host = WindowHost::new(Arc::new(Mutex::new(runtime())), None);
-        assert_eq!(host.take_initial_page(), None);
-        host.set_initial_page(WindowView::Settings);
-        assert_eq!(host.take_initial_page().as_deref(), Some("settings"));
-        assert_eq!(host.take_initial_page(), None);
+        assert_eq!(host.take_initial_view(), InitialView::default());
+        host.set_next_view(InitialView::new("settings", None));
+        assert_eq!(host.take_initial_view().page, "settings");
+        assert_eq!(host.take_initial_view(), InitialView::default());
+    }
+
+    /// 关窗销毁后重开要回到原来的页面与节。
+    #[test]
+    fn remembered_view_survives_window_destroy() {
+        let host = WindowHost::new(Arc::new(Mutex::new(runtime())), None);
+        host.note_view("settings", Some("appearance"));
+        assert_eq!(
+            host.take_initial_view(),
+            InitialView::new("settings", Some("appearance")).expect("合法页面")
+        );
     }
 
     /// 恢复默认只动自己那一节。

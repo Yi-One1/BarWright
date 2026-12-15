@@ -46,7 +46,9 @@ pub use app_settings::{
     ThemeChoice, TrayAction,
 };
 pub use field::{ChoiceCondition, ChoiceOption, Control, Field};
-pub use host::{dispatch, set_toggle_value, CloseAction, UiHost, WindowSpec};
+pub use host::{
+    dispatch, set_toggle_value, CloseAction, InitialView, UiHost, ViewMemory, WindowSpec,
+};
 pub use model::{
     assemble, Capabilities, ColorPair, Group, ItemId, Model, ProductInfo, Row, Section,
     SectionContent, SectionId, Toggle, UiCommand, UpdateInfo,

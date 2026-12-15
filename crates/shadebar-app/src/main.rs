@@ -343,8 +343,7 @@ impl App {
     fn open_view(&mut self, view: ui::WindowView) {
         self.cancel_pending_click();
         if let Some(window) = &self.window {
-            window.show();
-            window.notify("navigate", String::from(view.as_str()));
+            window.show_page(view.as_str());
             return;
         }
         self.create_window(view);
@@ -367,7 +366,7 @@ impl App {
             Arc::clone(&self.runtime),
             self.hwnd.map(|h| h.0 as isize),
         ));
-        host.set_initial_page(view);
+        host.set_next_page(view);
         let host_dyn: Arc<dyn wb_ui::UiHost> = host;
         match Window::open(host_dyn, WindowSpec::new(self.id.full_name())) {
             Ok(window) => {

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Model, UiCommand, UpdateInfo } from "./types";
+import type { InitialView } from "./view";
 
 /** 取当前完整状态。窗口每次重新获得焦点都会调一次。 */
 export function fetchModel(): Promise<Model> {
@@ -21,19 +22,27 @@ export function openUrl(url: string): Promise<void> {
   return invoke<void>("ui_open_url", { url });
 }
 
-/** 隐藏窗口（进程不退出，托盘还在）。 */
+/** 销毁窗口（进程与托盘不退出）。 */
 export function hideWindow(): Promise<void> {
   return invoke<void>("ui_close");
 }
 
-/** 按「关闭窗口时」的设置关窗口：隐藏或退出（Esc 用）。 */
+/** 按「关闭窗口时」的设置关窗口：销毁或退出（Esc 用）。 */
 export function requestClose(): Promise<void> {
   return invoke<void>("ui_request_close");
 }
 
-/** 窗口首次打开时要先切到哪一页；取走即清空。 */
-export function takeInitialPage(): Promise<string | null> {
-  return invoke<string | null>("ui_take_initial_page");
+/** 窗口本次打开要落到哪一页、哪一节；取走即清空。 */
+export function takeInitialView(): Promise<InitialView | null> {
+  return invoke<InitialView | null>("ui_take_initial_view");
+}
+
+/** 报告当前显示的页面与节；关窗销毁后据此恢复。 */
+export function noteView(
+  page: "main" | "settings",
+  section: string | null,
+): Promise<void> {
+  return invoke<void>("ui_note_view", { page, section });
 }
 
 /** 取自动更新状态；产品没有更新器时为 null。 */

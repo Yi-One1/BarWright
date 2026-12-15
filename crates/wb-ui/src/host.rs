@@ -5,6 +5,9 @@
 //! [`Model`]。这一层是纯逻辑，**不需要 Tauri 就能测**（见文件末尾的 `FakeHost`）。
 
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
 
 use crate::field::{Control, Field};
 use crate::model::{ItemId, Model, Row, UiCommand, UpdateInfo};
@@ -35,6 +38,81 @@ impl WindowSpec {
             min_width: 720.0,
             min_height: 520.0,
         }
+    }
+}
+
+/// 窗口打开时要落到哪一页、哪一节。
+///
+/// 关闭窗口会连同 WebView2 一起销毁，React 里的页面状态留不住，
+/// 所以「上次停在哪」由装配点记在内存里，重开时再喂给前端。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InitialView {
+    /// 页面名：`main` 或 `settings`。
+    pub page: String,
+    /// 节 id；`None` 表示该页的第一节。
+    pub section: Option<String>,
+}
+
+impl Default for InitialView {
+    fn default() -> Self {
+        Self {
+            page: String::from("main"),
+            section: None,
+        }
+    }
+}
+
+impl InitialView {
+    /// 校验页面名后造一个视图；页面名不合法时返回 `None`。
+    #[must_use]
+    pub fn new(page: &str, section: Option<&str>) -> Option<Self> {
+        if page != "main" && page != "settings" {
+            return None;
+        }
+        Some(Self {
+            page: page.to_owned(),
+            section: section.map(str::to_owned),
+        })
+    }
+}
+
+/// 「下次打开落到哪」与「上次关窗停在哪」。
+///
+/// 两者分开存：托盘「设置…」这类显式入口要指定页面，而托盘左键要回到记住的界面。
+/// 只存内存——重启软件回到默认的主界面，这是 1.15.0 起就定下的行为。
+#[derive(Default)]
+pub struct ViewMemory {
+    next: Mutex<Option<InitialView>>,
+    remembered: Mutex<InitialView>,
+}
+
+impl ViewMemory {
+    /// 指定下一次打开用哪一个视图；`None` = 用记住的界面。
+    pub fn set_next(&self, view: Option<InitialView>) {
+        *self.next.lock().unwrap_or_else(|e| e.into_inner()) = view;
+    }
+
+    /// 取这一次打开要用的视图（`next` 取走即清空，`remembered` 保留）。
+    #[must_use]
+    pub fn take(&self) -> InitialView {
+        if let Some(view) = self.next.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            return view;
+        }
+        self.remembered.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// 前端报告当前显示的页面与节；页面名不合法时忽略。
+    pub fn note(&self, page: &str, section: Option<&str>) {
+        let Some(view) = InitialView::new(page, section) else {
+            return;
+        };
+        *self.remembered.lock().unwrap_or_else(|e| e.into_inner()) = view;
+    }
+
+    /// 当前记住的视图（测试与日志用）。
+    #[must_use]
+    pub fn remembered(&self) -> InitialView {
+        self.remembered.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -69,13 +147,20 @@ pub trait UiHost: Send + Sync + 'static {
         CloseAction::Hide
     }
 
-    /// 取走"窗口首次打开时要先切到哪一页"。默认没有。
+    /// 指定下一次打开窗口要落到哪一页；`None` = 用记住的界面。
     ///
-    /// 托盘菜单「设置…」刚把窗口建出来时，前端还没加载完，事件会丢；
-    /// 所以这一页先存在装配点里，由前端启动后主动取一次（取走即清空）。
-    fn take_initial_page(&self) -> Option<String> {
-        None
+    /// 窗口已存在时不需要调：那条路径直接给前端发 `navigate` 事件。
+    fn set_next_view(&self, _view: Option<InitialView>) {}
+
+    /// 取这一次打开要用的视图。前端启动后主动取一次（取走即清空）。
+    ///
+    /// 窗口关闭即销毁，前端每次加载都是新的，所以这一页必须由这里给。
+    fn take_initial_view(&self) -> InitialView {
+        InitialView::default()
     }
+
+    /// 前端报告当前显示的页面与节，关窗销毁后靠它恢复。
+    fn note_view(&self, _page: &str, _section: Option<&str>) {}
 
     /// 用户要求退出程序时调用。默认什么都不做。
     ///
@@ -624,5 +709,56 @@ mod tests {
 
         model.sections.clear();
         assert!(!set_toggle_value(&mut model, &fake_id("unmerge"), true));
+    }
+
+    /// 没有指定过任何界面时，默认回主界面第一节。
+    #[test]
+    fn view_memory_defaults_to_main() {
+        let memory = ViewMemory::default();
+        assert_eq!(memory.remembered(), InitialView::default());
+        assert_eq!(memory.take(), InitialView::default());
+        assert_eq!(memory.take().page, "main");
+    }
+
+    /// `next` 优先于 `remembered`，且取走一次就清空，不会一直盖住记住的界面。
+    ///
+    /// 反向锁死：谁把 `take` 写成不清空 `next`，第二次断言就会拿到 settings。
+    #[test]
+    fn view_memory_prefers_next_and_clears_it() {
+        let memory = ViewMemory::default();
+        memory.note("settings", Some("appearance"));
+        memory.set_next(InitialView::new("settings", None));
+
+        assert_eq!(
+            memory.take(),
+            InitialView::new("settings", None).expect("settings 是合法页面")
+        );
+        assert_eq!(
+            memory.take(),
+            InitialView::new("settings", Some("appearance")).expect("记忆必须还在")
+        );
+    }
+
+    /// 页面名只认 `main` / `settings`；乱报的页面不许污染记忆。
+    #[test]
+    fn view_memory_rejects_unknown_page() {
+        let memory = ViewMemory::default();
+        memory.note("settings", Some("about"));
+        memory.note("whatever", Some("taskbar"));
+        assert_eq!(
+            memory.remembered(),
+            InitialView::new("settings", Some("about")).expect("合法")
+        );
+        assert!(InitialView::new("settings-page", None).is_none());
+    }
+
+    /// 节为 `None` 表示"该页第一节"，与真的选了某一节要区分开。
+    #[test]
+    fn view_memory_keeps_section_optional() {
+        let memory = ViewMemory::default();
+        memory.note("main", None);
+        assert_eq!(memory.remembered().section, None);
+        memory.note("main", Some("color"));
+        assert_eq!(memory.remembered().section.as_deref(), Some("color"));
     }
 }

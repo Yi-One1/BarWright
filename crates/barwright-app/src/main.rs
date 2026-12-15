@@ -423,9 +423,7 @@ impl App {
     fn open_view(&mut self, view: ui::WindowView) {
         self.cancel_pending_click();
         if let Some(window) = &self.window {
-            window.show();
-            // 已经开着时前端已加载，直接让它切页。
-            window.notify("navigate", String::from(view.as_str()));
+            window.show_page(view.as_str());
             return;
         }
         self.create_window(view);
@@ -449,7 +447,7 @@ impl App {
             self.hwnd.map(|h| h.0 as isize),
         ));
         // 刚建窗口时前端还没加载，事件会丢；先把页面存进装配点，由前端主动取。
-        host.set_initial_page(view);
+        host.set_next_page(view);
         let host_dyn: Arc<dyn wb_ui::UiHost> = host;
         match Window::open(host_dyn, WindowSpec::new(self.id.full_name())) {
             Ok(window) => {

@@ -8,10 +8,12 @@ import {
   checkUpdate,
   fetchModel,
   fetchUpdateInfo,
+  noteView,
   requestClose,
   sendCommand,
-  takeInitialPage,
+  takeInitialView,
 } from "./api";
+import { parseInitialView } from "./view";
 import { AboutView } from "./AboutView";
 import { SectionView } from "./SectionView";
 import { BackIcon, CloseIcon, GearIcon, MaximizeIcon, MinimizeIcon, RestoreIcon, SECTION_ICON, SearchIcon } from "./icons";
@@ -181,6 +183,8 @@ export default function App(): ReactElement {
   );
   /** 窗口是否最大化：决定标题栏右上角显示"最大化"还是"还原"。 */
   const [maximized, setMaximized] = useState(false);
+  /** 初始视图取回来了没有：回来之前不上报，免得把记住的界面冲成默认值。 */
+  const [viewReady, setViewReady] = useState(false);
 
   /** 自动更新状态：标题栏徽标与「关于」页共用这一份，不再各自联网读。 */
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -207,19 +211,37 @@ export default function App(): ReactElement {
     }
   }, []);
 
-  // 首屏读一次，并把"托盘要求先落到哪一页"取走（取走即清空）。
+  // 首屏读一次，并把"这次打开落到哪一页、哪一节"取走（取走即清空）。
   useEffect(() => {
     void refresh();
-    void takeInitialPage()
-      .then((initial) => {
-        if (initial === "settings" || initial === "main") {
-          setPage(initial);
+    void takeInitialView()
+      .then((raw) => {
+        const initial = parseInitialView(raw);
+        if (initial !== null) {
+          setPage(initial.page);
+          if (initial.section !== null) {
+            setActive(initial.section as SectionId);
+          }
         }
       })
       .catch(() => {
         // 取不到就停在功能页；这不该影响任何设置。
+      })
+      .finally(() => {
+        // 取完（无论成功失败）才允许上报，避免默认值把记住的界面冲掉。
+        setViewReady(true);
       });
   }, [refresh]);
+
+  // 页面与所在节上报给后端：窗口关闭即销毁，重开靠它回到原处。
+  useEffect(() => {
+    if (!viewReady) {
+      return;
+    }
+    void noteView(page, active).catch(() => {
+      // 上报失败只影响"重开回到原处"，不该弹错。
+    });
+  }, [viewReady, page, active]);
 
   // 托盘菜单改了开关时，后端推一份新的过来。
   useEffect(() => {

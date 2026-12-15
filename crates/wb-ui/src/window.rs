@@ -7,12 +7,17 @@
 //! 托盘的既有行为一行都不用改，窗口出问题也拖不垮托盘。完整理由见
 //! `docs/adr/0001-adopt-tauri-webview2.md`。
 //!
-//! # 窗口不会被销毁
+//! # 关闭即销毁
 //!
-//! 点关闭 = 隐藏（或按装配点的「关闭时退出」设置请求退出）。销毁再建会让
-//! WebView2 反复初始化，用户每次点开都要等一次冷启动。
+//! 点关闭 = **销毁窗口**，WebView2 的进程随之退出，常驻内存真正还回去
+//! （参考 Barline 的设置窗口：关掉就释放 controller）。窗口线程与 Tauri
+//! 事件循环常驻，下次打开时在原线程上按需重建——不重启进程、不重跑托盘初始化。
 //!
-//! # 前端只认十个命令
+//! 代价是每次打开多一次 WebView2 初始化（几百毫秒）；换来的是不开窗时
+//! 不再养一组 `msedgewebview2.exe`。页面与所在节由 [`UiHost`] 记在内存里，
+//! 重开时通过 `ui_take_initial_view` 喂回前端。
+//!
+//! # 前端只认十一个命令
 //!
 //! | 命令 | 用途 |
 //! |---|---|
@@ -20,20 +25,22 @@
 //! | `ui_command` | 执行一条 [`crate::model::UiCommand`]，回新状态 |
 //! | `ui_open_data_dir` | 用资源管理器打开数据目录 |
 //! | `ui_open_url` | 用默认浏览器打开 http(s) 链接 |
-//! | `ui_close` | 隐藏窗口（不退出进程） |
-//! | `ui_request_close` | 按「关闭窗口时」的设置隐藏或退出（Esc 用） |
-//! | `ui_take_initial_page` | 取走"首次打开先切到哪一页"（取走即清空） |
+//! | `ui_close` | 销毁窗口（进程与托盘保留） |
+//! | `ui_request_close` | 按「关闭窗口时」的设置销毁窗口或退出（Esc 用） |
+//! | `ui_take_initial_view` | 取走"这次打开落到哪一页、哪一节"（取走即清空） |
+//! | `ui_note_view` | 前端报告当前页面与节，关窗后据此恢复 |
 //! | `ui_update_info` | 取自动更新状态（没有更新器时为 `null`） |
 //! | `ui_check_update` | 立刻检查一次更新 |
 //! | `ui_apply_update` | 下载并安装（便携版则打开发布页） |
 
-use std::sync::{mpsc, Arc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-use crate::host::{dispatch, CloseAction, UiHost, WindowSpec};
+use crate::host::{dispatch, CloseAction, InitialView, UiHost, WindowSpec};
 use crate::model::{Model, UiCommand, UpdateInfo};
 
 /// 窗口标签。只有一个窗口，标签写成常量避免前后端各写一份字符串。
@@ -55,6 +62,25 @@ const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// 交给 Tauri 托管的状态：就是装配点本身。
 struct UiState {
     host: Arc<dyn UiHost>,
+}
+
+/// 窗口线程内的窗口状态。窗口销毁期间收到的"再打开"请求先攒在这里，
+/// 等 `Destroyed` 回调把新窗口建出来。
+struct WindowState {
+    spec: WindowSpec,
+    destroying: AtomicBool,
+    /// `Some(page)` = 有待处理的打开请求；内层 `None` 表示回到记住的界面。
+    pending: Mutex<Option<Option<String>>>,
+}
+
+impl WindowState {
+    fn new(spec: WindowSpec) -> Self {
+        Self {
+            spec,
+            destroying: AtomicBool::new(false),
+            pending: Mutex::new(None),
+        }
+    }
 }
 
 #[tauri::command]
@@ -100,33 +126,37 @@ fn ui_open_url(url: String) -> Result<(), String> {
         .map_err(|e| format!("打开浏览器失败：{e}"))
 }
 
+/// 销毁窗口：WebView2 随之释放，进程与托盘都不受影响。
 #[tauri::command]
 fn ui_close(window: tauri::WebviewWindow) {
-    let _ = window.hide();
+    destroy_webview(&window);
 }
 
-/// 按「关闭窗口时」的设置关窗口：隐藏，或请求退出。
+/// 按「关闭窗口时」的设置关窗口：销毁，或请求退出。
 ///
-/// 前端按 Esc 时用它，保证与点右上角 × 走同一条策略；`ui_close` 只管隐藏，
+/// 前端按 Esc 时用它，保证与点右上角 × 走同一条策略；`ui_close` 只管销毁，
 /// 不适合这里。
 #[tauri::command]
 fn ui_request_close(window: tauri::WebviewWindow) {
     let state = window.app_handle().state::<UiState>();
     match state.host.close_action() {
         CloseAction::Quit => state.host.request_quit(),
-        CloseAction::Hide => {
-            let _ = window.hide();
-        }
+        CloseAction::Hide => destroy_webview(&window),
     }
 }
 
-/// 前端启动后取一次"要先切到哪一页"（`main` / `settings` / `None`）。
+/// 前端启动后取一次"这次打开先落到哪一页、哪一节"（取走即清空）。
 ///
-/// 托盘菜单在窗口还没建时就要指定页面，而那时候前端还没加载、事件必丢；
-/// 所以先把页面存在装配点里，由前端加载完主动取走。
+/// 窗口关闭即销毁，React 状态留不住；页面与所在节由装配点记着，这里喂回去。
 #[tauri::command]
-fn ui_take_initial_page(state: tauri::State<'_, UiState>) -> Option<String> {
-    state.host.take_initial_page()
+fn ui_take_initial_view(state: tauri::State<'_, UiState>) -> InitialView {
+    state.host.take_initial_view()
+}
+
+/// 前端报告当前显示的页面与节，关窗销毁后靠它恢复。
+#[tauri::command]
+fn ui_note_view(state: tauri::State<'_, UiState>, page: String, section: Option<String>) {
+    state.host.note_view(&page, section.as_deref());
 }
 
 /// 自动更新状态。产品没有更新器时返回 `null`，前端不渲染更新卡片。
@@ -148,9 +178,59 @@ async fn ui_apply_update(state: tauri::State<'_, UiState>) -> Result<(), String>
     state.host.apply_update()
 }
 
-/// 打开着的窗口。持有它就能在不重启线程的前提下显示、隐藏、推送新状态。
+/// 销毁一个 WebView 窗口。先置标记，让销毁期间再次点"打开"的请求排队，
+/// 而不是在窗口还没拆干净时硬建一个同标签的新窗口。
+fn destroy_webview(window: &tauri::WebviewWindow) {
+    let state = window
+        .app_handle()
+        .state::<Arc<WindowState>>()
+        .inner()
+        .clone();
+    state.destroying.store(true, Ordering::SeqCst);
+    if let Err(e) = window.destroy() {
+        state.destroying.store(false, Ordering::SeqCst);
+        eprintln!("窗口销毁失败：{e}");
+    }
+}
+
+/// 建一个窗口。首次打开与关闭后重建走同一条路径，参数完全一致。
+fn build_window(app: &AppHandle, spec: &WindowSpec) -> Result<tauri::WebviewWindow, String> {
+    let window = WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App(String::from("index.html").into()),
+    )
+    .title(&spec.title)
+    // 原生标题栏与暖色界面割裂，改由前端自绘（见 ui/src/App.tsx 的
+    // `.titlebar`）。`title` 仍要设：任务栏与 Alt+Tab 读的是它。
+    .decorations(false)
+    .inner_size(spec.width, spec.height)
+    .min_inner_size(spec.min_width, spec.min_height)
+    .center()
+    .visible(true)
+    .build()
+    .map_err(|e| format!("窗口创建失败：{e}"))?;
+
+    // 任务栏按钮读的是窗口图标；显式设成渐变 logo，
+    // 避免某些环境退回 Tauri 默认图标（与左上角不一致）。
+    match tauri::image::Image::from_bytes(ICON_PNG) {
+        Ok(icon) => {
+            if let Err(e) = window.set_icon(icon) {
+                eprintln!("窗口图标设置失败（继续用默认图标）：{e}");
+            }
+        }
+        Err(e) => eprintln!("窗口图标解码失败（继续用默认图标）：{e}"),
+    }
+    Ok(window)
+}
+
+/// 打开着的窗口。窗口销毁后句柄仍然有效——它持有的是 Tauri 事件循环，
+/// 随时可以在原线程上把窗口重新建出来。
 pub struct Window {
     app: AppHandle,
+    host: Arc<dyn UiHost>,
+    spec: WindowSpec,
+    state: Arc<WindowState>,
 }
 
 impl Window {
@@ -164,19 +244,23 @@ impl Window {
     pub fn open(host: Arc<dyn UiHost>, spec: WindowSpec) -> Result<Self, String> {
         let (ready_tx, ready_rx) = mpsc::channel::<Result<AppHandle, String>>();
         let tx_in_setup = ready_tx.clone();
+        let state = Arc::new(WindowState::new(spec.clone()));
+        let state_in_setup = Arc::clone(&state);
+        let spec_in_setup = spec.clone();
+        let host_in_setup = Arc::clone(&host);
 
         let spawned = std::thread::Builder::new()
             .name(String::from("wb-ui-window"))
             .spawn(move || {
-                let setup_spec = spec.clone();
-                let result = tauri::Builder::default()
+                let built = tauri::Builder::default()
                     // **必须调**：tao 默认拒绝在主线程之外创建事件循环
                     // （`Initializing the event loop outside of the main thread is a
                     // significant cross-platform compatibility hazard`），不调就是
                     // 窗口线程 panic、release 下 `panic=abort` 直接把进程带走。
                     // 这个开关只存在于 Windows/Linux——macOS 没有对应物，本项目也不出 macOS。
                     .any_thread()
-                    .manage(UiState { host })
+                    .manage(UiState { host: host_in_setup })
+                    .manage(Arc::clone(&state_in_setup))
                     .invoke_handler(tauri::generate_handler![
                         ui_model,
                         ui_command,
@@ -184,71 +268,91 @@ impl Window {
                         ui_open_url,
                         ui_close,
                         ui_request_close,
-                        ui_take_initial_page,
+                        ui_take_initial_view,
+                        ui_note_view,
                         ui_update_info,
                         ui_check_update,
                         ui_apply_update
                     ])
-                    // 点关闭：隐藏，或按装配点的要求请求退出。**不销毁窗口**——
-                    // 销毁后重建要重新初始化 WebView2，用户会看到一次白屏。
-                    .on_window_event(|window, event| {
-                        if let WindowEvent::CloseRequested { api, .. } = event {
+                    // 点关闭：销毁窗口，或按装配点的要求请求退出。
+                    // **不隐藏**——隐藏会让 WebView2 进程一直常驻占内存。
+                    .on_window_event(|window, event| match event {
+                        WindowEvent::CloseRequested { api, .. } => {
                             api.prevent_close();
-                            let state = window.app_handle().state::<UiState>();
-                            match state.host.close_action() {
-                                CloseAction::Quit => state.host.request_quit(),
+                            let host = window.app_handle().state::<UiState>().host.clone();
+                            match host.close_action() {
+                                CloseAction::Quit => host.request_quit(),
                                 CloseAction::Hide => {
-                                    let _ = window.hide();
+                                    let state = window
+                                        .app_handle()
+                                        .state::<Arc<WindowState>>()
+                                        .inner()
+                                        .clone();
+                                    state.destroying.store(true, Ordering::SeqCst);
+                                    if let Err(e) = window.destroy() {
+                                        state.destroying.store(false, Ordering::SeqCst);
+                                        eprintln!("窗口销毁失败：{e}");
+                                    }
                                 }
                             }
                         }
-                    })
-                    .setup(move |app| {
-                        let built = WebviewWindowBuilder::new(
-                            app,
-                            LABEL,
-                            WebviewUrl::App(String::from("index.html").into()),
-                        )
-                        .title(&setup_spec.title)
-                        // 原生标题栏与暖色界面割裂，改由前端自绘（见 ui/src/App.tsx 的
-                        // `.titlebar`）。`title` 仍要设：任务栏与 Alt+Tab 读的是它。
-                        .decorations(false)
-                        .inner_size(setup_spec.width, setup_spec.height)
-                        .min_inner_size(setup_spec.min_width, setup_spec.min_height)
-                        .center()
-                        .visible(true)
-                        .build();
-                        match built {
-                            Ok(window) => {
-                                // 任务栏按钮读的是窗口图标；显式设成渐变 logo，
-                                // 避免某些环境退回 Tauri 默认图标（与左上角不一致）。
-                                match tauri::image::Image::from_bytes(ICON_PNG) {
-                                    Ok(icon) => {
-                                        if let Err(e) = window.set_icon(icon) {
-                                            eprintln!("窗口图标设置失败（继续用默认图标）：{e}");
-                                        }
-                                    }
-                                    Err(e) => {
-                                        eprintln!("窗口图标解码失败（继续用默认图标）：{e}");
-                                    }
+                        WindowEvent::Destroyed => {
+                            let app = window.app_handle().clone();
+                            let state = app.state::<Arc<WindowState>>().inner().clone();
+                            state.destroying.store(false, Ordering::SeqCst);
+                            let pending = state
+                                .pending
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .take();
+                            let Some(page) = pending else {
+                                return;
+                            };
+                            let host = app.state::<UiState>().host.clone();
+                            match page {
+                                Some(page) => host.set_next_view(InitialView::new(&page, None)),
+                                None => host.set_next_view(None),
+                            }
+                            // 排到下一轮事件循环再建，避免在 WM_DESTROY 里嵌套建窗。
+                            let spec = state.spec.clone();
+                            let app2 = app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                if let Err(e) = build_window(&app2, &spec) {
+                                    eprintln!("窗口重建失败：{e}");
                                 }
-                                let _ = window.set_focus();
-                                let _ = tx_in_setup.send(Ok(app.handle().clone()));
-                                Ok(())
-                            }
-                            Err(e) => {
-                                let message = format!("窗口创建失败：{e}");
-                                let _ = tx_in_setup.send(Err(message.clone()));
-                                Err(message.into())
-                            }
+                            });
+                        }
+                        _ => {}
+                    })
+                    .setup(move |app| match build_window(app.handle(), &spec_in_setup) {
+                        Ok(window) => {
+                            let _ = window.set_focus();
+                            let _ = tx_in_setup.send(Ok(app.handle().clone()));
+                            Ok(())
+                        }
+                        Err(message) => {
+                            let _ = tx_in_setup.send(Err(message.clone()));
+                            Err(message.into())
                         }
                     })
-                    .run(tauri::generate_context!());
+                    .build(tauri::generate_context!());
 
-                // 走到这里说明事件循环结束了（正常退出或启动失败）。
-                // 没发过就绪信号的话，这里得补一个，否则主线程会干等到超时。
-                if let Err(e) = result {
-                    let _ = ready_tx.send(Err(format!("窗口线程退出：{e}")));
+                match built {
+                    Ok(app) => {
+                        app.run(|_app, event| {
+                            // 最后一个窗口销毁后 Tauri 默认请求退出；窗口层必须常驻，
+                            // 否则托盘还在、点开却没有窗口可建。
+                            // 只拦"没有退出码"的自然退出；显式 exit(code) 仍然放行。
+                            if let RunEvent::ExitRequested { api, code, .. } = event {
+                                if code.is_none() {
+                                    api.prevent_exit();
+                                }
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(format!("窗口线程退出：{e}")));
+                    }
                 }
             });
 
@@ -257,26 +361,66 @@ impl Window {
         }
 
         match ready_rx.recv_timeout(READY_TIMEOUT) {
-            Ok(Ok(app)) => Ok(Self { app }),
+            Ok(Ok(app)) => Ok(Self { app, host, spec, state }),
             Ok(Err(message)) => Err(message),
             Err(_) => Err(String::from("窗口 30 秒内没有就绪")),
         }
     }
 
-    /// 把窗口叫到前面（已隐藏则先显示）。重复调用无副作用。
+    /// 把窗口叫到前面：还开着就显示/聚焦，已经销毁就按记住的界面重建。
     pub fn show(&self) {
+        self.reveal(None);
+    }
+
+    /// 打开指定页面（托盘右键「主窗口 / 设置」这类显式入口）。
+    ///
+    /// 窗口已经开着时直接发 `navigate`；已经销毁则重建并落到该页第一节。
+    pub fn show_page(&self, page: &str) {
+        self.reveal(Some(page.to_owned()));
+    }
+
+    /// 窗口现在是否真的存在（销毁后为 `false`）。
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.app.get_webview_window(LABEL).is_some()
+    }
+
+    fn reveal(&self, page: Option<String>) {
         let app = self.app.clone();
         let inner = app.clone();
+        let host = Arc::clone(&self.host);
+        let state = Arc::clone(&self.state);
+        let spec = self.spec.clone();
         let _ = app.run_on_main_thread(move || {
             if let Some(window) = inner.get_webview_window(LABEL) {
+                if state.destroying.load(Ordering::SeqCst) {
+                    // 正在拆：把请求攒下，等 `Destroyed` 回调建新窗口。
+                    *state.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(page);
+                    return;
+                }
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
+                if let Some(page) = &page {
+                    let _ = window.emit("navigate", page.clone());
+                }
+                return;
+            }
+
+            match &page {
+                Some(page) => host.set_next_view(InitialView::new(page, None)),
+                None => host.set_next_view(None),
+            }
+            match build_window(&inner, &spec) {
+                Ok(window) => {
+                    let _ = window.set_focus();
+                }
+                Err(e) => eprintln!("窗口重建失败：{e}"),
             }
         });
     }
 
-    /// 推送一份新状态。窗口没开着时是空操作（不影响下次打开时读到的值）。
+    /// 推送一份新状态。窗口没开着时是空操作（下次打开会重新读一次）。
     ///
     /// 托盘菜单改了开关后必须调它，否则窗口上还显示着旧值。
     pub fn publish(&self, model: &Model) {
