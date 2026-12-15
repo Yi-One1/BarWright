@@ -402,15 +402,19 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 
 ### 8A.3 收尾发布（2026-12-15）
 
-- 已把本地中文名复制成英文名上传；额外手工挂了无 `-x64` 的旧名 setup
-  （`BarWright-v1.13.5-setup.exe` / `ShadeBar-v1.13.5-setup.exe`），仅此一次。
-  `build.ps1` 不生成旧名。
+- 已发布：<https://github.com/Yi-One1/BarWright/releases/tag/v1.13.5>，
+  GitHub `latest` 已指向 v1.13.5。
+- Release 资产 6 个：两产品各 `-x64-setup.exe`、`-x64-portable.zip`，
+  外加一次性旧名 `BarWright-v1.13.5-setup.exe` / `ShadeBar-v1.13.5-setup.exe`。
+  资产名、大小与 `sha256:` digest 均已和本地文件核对一致。
+- 已把本地中文名复制成英文名上传；旧名 setup 由安装包副本改名，`build.ps1` 不生成。
 - README 下载表已切到 1.13.5；`docs/release-notes-v1.13.5.md` 为本页文案。
 - 发布后仍需真机复验两条更新路径（§4.2），并确认 GitHub 资产 digest 与本地一致。
 - **文档检查**：README / progress / CHANGELOG / `docs/00-repo-layout.md` / 本页 Release notes
-  已更新；`PROJECT-DESIGN.md`、`docs/01`–`05`、历史 Release notes 已检查，无失效链接与
-  需改的旧版本口径，按「历史文档不改写」跳过。截图已查：`barwright-main.png` 摄于 1.13.1，
-  README 已注明「功能与布局未变」；未发现账号、邮箱、Token 或本机用户路径。
+  已更新；`PROJECT-DESIGN.md`、`docs/01`–`05`、历史 Release notes 已检查，43 个 Markdown
+  文件的相对链接 0 处缺失；按「历史文档不改写」跳过旧版正文。截图已查：
+  `barwright-main.png` 摄于 1.13.1，README 已注明「功能与布局未变」；未发现账号、邮箱、
+  Token 或本机用户路径。
 
 ## 9. 交接：下一步与阻塞项
 
