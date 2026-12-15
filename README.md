@@ -38,8 +38,9 @@
 
 四点需要知道：
 
-* **Release 上的文件名是英文**（`BarWright-v1.13.4-setup.exe`），与本地中文名是同一份文件；下载时浏览器可能把中文名转义成一串 `%E6%A0%8F…`，属正常现象。
+* **Release 上的文件名是英文**：GitHub 会重命名含非字母数字字符的资产名（官方文档明确），所以发布前把中文名复制成英文名再上传（如 `BarWright-v1.13.4-setup.exe`）；本地 `dist\` 仍保留中文名，两者是同一份文件。
 * **1.13.3 起只发短横线一种命名**：更新器按 `-v<版本>-setup.exe` 精确匹配，不再认 `_v<版本>_setup.exe`。1.13.2 及更早的客户端若没赶上 1.13.3 的桥接包，需要**手动装一次** 1.13.4（之后恢复自动更新）；这两个旧版本的 Release 页面保持原样，资产不删。
+* **1.13.5 起资产名带架构、便携版改 zip**：安装版为 `BarWright-v1.13.5-x64-setup.exe`，便携版为 `BarWright-v1.13.5-x64-portable.zip`（内含 exe、`LICENSE.txt`、`使用说明.txt`，解压即用）。更新器只认带 `-x64-` 的新名；为让 ≤1.13.4 的旧客户端能升上来，1.13.5 的 Release 额外挂一份无架构的旧名 setup，**仅此一次**。
 * **1.8.1–1.10.0 的安装版需手动装一次 1.10.1 或更新版**：旧更新器只认 `.sha256` 文件，会拒绝自动升级；1.10.1 起已恢复。
 * **栏匠 0.4.0 的旧程序只认 `barwright-v*` tag**，也需手动装一次 1.7.0 或更新版。
 
@@ -218,11 +219,11 @@ cargo build --release
 **出包**：`.\build.ps1 -Product shadebar|barwright`，跑完五项门禁后产出到 `dist\`：
 
 ```text
-dist\栏匠BarWright-v1.13.4-portable.exe
-dist\栏匠BarWright-v1.13.4-setup.exe
+dist\栏匠BarWright-v1.13.5-x64-setup.exe
+dist\栏匠BarWright-v1.13.5-x64-portable.zip
 ```
 
-`dist\` 根目录**只放当前版本**，历史件在 `dist\历史版本\`，同名不覆盖。换版本后把上一版挪进去。
+便携 zip 里固定三项：`栏匠BarWright.exe`（或 `随影ShadeBar.exe`）、`LICENSE.txt`、`使用说明.txt`，解压到任意目录双击即可。`dist\` 根目录**只放当前版本**，历史件在 `dist\历史版本\`，同名不覆盖（新构建写成 `.new.exe` / `.new.zip` 保留原件）。换版本后把上一版挪进去。
 
 自动更新的 SHA-256 直接读 GitHub Release 资产的 `digest`，**不再生成或上传 `.sha256`**。安装器用 `makensis`（Tauri 缓存里的 NSIS 或系统 NSIS 3）；本机没有 makensis 时脚本明确报错，不会静默跳过。
 
@@ -248,7 +249,7 @@ crates/barwright-app/ 栏匠主程序
 payload/              C++ 注入载荷（ShadeBarTap：着色 + 隐藏标签）
 installer/            NSIS 安装脚本（两产品各一份）
 resources/            图标、清单、Win32 资源脚本
-tools/                回归检查（12 个 check_*.py）、真机取证、探针与预览脚本
+tools/                回归检查（13 个 check_*.py）、真机取证、探针与预览脚本
 docs/                 需求 / 架构 / 改色机制 / 设计评审 / ADR / 历史 Release 文案
 evidence/             真机证据（改色与还原截图、载荷日志）
 dist/                 发布产物（不进仓库，只走 GitHub Releases）

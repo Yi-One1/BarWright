@@ -8,6 +8,28 @@ exe VERSIONINFO。任一产品有变更，两个产品一起按最高影响级�
 workspace 版本只覆盖内部库，同样随家族版本同步。
 1.7.0 之前的栏匠条目见文末「栏匠 BarWright」一节。
 
+## [1.13.5] - 2026-12-15
+
+### Changed
+
+- **发布资产名加架构段**：安装包与便携包统一为
+  `<中文名><英文名>-v<版本>-x64-setup.exe` / `-x64-portable.zip`；GitHub Release 上用
+  纯英文名 `BarWright-v<版本>-x64-setup.exe` / `-x64-portable.zip`（ShadeBar 同理）。
+  GitHub 会重命名含非字母数字字符的资产名，所以中文名只保留在本地 `dist\`。
+- **便携版改为 zip**：不再发裸 exe。zip 固定含 `<中文名><英文名>.exe`、`LICENSE.txt`、
+  `使用说明.txt` 三项，解压到任意目录双击即可；首次运行在 exe 旁建 `data`，删目录即卸载。
+- **更新器只认带 `-x64-` 的新名**：`setup_asset_name` 改为
+  `<英文名>-v<版本>-x64-setup.exe`；无架构旧名与下划线旧名都不再匹配。
+- **旧客户端过渡只此一次**：1.13.5 的 Release 额外挂一份
+  `BarWright-v1.13.5-setup.exe` / `ShadeBar-v1.13.5-setup.exe`（无 `-x64`），
+  让 ≤1.13.4 的客户端能升上来；之后不再发布任何旧名文件。
+
+### Added
+
+- `resources/portable-readme.txt`：便携版使用说明，随 zip 分发。
+- `tools/check_release_naming.py`：静态锁住 `-x64-` 命名、zip 三项内容、NSIS `OutFile`
+  与更新器拼名，防止旧命名回潮。
+
 ## [1.13.4] - 2026-12-14
 
 ### Changed

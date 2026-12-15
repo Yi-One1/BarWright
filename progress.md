@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-14（v1.13.4 已发布：光标规范、外观主题对齐 Barline、取色块悬停、滑轨读数字形）。
+> 最后更新：2026-12-15（v1.13.5 待验收：发布资产加 x64 架构段、便携版改 zip、更新器只认新名）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -9,23 +9,26 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.13.4**（PATCH，只改界面细节：光标规范、外观-主题配色与悬停对齐 Barline、
-  颜色自适应取色块悬停、滑轨读数字形；无配置结构变更、不需要迁移标记）。
-  **2026-12-14 已打包并发布**：tag `v1.13.4`，两产品各一份 setup + portable。
-  上一个已发布版本 1.13.3 只改更新器资产名匹配，无界面变化。
-- 测试基线（2026-12-14 实测）：
+- 版本：**1.13.5**（PATCH，发布方式变更：资产名加 `x64` 架构段、便携版从单 exe 改为 zip、
+  更新器只认带 `-x64-` 的新名；无功能变化、无配置结构变更）。
+  **尚未发布**，等待用户验收后再走 tag / Release；上一个已发布版本是 1.13.4。
+- 测试基线（2026-12-15 实测）：
   - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
   - `npm test`（`crates/wb-ui/ui`）= **45 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
-- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿；`payload/build.sh` 编译通过。
+- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.13.5 实跑）；
+  `payload/build.sh` 编译通过。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Node 22 / npm 10。
-- 发布资产命名（**1.13.3 起只有一种**）：`栏匠BarWright-v<ver>-setup.exe` /
-  `-portable.exe`（随影同理）。更新器（`wb-shell/src/update.rs` 的 `setup_asset_name`）
-  按 `<英文名>-v<版本>-setup.exe` **精确匹配**，不再认 `_v<版本>_setup.exe`。
-- **两处下划线例外，都只此一次**：① 1.13.2 及更早的 Release 保持原样——那批客户端的匹配
-  规则固化在二进制里，删了等于断掉它们唯一的升级路径；② 1.13.3 额外挂一份
-  `栏匠BarWright_v1.13.3_setup.exe` 作桥接（与短横线版字节相同），让旧客户端一步跳到本版、
-  之后走短横线。**1.13.4 起不再产出任何下划线文件**；`build.ps1` 没有这条分支，
-  1.13.3 那份是手工补传的。
+- 发布资产命名（**1.13.5 起**）：本地 `dist\` 用中文名
+  `栏匠BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`（随影同理）；
+  GitHub Release 用英文名 `BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`。
+  便携 zip 固定含 `栏匠BarWright.exe`（或 `随影ShadeBar.exe`）+ `LICENSE.txt` + `使用说明.txt`。
+  更新器（`wb-shell/src/update.rs` 的 `setup_asset_name`）按
+  `<英文名>-v<版本>-x64-setup.exe` **精确匹配**。
+- **GitHub 会改写非 ASCII 资产名**：官方 REST 文档明确「non-alphanumeric characters」会被重命名，
+  所以中文名只留在本地 `dist\`，上传前必须复制成英文名；1.13.5 发布页额外挂一份
+  `BarWright-v1.13.5-setup.exe`（无 `-x64`）给 ≤1.13.4 的旧客户端，**仅此一次**。
+- 历史兼容：1.13.2 及更早的 Release 保持原样；1.13.3 曾手工补一份下划线桥接包；
+  1.13.4 起不再产下划线文件；1.13.5 起不再产无架构文件。
 - 预览：`1. 栏匠BarWright一键启动预览.ps1` / `2. 随影ShadeBar一键启动预览.ps1`，
   自动停旧实例、按载荷哈希决定是否重启 Explorer、只跟随本次实例的日志、关闭窗口即退出。
 
@@ -128,8 +131,10 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
    两产品一起按最高影响级别升版。
 10. **载荷常驻 explorer**：新载荷必须在重启 explorer 后加载；旧载荷在时新注入可能被跳过。
 11. **更新校验只认 GitHub Release 资产的 `digest`（sha256）**；发布不带 `.sha256`。
-12. **发布资产名一律英文**：GitHub **不会**自动滤掉中文（旧文档这句是错的）；
-    更新器按英文名精确匹配，改名即断更。
+12. **发布资产名一律英文**：GitHub 会**重命名**含非字母数字字符的资产名（官方 REST 文档
+    「Upload a release asset」明确列出 non-alphanumeric characters，2026-12-15 复核；
+    手工上传中文名会被过滤/改写）。所以本地 `dist\` 可以用中文名，上传前必须复制成英文名；
+    更新器按英文名精确匹配，改名即断更。旧结论「GitHub 不会自动滤掉中文」已作废。
 13. **日志只在启动时轮转**：运行中换文件会让一键预览的实时跟随失去目标。
 14. **崩溃恢复只做「留证据 + 清理」，不加看门狗进程**：任务栏 / 标签还原由载荷心跳负责。
 15. **下拉 / 磁贴 / 分段共用 `SetChoice`**：`Control` 变体只决定画法，不为外观新增命令。
@@ -178,6 +183,11 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     Consolas → `Microsoft YaHei UI`）；滑轨右侧数值读数是普通 UI 文字，走 Small 档
     12/16 + `tabular-nums`，不换等宽字体（WinUI 的 NumberBox 也不换）。2026-12-14
     用户验收时指出读数用了等宽字体，已改；数字靠 tabular-nums 保持等宽、不随取值跳。
+35. **1.13.5 起资产名带架构、便携版用 zip**：本地 `中文名+英文名-v<版本>-x64-setup.exe` /
+    `-x64-portable.zip`；Release 用纯英文名。zip 只放 exe + `LICENSE.txt` + `使用说明.txt`，
+    解压即用，不再发裸 exe 便携版。更新器只认 `-x64-` 新名；旧客户端靠 1.13.5 发布页
+    额外挂的一份无架构 setup 过渡，**只此一次**，之后不再产旧名。命名由
+    `tools/check_release_naming.py` 静态锁住（含 zip 内容与更新器拼名）。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -202,6 +212,8 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 - A-04 / A-05（开机自启改 HKCU `Run` 项）：代码已实现，等真机复验。
 - A-27 崩溃恢复：需求里仍写「后续版本」，决策 14 已改成「只留证据、不加看门狗」，
   两处措辞需要一次对齐。
+- **1.13.5 新资产名的自动更新链路**：发布后需真机复验两条路径——≤1.13.4 旧客户端
+  认无架构旧名升到 1.13.5；1.13.5 客户端认 `-x64-setup.exe` 升到下一版。
 
 ### 4.3 本机环境问题（与代码无关）
 
@@ -275,7 +287,7 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | 文档 | 用途 |
 |---|---|
 | `README.md` | 面向用户：功能、下载、安装、开发构建 |
-| `CHANGELOG.md` | 版本变更历史（当前 1.13.4） |
+| `CHANGELOG.md` | 版本变更历史（当前 1.13.5） |
 | `PROJECT-DESIGN.md` | **设计记录**：设计系统基准、官方入口与核对日期、例外清单、圆角比例表 |
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现、历次裁定） |
@@ -283,7 +295,7 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.13.4.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.13.4.md` | 最近一次已发布（1.13.4）的 GitHub Release 文案；1.13.5 文案待收尾时新建 |
 | `docs/release-notes-v1.13.3.md` 及更早 | 历史 Release 文案（只读，不改写） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 
@@ -298,12 +310,13 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | `check_log_isolation.py` | 测试不写真实日志、预览只查本产品目录并优先跟随本次启动后的日志 |
 | `check_reconnect_logic.py` | 重连 12 条不变式（含 R7 四态缓存全清） |
 | `check_shutdown_logic.py` | 退出时逐层还原、先还原再停注入 |
+| `check_release_naming.py` | `-x64-` 资产命名、便携 zip 三项内容、NSIS OutFile、更新器拼名四处一致，禁止旧名回潮 |
 
 取证脚本（需真机日志，没日志时只会老实报「日志不存在」）：`check_payload_sync` /
 `check_indicator_restore` / `check_indicator_coldboot` / `check_chevron_diag` / `check_hittest_probe`，
 默认日志路径按候选挑最新。
 
-## 8. 本批次：v1.13.4
+## 8. 上一批次：v1.13.4（已发布）
 
 ### 8.1 光标规范（第 1 组，已完成）
 
@@ -356,22 +369,57 @@ Consolas，落在项目「三档 Segoe + 等宽只给机器字符串」的规范
 **测试**：`type-scale.test.ts` 增加 2 项（共 9 项），钉住读数的族名 / 字号 / 行高 /
 tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 
+## 8A. 本批次：v1.13.5（待验收，未发布）
+
+### 8A.1 资产命名与便携 zip
+
+**需求**：本地打包名加中英文与架构段，便携版改为 zip；GitHub Release 用英文名，
+因为 GitHub 会过滤非 ASCII 资产名（本次已用官方文档复核，见决策 12）。
+
+**改法**：
+- `build.ps1` 新增 `-x64-` 段，产出 `<中文><英文>-v<版本>-x64-setup.exe` /
+  `-x64-portable.zip`；zip 用 staging 目录组装，固定放 exe + `LICENSE.txt` +
+  `使用说明.txt`（`resources/portable-readme.txt`，UTF-8 BOM），写完立即枚举校验。
+- `installer/*.nsi` 的 `OutFile` 同步加 `-x64-`；构建摘要新增 `portable` / `setup` / `archived`。
+- 新增 `tools/check_release_naming.py`：锁住 `$arch='x64'`、两产品命名、zip 三项内容、
+  NSIS OutFile、更新器拼名，禁止旧命名回潮。
+- 同名产物已存在时保留原件、新构建写 `.new.exe` / `.new.zip`；本次 1.13.5 未发布，
+  已用最新一次构建替换成对的 zip/setup，保证 zip 内 exe 与门禁 exe 哈希一致。
+
+**实测（2026-12-15）**：
+- 栏匠 `dist\栏匠BarWright-v1.13.5-x64-portable.zip`（1,848,407 B）+ `-x64-setup.exe`（1,520,114 B）；
+  zip 内 `栏匠BarWright.exe` 3,767,296 B、`使用说明.txt` 564 B、`LICENSE.txt` 1,064 B。
+- 随影 `dist\随影ShadeBar-v1.13.5-x64-portable.zip`（1,841,866 B）+ `-x64-setup.exe`（1,513,387 B）；
+  zip 内 `随影ShadeBar.exe` 3,754,496 B、`使用说明.txt` 564 B、`LICENSE.txt` 1,064 B。
+- 两产品 formal / verify 各五项门禁全绿，FileVersion 1.13.5.0。
+
+### 8A.2 更新器只认新名
+
+`setup_asset_name` 改为 `<英文名>-v<版本>-x64-setup.exe`；所有单测夹具换新名，
+并新增断言：同时存在无架构旧名与下划线旧名时不再匹配、只回发布页。
+`cargo test --release -p wb-shell update::` = 18 passed。
+
+### 8A.3 待办（验收后收尾）
+
+- 发布时把本地中文名复制成英文名上传；额外手工挂一份无 `-x64` 的旧名 setup，
+  仅此一次。`build.ps1` 不生成旧名。
+- README 下载表仍指向 1.13.4（当前线上版本），收尾发 1.13.5 时再一并换版本号与链接。
+
 ## 9. 交接：下一步与阻塞项
 
-**已完成（本版）**：光标、主题悬停、取色块悬停、滑轨读数字形四项已实现并通过验收；
-版本 1.13.4 已打包发布；文档与 Release notes 同步。
+**已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
+静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，**等待用户验收**。
 
 **未完成待办**：A-04 / A-05 开机自启真机复验；A-27 需求措辞与决策 14 对齐；
 `docs/images/barwright-main.png` 仍是 1.13.1 的界面（功能未变，仅版本号旧），下次截图顺手更新。
 
 **下一步**
 
-1. 若要再动更新器（`wb-shell/src/update.rs`），按 §4.2 重跑一次真机链路：
-   下载 → 校验 digest → 静默安装 → 拉起新版。
-2. 1.13.2 及更早、且整个 1.13.3 周期都没开过软件的安装版，收不到 1.13.4 的自动更新
-   （它们只认下划线资产），需手动装一次；README 与 Release notes 已写明。
-3. 历史版本归档已按 `dist/历史版本/` 归位；以后每次发版都要手工挪上一版，
-   `build.ps1` 只往根目录写。
+1. 用户验收通过后进入收尾：README 下载表切到 1.13.5、写 `docs/release-notes-v1.13.5.md`、
+   打 tag、上传英文名资产，并额外手工挂一份无 `-x64` 的旧名 setup（仅此一次）。
+2. 发布后按 §4.2 真机复验两条更新路径；把结果写回本文件。
+3. 发布完成后把 1.13.4 的四个旧产物挪进 `dist\历史版本\`，`dist\` 根目录只留 1.13.5。
+4. 以后每次发版都要手工挪上一版，`build.ps1` 只往根目录写。
 
 **阻塞项**
 
