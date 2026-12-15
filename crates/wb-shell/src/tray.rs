@@ -292,32 +292,40 @@ pub const fn menu_id(wparam: windows::Win32::Foundation::WPARAM) -> u32 {
 
 /// 一次左键事件该怎么处置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClickPlan {
-    /// 立即执行该动作。
-    Immediate(i64),
-    /// 先把单击挂起，等双击窗口过去再执行（当前系统会先送一次单击）。
+pub enum TrayClickPlan {
+    /// 不动作。
+    Nothing,
+    /// 立即打开软件界面。
+    Open,
+    /// 挂起单击，等双击窗口过去；到期仍未收到双击才打开（双击为无操作时）。
     DeferSingle,
-    /// 双击命中：取消挂起的单击，只执行双击动作。
-    Double(i64),
 }
 
-/// 单击/双击共存的纯决策函数。动作编号由调用方定义（本模块只透传 `i64`）。
+/// 单击与双击动作各自独立时的纯决策函数。
 ///
 /// legacy 托盘消息在一次双击里会先送 `WM_LBUTTONUP` 再送 `WM_LBUTTONDBLCLK`：
-/// * 双击动作 = 无操作（编号 2）：单击立即执行，双击不再额外做事；
-/// * 双击动作 ≠ 无操作：单击必须挂起，等双击窗口结束才执行，否则双击会先触发单击。
+/// * 单击要打开、双击要打开：单击立即打开即可（双击同样打开，幂等）；
+/// * 单击要打开、双击无操作：单击必须挂起等过双击窗口，否则双击会误触发单击；
+/// * 单击无操作、双击要打开：单击事件直接忽略，等 `WM_LBUTTONDBLCLK` 再打开；
+/// * 两项都无操作：什么都不做。
 #[must_use]
-pub const fn click_plan(single: i64, double: i64, ev: u32) -> ClickPlan {
-    if is_left_double_click(ev) {
-        if double == 2 {
-            ClickPlan::Immediate(2)
+pub const fn tray_click_plan(single_open: bool, double_open: bool, event: u32) -> TrayClickPlan {
+    if is_left_double_click(event) {
+        if double_open {
+            TrayClickPlan::Open
         } else {
-            ClickPlan::Double(double)
+            TrayClickPlan::Nothing
         }
-    } else if double == 2 {
-        ClickPlan::Immediate(single)
+    } else if is_left_click(event) {
+        if !single_open {
+            TrayClickPlan::Nothing
+        } else if double_open {
+            TrayClickPlan::Open
+        } else {
+            TrayClickPlan::DeferSingle
+        }
     } else {
-        ClickPlan::DeferSingle
+        TrayClickPlan::Nothing
     }
 }
 
@@ -512,16 +520,49 @@ mod tests {
         assert!(!is_left_double_click(TRAY_LBUTTONUP));
         assert!(!is_left_double_click(TRAY_RBUTTONUP));
 
-        // 双击=无操作：单击立即执行，双击本身不再做事。
-        assert_eq!(click_plan(0, 2, TRAY_LBUTTONUP), ClickPlan::Immediate(0));
+        // 单击无操作 / 双击打开：单击忽略，双击才打开。
         assert_eq!(
-            click_plan(0, 2, TRAY_LBUTTONDBLCLK),
-            ClickPlan::Immediate(2)
+            tray_click_plan(false, true, TRAY_LBUTTONUP),
+            TrayClickPlan::Nothing
+        );
+        assert_eq!(
+            tray_click_plan(false, true, TRAY_LBUTTONDBLCLK),
+            TrayClickPlan::Open
         );
 
-        // 双击≠无操作：单击必须挂起，双击取消挂起并执行双击动作。
-        assert_eq!(click_plan(0, 1, TRAY_LBUTTONUP), ClickPlan::DeferSingle);
-        assert_eq!(click_plan(0, 1, TRAY_LBUTTONDBLCLK), ClickPlan::Double(1));
+        // 单击打开 / 双击无操作：单击必须挂起等双击窗口，双击取消并不动作。
+        assert_eq!(
+            tray_click_plan(true, false, TRAY_LBUTTONUP),
+            TrayClickPlan::DeferSingle
+        );
+        assert_eq!(
+            tray_click_plan(true, false, TRAY_LBUTTONDBLCLK),
+            TrayClickPlan::Nothing
+        );
+        // 键盘选择事件同样按单击处理。
+        assert_eq!(
+            tray_click_plan(true, false, TRAY_NIN_SELECT),
+            TrayClickPlan::DeferSingle
+        );
+
+        // 两项都打开：单击立即打开，双击也打开（幂等）。
+        assert_eq!(
+            tray_click_plan(true, true, TRAY_LBUTTONUP),
+            TrayClickPlan::Open
+        );
+        assert_eq!(
+            tray_click_plan(true, true, TRAY_LBUTTONDBLCLK),
+            TrayClickPlan::Open
+        );
+
+        // 两项都无操作：左右键都不是左键动作。
+        for event in [TRAY_LBUTTONUP, TRAY_LBUTTONDBLCLK, TRAY_RBUTTONUP, 0x0402] {
+            assert_eq!(
+                tray_click_plan(false, false, event),
+                TrayClickPlan::Nothing,
+                "event={event:#06X}"
+            );
+        }
     }
 
     #[test]

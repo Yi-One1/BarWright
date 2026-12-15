@@ -47,7 +47,9 @@ use windows::Win32::Foundation::HWND;
 use wb_core::identity::{self, ProductIdentity, SHADEBAR};
 use wb_shell::host::{self, Host, HostAction, HostHwnd, HostMessage};
 use wb_shell::single_instance;
-use wb_shell::tray::{is_left_click, is_left_double_click, TRAY_RBUTTONUP};
+use wb_shell::tray::{
+    is_left_double_click, tray_click_plan, TrayClickPlan, TRAY_RBUTTONUP,
+};
 use wb_shell::{config_store, logging, session};
 use wb_ui::{Window, WindowSpec};
 
@@ -174,6 +176,8 @@ struct App {
     runtime: Arc<Mutex<ui::Runtime>>,
     /// 窗口。第一次打开时创建，之后复用（关窗只是隐藏）。
     window: Option<Window>,
+    /// 托盘单击是否正等待双击判定窗口结束。
+    single_click_pending: bool,
 }
 
 impl App {
@@ -186,6 +190,7 @@ impl App {
             tray: None,
             runtime: Arc::new(Mutex::new(ui::Runtime::new(id, cfg))),
             window: None,
+            single_click_pending: false,
         };
         if let config_store::LoadOutcome::Corrupt { backup } = outcome {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
@@ -234,6 +239,10 @@ impl App {
                 self.lock().apply_color();
                 HostAction::Continue
             }
+            HostMessage::Timer(id) => {
+                self.on_timer(id);
+                HostAction::Continue
+            }
         }
     }
 
@@ -269,13 +278,13 @@ impl App {
         HostAction::Exit
     }
 
-    /// 托盘左键事件：按 S-63 决定是单击还是双击打开主界面。
+    /// 托盘左键事件：分别按「左键单击托盘图标」「左键双击托盘图标」两项设置执行。
     ///
-    /// legacy 托盘消息在一次双击里会先送一次 `LBUTTONUP`：
-    /// * 单击模式：第一次 `LBUTTONUP` 就打开，随后的 `DBLCLK` 不再处理；
-    /// * 双击模式：`LBUTTONUP` 不处理，等 `DBLCLK` 才打开。
+    /// legacy 托盘消息在一次双击里会先送一次 `LBUTTONUP`，所以单击打开、
+    /// 双击无操作时要把单击挂起等过双击间隔；双击到达就取消挂起、不动作。
     fn on_tray(&mut self, event: u32) {
         if event == TRAY_RBUTTONUP {
+            self.cancel_pending_click();
             self.show_menu();
             return;
         }
@@ -286,13 +295,39 @@ impl App {
                 rt.tray_double_action() == wb_ui::app_settings::TrayAction::Open,
             )
         };
-        let hit = if is_left_double_click(event) {
-            double_open
-        } else {
-            is_left_click(event) && single_open
-        };
-        if hit {
-            self.open_view(ui::WindowView::Main);
+        let plan = tray_click_plan(single_open, double_open, event);
+        if is_left_double_click(event) {
+            self.cancel_pending_click();
+        }
+        match plan {
+            TrayClickPlan::Open => self.open_remembered(),
+            TrayClickPlan::DeferSingle => {
+                self.single_click_pending = true;
+                if let Some(hwnd) = self.hwnd {
+                    host::start_timer(
+                        hwnd,
+                        host::TRAY_CLICK_TIMER_ID,
+                        host::double_click_interval_ms(),
+                    );
+                }
+            }
+            TrayClickPlan::Nothing => {}
+        }
+    }
+
+    /// 单击延迟到期：执行挂起的「打开软件界面」。
+    fn on_timer(&mut self, timer_id: u32) {
+        if timer_id as usize == host::TRAY_CLICK_TIMER_ID && self.single_click_pending {
+            self.single_click_pending = false;
+            self.open_remembered();
+        }
+    }
+
+    /// 取消挂起的单击动作与计时器。
+    fn cancel_pending_click(&mut self) {
+        self.single_click_pending = false;
+        if let Some(hwnd) = self.hwnd {
+            host::stop_timer(hwnd, host::TRAY_CLICK_TIMER_ID);
         }
     }
 
@@ -306,11 +341,28 @@ impl App {
 
     /// 打开窗口。只有一个窗口：已开就只叫到前面，并按需切页。
     fn open_view(&mut self, view: ui::WindowView) {
+        self.cancel_pending_click();
         if let Some(window) = &self.window {
             window.show();
             window.notify("navigate", String::from(view.as_str()));
             return;
         }
+        self.create_window(view);
+    }
+
+    /// 托盘「打开软件界面」：已存在的窗口只显示/聚焦，**不切页**——
+    /// 前端保留隐藏前的页面与所在节；还没有窗口（如开机自启只留托盘）时默认主界面。
+    fn open_remembered(&mut self) {
+        self.cancel_pending_click();
+        if let Some(window) = &self.window {
+            window.show();
+            return;
+        }
+        self.create_window(ui::WindowView::Main);
+    }
+
+    /// 首次创建窗口；`view` 是前端加载后首先落到哪一页。
+    fn create_window(&mut self, view: ui::WindowView) {
         let host = Arc::new(ui::WindowHost::new(
             Arc::clone(&self.runtime),
             self.hwnd.map(|h| h.0 as isize),
@@ -507,7 +559,7 @@ fn help_text(id: &ProductIdentity) -> String {
     format!(
         "{name} v{version}\n\
          \n\
-         Windows 11 任务栏着色工具（常驻托盘：左键单击或双击打开主界面，可在设置里选择；右键打开菜单）。\n\
+         Windows 11 任务栏着色工具（常驻托盘：左键单击/双击动作可在设置里分别选择；右键打开菜单）。\n\
          \n\
          用法:\n\
          \x20 shadebar-app             启动并常驻托盘\n\

@@ -17,8 +17,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW,
-    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetWindowLongPtrW,
-    TranslateMessage, GWLP_USERDATA, HMENU, MSG, WM_APP, WM_COMMAND, WM_DESTROY, WNDCLASSW,
+    KillTimer, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetTimer,
+    SetWindowLongPtrW, TranslateMessage, GWLP_USERDATA, HMENU, MSG, WM_APP, WM_COMMAND, WM_DESTROY,
+    WM_TIMER, WNDCLASSW,
 };
 
 pub use windows::Win32::Foundation::HWND as HostHwnd;
@@ -31,6 +32,9 @@ pub const ACTIVATE_MSG: u32 = WM_APP + 1;
 
 /// 托盘回调消息号（`WM_APP + 2`）。写进 [`crate::tray::TrayRequest::callback_msg`]。
 pub const TRAY_MSG: u32 = WM_APP + 2;
+
+/// 托盘单击延迟判定的计时器 ID（只在本进程宿主窗口内使用）。
+pub const TRAY_CLICK_TIMER_ID: usize = 0x1001;
 
 /// `ERROR_CLASS_ALREADY_EXISTS`（1410）：同一进程重复注册窗口类不算错误。
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
@@ -51,6 +55,8 @@ pub enum HostMessage {
     Activate,
     /// explorer 重启（`TaskbarCreated` 广播）：托盘图标需要重新挂载。
     TaskbarCreated,
+    /// 计时器到期（`WM_TIMER` 的低字，目前只有托盘单击延迟判定用）。
+    Timer(u32),
 }
 
 /// 处理完一条消息后是否继续。
@@ -208,6 +214,36 @@ pub fn post_command(hwnd: HWND, command: u32) {
     }
 }
 
+/// 启动一个一次性计时器；到期后消息循环收到 [`HostMessage::Timer`]。
+///
+/// 调用方保证 `hwnd` 来自 [`Host::create`]。
+pub fn start_timer(hwnd: HostHwnd, id: usize, ms: u32) {
+    // SAFETY: hwnd 有效且在调用方线程的消息循环存活期间；无回调函数，走 WM_TIMER。
+    unsafe {
+        let _ = SetTimer(hwnd, id, ms, None);
+    }
+}
+
+/// 取消计时器（不存在也忽略失败）。
+pub fn stop_timer(hwnd: HostHwnd, id: usize) {
+    // SAFETY: 同上；计时器不存在时 KillTimer 返回失败，直接忽略。
+    unsafe {
+        let _ = KillTimer(hwnd, id);
+    }
+}
+
+/// 系统双击判定间隔（毫秒）；取不到时回退 500 ms。
+#[must_use]
+pub fn double_click_interval_ms() -> u32 {
+    // SAFETY: GetDoubleClickTime 无参数、无副作用。
+    let ms = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
+    if ms == 0 {
+        500
+    } else {
+        ms
+    }
+}
+
 /// [`post_command`] 的整数句柄版本。
 ///
 /// 给**不能持有 `HWND`** 的线程用：`HWND` 内部是裸指针，不满足 `Send`，
@@ -229,6 +265,9 @@ fn classify(msg: u32, wp: WPARAM, lp: LPARAM, taskbar_created: u32) -> Option<Ho
     }
     if msg == ACTIVATE_MSG {
         return Some(HostMessage::Activate);
+    }
+    if msg == WM_TIMER {
+        return Some(HostMessage::Timer(low_word(wp.0)));
     }
     if taskbar_created != 0 && msg == taskbar_created {
         return Some(HostMessage::TaskbarCreated);
@@ -286,6 +325,15 @@ mod tests {
                 "msg={msg:#06X}"
             );
         }
+    }
+
+    #[test]
+    fn timer_messages_carry_the_timer_id_and_default_interval_is_positive() {
+        assert_eq!(
+            classify(WM_TIMER, WPARAM(TRAY_CLICK_TIMER_ID), LPARAM(0), 0),
+            Some(HostMessage::Timer(TRAY_CLICK_TIMER_ID as u32))
+        );
+        assert!(double_click_interval_ms() > 0);
     }
 
     #[test]
