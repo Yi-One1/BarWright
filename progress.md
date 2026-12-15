@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.15.0 已通过用户验收并按 `收尾.md` 发布：窗口层恢复 Tauri 2 + WebView2，保留 Rust 注入载荷；托盘左键/双击独立设置、记住上次界面、署名统一、待命日志修复；1.14.0/1.14.1 原生窗口试验已撤回）。
+> 最后更新：2026-12-15（v1.15.0 已发布；当前分支开发中：关闭窗口即销毁 WebView2、重开还原页面/节/窗口几何，未发版）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -12,11 +12,17 @@
 - 版本：**1.15.0**（MINOR：托盘左键单击/双击独立设置、记住上次界面、窗口层恢复 Tauri 2 + WebView2、注入载荷改为 Rust cdylib）。
   **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.15.0`，
   Release 文案见 `docs/release-notes-v1.15.0.md`；上一个已发布版本是 1.14.1（原生窗口试验版，已撤回）。
-- 测试基线（2026-12-15 实测，保留 Tauri 界面 + Rust 载荷）：
-  - `cargo test --release --workspace` = **442 passed / 0 failed / 1 ignored**（含 `shadebar-inject` 载荷 10 项）
+  当前分支另有一批**未发版**改动（关闭窗口即销毁 WebView2、重开还原页面/节/窗口几何），版本号与 CHANGELOG 待收尾时定。
+- 测试基线（2026-12-15 实测，含本批未发版改动）：
+  - `cargo test --release --workspace` = **451 passed / 0 failed / 1 ignored**（含 `shadebar-inject` 载荷 10 项）
   - `cargo test --profile release-inject -p shadebar-inject` = **10 passed**
-  - `npm test`（`crates/wb-ui/ui`）= **45 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
+  - `npm test`（`crates/wb-ui/ui`）= **48 passed / 7 个文件**（字号、排版预算、几何、颜色、光标、主题观感、初始视图七份契约）
   - `python tools/check_author_name.py`、`python tools/check_release_naming.py` = 通过
+- 开发中（未发版，2026-12-15）：
+  - 关闭窗口即销毁窗口，WebView2 进程随之退出、内存释放；进程退回托盘，重开时在原线程按需重建（决策 37）。
+  - 重开还原上次关闭前的页面 + 所在节 + 窗口大小/位置/最大化；重启软件回默认主界面、880×620 居中。
+  - 窗口以隐藏态建出、前端首次读到模型再显示（5 秒兜底），避免 WebView2 加载期白底。
+  - 提交：`19430c8`（销毁与页面/节记忆）、`28cc0e1`（几何与首帧）。
 - 本版内容（已并入 v1.15.0）：
   - 【设置>通用】删除「托盘左键动作」，新增「左键单击托盘图标」「左键双击托盘图标」两项（选项：无操作 / 打开软件界面；默认单击无操作、双击打开；不加小字提示；旧配置按原选择迁移）。
   - 「打开软件界面」记住上次关闭前的界面（页面 + 所在节）；重启软件默认主界面。
