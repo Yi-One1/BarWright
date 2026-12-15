@@ -409,6 +409,8 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   资产名、大小与 `sha256:` digest 均已和本地文件核对一致。
 - 已把本地中文名复制成英文名上传；旧名 setup 由安装包副本改名，`build.ps1` 不生成。
 - README 下载表已切到 1.13.5；`docs/release-notes-v1.13.5.md` 为本页文案。
+- 1.13.4 的四个旧产物已移入 `dist\历史版本\`（现 76 个文件），`dist\` 根目录只剩
+  1.13.5 的四个文件。
 - 发布后仍需真机复验两条更新路径（§4.2），并确认 GitHub 资产 digest 与本地一致。
 - **文档检查**：README / progress / CHANGELOG / `docs/00-repo-layout.md` / 本页 Release notes
   已更新；`PROJECT-DESIGN.md`、`docs/01`–`05`、历史 Release notes 已检查，43 个 Markdown
@@ -429,8 +431,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 
 1. 发布后按 §4.2 真机复验两条更新路径：≤1.13.4 → 1.13.5、1.13.5 → 下一版；
    把结果写回本文件。
-2. 把 1.13.4 的四个旧产物挪进 `dist\历史版本\`，`dist\` 根目录只留 1.13.5。
-3. 以后每次发版都要手工挪上一版，`build.ps1` 只往根目录写。
+2. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **阻塞项**
 
