@@ -228,7 +228,7 @@ impl NumberSpec {
 /// - 悬停在**已选中**（当前窗口）的图标上：`0xB3FFFFFF`，70%。
 ///
 /// 所以这里存的是"基础值" 50%，载荷在"选中图标被悬停"时自动把 alpha 加 20 个百分点
-/// （见 `payload/ShadeBarTap.cpp` 的 `kHoverOnSelectedBoostPct`）。用户把滑块调高时，
+/// （见 `crates/shadebar-inject/src/plates.rs` 的 `HOVER_ON_SELECTED_BOOST_PCT`）。用户把滑块调高时，
 /// 那个 +20 仍然生效，封顶 100%。
 ///
 /// 2026-12-07 第二次验收：v1.11 把两个态抄混了，把基础值直接写成 70%，实际上等于

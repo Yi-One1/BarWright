@@ -6,13 +6,13 @@
 **新连接**夺回席位（本组由哨兵文件手动触发）。这类修复最容易在后续改动中退化：
 
   R1 重连必须在新线程里做（XAML 诊断初始化每线程只能成功一次）
-  R2 重连线程必须真的调用 InitTap
+  R2 重连线程必须真的调用 init_tap
   R3 每次尝试都在新线程里，连接名按槽位 1..60 生成（失败过的线程不能复用）
-  R4 SetSite 的新连接路径不得 Unadvise 旧连接（v1.5.2 实测会损坏诊断连接）
+  R4 tap_set_site 的新连接路径不得 Unadvise 旧连接（v1.5.2 实测会损坏诊断连接）
   R5 新连接必须重新订阅，并置"清树 + 重新着色"标志
   R6 首个 Add 到达时必须丢弃旧树与失效句柄
   R7 丢弃句柄时必须同时重置共享画刷 / 箭头 / 四态判定缓存（自建层改造后不再有
-     每元素的画刷缓存，改由 atCache / hoverActiveCache / bgStateCache / indSelState 承载）
+     每元素的画刷缓存，改由 at_cache / hover_active_cache / bg_state_cache / ind_sel_state 承载）
   R8 哨兵 reconnect.req 必须"检测 → 删除 → 触发重连"
   R9 "清树"标志必须在 Advise 之前置位（快照在 Advise 内同步投递），且失败要回滚
   R10 自动重连：首连后 10 s 兜底 + ExplorerTAP 新加载时 +2 s
@@ -33,16 +33,27 @@ import sys
 from typing import Callable
 
 CHECK_PREFIX = "R"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+SRC_DIR = os.path.join(ROOT, "crates", "shadebar-inject", "src")
+SOURCES = ("worker.rs", "plates.rs", "com.rs", "ops.rs")
 
 
-def cpp_source_path() -> str:
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "..", "payload", "ShadeBarTap.cpp")
+def source_path() -> str:
+    return os.path.join(SRC_DIR, "worker.rs")
 
 
-def _set_site_body(text: str) -> str:
-    """取出 SetSite 函数体（按大括号配平）。SetSite 内没有带大括号的字符串字面量。"""
-    i = text.find("SetSite(IUnknown* site)")
+def read_combined() -> str:
+    parts = []
+    for name in SOURCES:
+        path = os.path.join(SRC_DIR, name)
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            parts.append(fh.read())
+    return "\n".join(parts)
+
+
+def _brace_body(text: str, signature: str) -> str:
+    """从 signature 起按大括号配平取函数体；找不到返回空串。"""
+    i = text.find(signature)
     if i < 0:
         return ""
     j = text.find("{", i)
@@ -59,25 +70,29 @@ def _set_site_body(text: str) -> str:
     return ""
 
 
+def _set_site_body(text: str) -> str:
+    return _brace_body(text, "pub unsafe fn tap_set_site(")
+
+
 def _segment(text: str, anchor: str, size: int) -> str:
     i = text.find(anchor)
     return text[i:i + size] if i >= 0 else ""
 
 
 def r1_new_thread(text: str) -> bool:
-    return ("static DWORD WINAPI ReconnectThread(LPVOID)" in text
-            and "CreateThread(nullptr, 0, ReconnectThread" in text)
+    return ('unsafe extern "system" fn reconnect_thread(' in text
+            and "Some(reconnect_thread)" in text)
 
 
 def r2_calls_init(text: str) -> bool:
-    seg = _segment(text, "static DWORD WINAPI ReconnectThread(LPVOID)", 400)
-    return "InitTap()" in seg
+    body = _brace_body(text, 'unsafe extern "system" fn reconnect_thread(')
+    return "init_tap()" in body
 
 
 def r3_new_endpoint(text: str) -> bool:
-    return ("CreateThread(nullptr, 0, InitAttemptThread" in text
-            and 'L"VisualDiagConnection%d"' in text
-            and "for (int slot = 1; slot <= 60; ++slot)" in text)
+    return ("Some(init_attempt_thread)" in text
+            and 'format!("VisualDiagConnection{}", slot)' in text
+            and "for slot in 1..=60 {" in text)
 
 
 def r4_no_unadvise(text: str) -> bool:
@@ -88,36 +103,42 @@ def r4_no_unadvise(text: str) -> bool:
 def r5_recommit(text: str) -> bool:
     body = _set_site_body(text)
     return all(k in body for k in (
-        "AdviseVisualTreeChange(this)",
-        "InterlockedExchange(&g_advised, 1)",
-        "InterlockedExchange(&g_clearOnAdd, 1)",
-        "InterlockedExchange(&g_dirty, 1)",
+        "AdviseVisualTreeChange(tap)",
+        "ADVISED.store(true, Ordering::SeqCst)",
+        "CLEAR_ON_ADD.swap(true, Ordering::SeqCst)",
+        "DIRTY.store(true, Ordering::SeqCst)",
     ))
 
 
 def r6_clear_tree(text: str) -> bool:
-    seg = _segment(text, "if (InterlockedExchange(&g_clearOnAdd, 0))", 400)
-    return "g_tree.clear()" in seg and "ResetTreeHandles();" in seg
+    body = _brace_body(text, "unsafe fn on_visual_tree_change(")
+    return all(k in body for k in (
+        "if mutation == MUT_ADD {",
+        "if CLEAR_ON_ADD.swap(false, Ordering::SeqCst)",
+        "t.tree.clear()",
+        "crate::plates::reset_tree_handles()",
+    ))
 
 
 def r7_reset_handles(text: str) -> bool:
-    seg = _segment(text, "static void ResetTreeHandles() {", 700)
-    return all(k in seg for k in (
-        "ResetSharedBrush();",
-        "g_chevronHandle = 0;",
-        "g_atCache.clear();",
-        "g_indSelState.clear();",
-        "g_hoverActiveCache.clear();",
-        "g_bgStateCache.clear();",
-    ))
+    body = _brace_body(text, "pub unsafe fn reset_tree_handles(")
+    tree_body = _brace_body(text, "unsafe fn on_visual_tree_change(")
+    return all(k in body for k in (
+        "xaml::reset_shared_brush()",
+        "remove_all_plates()",
+        "state.at_cache.clear()",
+        "state.ind_sel_state.clear()",
+        "state.hover_active_cache.clear()",
+        "state.bg_state_cache.clear()",
+    )) and "t.chevron_handle = 0;" in tree_body
 
 
 def r8_sentinel(text: str) -> bool:
     return all(k in text for k in (
-        'L"%s\\\\reconnect.req"',
-        "GetFileAttributesW(req)",
-        "DeleteFileW(req)",
-        "TriggerReconnect();",
+        '.join("reconnect.req")',
+        "util::file_exists(&req)",
+        "util::delete_file(&req)",
+        "trigger_reconnect();",
     ))
 
 
@@ -126,65 +147,68 @@ def r9_clear_before_advise(text: str) -> bool:
     整棵任务栏树误清（实测：树从 n=10 变 n=1），因此必须是"先置位、后 Advise"，
     且订阅失败要把标志回滚。"""
     body = _set_site_body(text)
-    i = body.find("prevClear = InterlockedExchange(&g_clearOnAdd, 1)")
+    i = body.find("CLEAR_ON_ADD.swap(true, Ordering::SeqCst)")
     if i < 0:
         return False
-    j = body.find("AdviseVisualTreeChange(this)", i)
-    k = body.find("InterlockedExchange(&g_clearOnAdd, prevClear)", j)
+    j = body.find("AdviseVisualTreeChange(tap)", i)
+    k = body.find("CLEAR_ON_ADD.store(prev_clear", j)
     return 0 <= i < j < k
 
 
 def r10_auto_trigger(text: str) -> bool:
     return all(k in text for k in (
-        "schedule(now + 10000",
-        'GetModuleHandleW(L"ExplorerTAP.dll")',
-        "schedule(now + 2000",
+        "now + 10000",
+        'module_handle("ExplorerTAP.dll")',
+        "now + 2000",
         "[Reconnect] 自动触发",
-        "firstScheduled = true",
+        "first_scheduled = true",
     ))
 
 
 def r11_reconnect_serialized(text: str) -> bool:
-    return ("InterlockedExchange(&g_reconnecting, 1)" in text
-            and "InterlockedExchange(&g_reconnecting, 0)" in text)
+    return ("RECONNECTING.swap(true, Ordering::SeqCst)" in text
+            and "RECONNECTING.store(false, Ordering::SeqCst)" in text
+            and "已有重连在进行，跳过本次" in text)
 
 
 def r12_ttb_process_trigger(text: str) -> bool:
     """TTB 可能在随影首连很久之后才启动；进程启动检测必须可重复触发。"""
     return all(k in text for k in (
-        'ProcessRunning(L"TranslucentTB.exe")',
-        'schedule(now + 8000, L"TranslucentTB 启动")',
-        "ttbSeen = false",
+        'util::process_running("TranslucentTB.exe")',
+        "now + 8000",
+        "ttb_seen = false",
     ))
 
 
 # (编号, 名称, 判定函数, 反例改写（用于 --self-test 证明断言真的会失败）)
 CHECKS: list[tuple[str, str, Callable[[str], bool], tuple[str, str]]] = [
     ("R1", "重连走新线程", r1_new_thread,
-     ("CreateThread(nullptr, 0, ReconnectThread", "CreateThread(nullptr, 0, Worker")),
-    ("R2", "重连调用 InitTap", r2_calls_init,
-     ("const bool ok = InitTap();", "const bool ok = true;")),
+     ("Some(reconnect_thread)", "Some(worker_thread_entry)")),
+    ("R2", "重连调用 init_tap", r2_calls_init,
+     ("let ok = init_tap();", "let ok = true;")),
     ("R3", "每次尝试新线程+独立连接名", r3_new_endpoint,
-     ('L"VisualDiagConnection%d"', 'L"VisualDiagConnection1"')),
+     ('format!("VisualDiagConnection{}", slot)', 'format!("VisualDiagConnection1")')),
     ("R4", "新连接不退订旧连接", r4_no_unadvise,
-     ("HRESULT hr = v3 ? v3->AdviseVisualTreeChange(this)",
-      "UnadviseVisualTreeChange(this); HRESULT hr = v3 ? v3->AdviseVisualTreeChange(this)")),
+     ("let tid = GetCurrentThreadId();",
+      'let tid = GetCurrentThreadId(); let _ = "UnadviseVisualTreeChange";')),
     ("R5", "新连接重新订阅并置标志", r5_recommit,
-     ("InterlockedExchange(&g_clearOnAdd, 1);", "")),
+     ("CLEAR_ON_ADD.swap(true, Ordering::SeqCst);",
+      "CLEAR_ON_ADD.swap(false, Ordering::SeqCst);")),
     ("R6", "首个 Add 清树并丢句柄", r6_clear_tree,
-     ("if (InterlockedExchange(&g_clearOnAdd, 0)) {", "if (0) {")),
+     ("if CLEAR_ON_ADD.swap(false, Ordering::SeqCst) {", "if false {")),
     ("R7", "重置全部句柄缓存", r7_reset_handles,
-     ("g_atCache.clear();", "")),
+     ("state.ind_sel_state.clear();", "")),
     ("R8", "哨兵检测→删除→重连", r8_sentinel,
-     ("DeleteFileW(req);", "")),
+     ("util::delete_file(&req);", "")),
     ("R9", "清树先于 Advise 且失败回滚", r9_clear_before_advise,
-     ("prevClear = InterlockedExchange(&g_clearOnAdd, 1)", "prevClear = 0")),
+     ("let prev_clear = CLEAR_ON_ADD.swap(true, Ordering::SeqCst);",
+      "let prev_clear = false;")),
     ("R10", "首连后定时+TTB 检测自动重连", r10_auto_trigger,
      ("now + 10000", "now")),
     ("R11", "重连串行化", r11_reconnect_serialized,
-     ("InterlockedExchange(&g_reconnecting, 1)", "")),
+     ("RECONNECTING.swap(true, Ordering::SeqCst)", "false")),
     ("R12", "TTB 每次启动都重新夺回", r12_ttb_process_trigger,
-     ('ProcessRunning(L"TranslucentTB.exe")', "false")),
+     ('util::process_running("TranslucentTB.exe")', "false")),
 ]
 
 
@@ -223,15 +247,18 @@ def self_test(text: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--source", default=cpp_source_path())
+    ap.add_argument("--source", default="")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 
-    if not os.path.isfile(args.source):
-        print(f"[FAIL] 源码不存在：{args.source}")
-        return 1
-    with open(args.source, encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
+    if args.source:
+        if not os.path.isfile(args.source):
+            print(f"[FAIL] 源码不存在：{args.source}")
+            return 1
+        with open(args.source, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    else:
+        text = read_combined()
 
     if args.self_test:
         return self_test(text)

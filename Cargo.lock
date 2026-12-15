@@ -178,6 +178,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shadebar-inject"
+version = "1.13.5"
+dependencies = [
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

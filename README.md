@@ -186,21 +186,21 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 ## 构建
 
-需要 Rust（`rust-toolchain.toml` 锁定 stable 与 `x86_64-pc-windows-msvc`，实测 1.99.1）、Visual Studio 2022 Build Tools 的「Desktop development with C++」工作负载（当前 C++ 注入载荷用 MSVC 编译）、Windows 11 SDK。
+需要 Rust（`rust-toolchain.toml` 锁定 stable 与 `x86_64-pc-windows-msvc`，实测 1.99.1）、Visual Studio 2022 Build Tools 的「Desktop development with C++」工作负载（提供 MSVC 链接器与 Windows SDK）、Windows 11 SDK。
 
-界面层 `crates/wb-ui` 是**纯 Rust 的原生 Win32 + Direct2D 实现**，不需要 Node / npm / WebView2，也没有前端构建步骤。改界面前先读 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)（选了哪套设计系统、哪些地方与 Windows 官方不同及理由）与 `crates/wb-ui/src/native/theme.rs` 的配色 token；原生布局、主题、交互单测随 `cargo test` 一起跑，锁住字号梯度、圆角两级、间距网格、控件尺寸、配色与命令路由；红了先看是不是「改了值却没登记例外」。
+界面层 `crates/wb-ui` 是**纯 Rust 的原生 Win32 + Direct2D 实现**，不需要 Node / npm / WebView2，也没有前端构建步骤。注入载荷 `crates/shadebar-inject` 同样是纯 Rust cdylib（静态 CRT），运行时只保留 Rust，不再编译或加载 C++ 载荷。改界面前先读 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)（选了哪套设计系统、哪些地方与 Windows 官方不同及理由）与 `crates/wb-ui/src/native/theme.rs` 的配色 token；原生布局、主题、交互单测随 `cargo test` 一起跑，锁住字号梯度、圆角两级、间距网格、控件尺寸、配色与命令路由；红了先看是不是「改了值却没登记例外」。
 
 **测试**（提交前必跑）：
 
 ```bash
-cargo test --release --workspace   # 441 passed / 1 ignored
+cargo test --release --workspace   # 451 passed / 1 ignored
 ```
 
 **编译顺序不能反**：
 
 ```bash
-# 1) 先编 C++ 载荷（产出 ShadeBarTap.dll，两产品共用）
-cd payload && bash build.sh && cd ..
+# 1) 先编 Rust 注入载荷（产出 ShadeBarTap.dll，两产品共用）
+bash payload/build.sh
 
 # 2) 再编宿主
 cargo build --release
@@ -238,10 +238,11 @@ crates/wb-shell/      产品无关的壳：配置落盘、托盘、单实例、�
 crates/wb-ui/         共享窗口层：原生 Win32 + Direct2D 绘制（纯 Rust）+ 节清单 + 命令分发；无 WebView2 / 前端构建链
 crates/shadebar-app/  随影主程序
 crates/barwright-app/ 栏匠主程序
-payload/              C++ 注入载荷（ShadeBarTap：着色 + 隐藏标签）
+crates/shadebar-inject/ 注入载荷（Rust cdylib：着色 + 隐藏标签，两产品共用）
+payload/              载荷构建脚本与产物目录（build.sh 调 cargo 产出 ShadeBarTap.dll）
 installer/            NSIS 安装脚本（两产品各一份）
 resources/            图标、清单、Win32 资源脚本
-tools/                回归检查（13 个 check_*.py）、真机取证、探针与预览脚本
+tools/                回归检查（14 个 check_*.py）、真机取证、探针与预览脚本
 docs/                 需求 / 架构 / 改色机制 / 设计评审 / ADR / 历史 Release 文案
 evidence/             真机证据（改色与还原截图、载荷日志）
 dist/                 发布产物（不进仓库，只走 GitHub Releases）

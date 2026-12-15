@@ -5,7 +5,7 @@
 #
 # This repo hosts two products sharing one workspace (see docs/00-repo-layout.md):
 #   shadebar   -> crates/shadebar-app   (Shipped: resources + inject payload + verify profile)
-#   barwright  -> crates/barwright-app  (tray app: resources + ShadeBarTap.dll embedded by build.rs)
+#   barwright  -> crates/barwright-app  (tray app: resources + Rust ShadeBarTap.dll embedded by build.rs)
 #
 # Steps (fixed order):
 #   0. verify no .ps1 in this repo is "non-ASCII without BOM"
@@ -24,9 +24,7 @@
 #   6. build the VERIFY artifact (--features verify) into dist\verify\
 #      and run the SAME gates on it (task #9: two profiles, one gate set)
 #
-# Steps 3 (inject DLL) and 6 (verify profile) only apply to shadebar:
-#   only it has an inject crate and the -features of shadebar-app. barwright
-#   prints a "[skip]" line for those instead of failing.
+# Step 6 (verify profile) only applies to shadebar; barwright skips it.
 #
 # Gates (both products, five of them, all hard failures):
 #        1/5 size <= 4096 KB                (NFR-01, hard fail)
@@ -73,8 +71,7 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSCommandPath
 Set-Location $Root
 
-# shadebar owns .rc resources / features; barwright embeds its C++ payload via build.rs.
-# The shadebar-inject cargo crate is shadebar-only.
+# shadebar owns .rc resources / features; both products embed the Rust inject payload via build.rs.
 $isShadebar = ($Product -eq 'shadebar')
 
 # NFR-01 hard gate
@@ -247,20 +244,17 @@ if (Test-Path $rcExe) {
 }
 
 # ---------------------------------------------------------------------------
-# 3. inject DLL (shadebar only: barwright's payload is embedded by its build.rs)
+# 3. inject DLL (Rust cdylib, shared by BOTH products via include_bytes!)
 # ---------------------------------------------------------------------------
-if ($isShadebar) {
-    $injectCrate = Join-Path $Root 'crates\shadebar-inject\Cargo.toml'
-    if (Test-Path $injectCrate) {
-        Write-Step 'Build inject DLL (panic=unwind)'
-        & cargo build --profile release-inject -p shadebar-inject --target $TargetTriple
-        if ($LASTEXITCODE -ne 0) { Fail 'shadebar-inject build failed' }
-    } else {
-        Write-Host '    [skip] crates/shadebar-inject not present yet (arrives in T05); nothing embedded'
-    }
-} else {
-    Write-Host '    [skip] barwright: ShadeBarTap.dll is built by payload/build.sh and embedded by build.rs'
-}
+Write-Step 'Build inject DLL (Rust, panic=unwind)'
+& cargo build --profile release-inject -p shadebar-inject --target $TargetTriple
+if ($LASTEXITCODE -ne 0) { Fail 'shadebar-inject build failed' }
+$injectBuilt = Join-Path $Root ("target\{0}\release-inject\shadebar_inject.dll" -f $TargetTriple)
+if (-not (Test-Path $injectBuilt)) { Fail "inject DLL artifact not found: $injectBuilt" }
+$payloadDir = Join-Path $Root 'payload\build'
+New-Item -ItemType Directory -Force -Path $payloadDir | Out-Null
+Copy-Item -Force $injectBuilt (Join-Path $payloadDir 'ShadeBarTap.dll')
+Write-Host "    inject = $injectBuilt -> payload\build\ShadeBarTap.dll"
 
 # ---------------------------------------------------------------------------
 # 4. main exe (FORMAL release: verify feature OFF)

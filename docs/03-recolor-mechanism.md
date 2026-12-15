@@ -152,8 +152,8 @@ v1.0.0 把「时间 / 日期 / 悬停块 / 指示条」标为**永久移出**，
 > ③ 全局冻结 + `FlashWindowEx` 自主触发 + 六通道采样（画刷 A、画刷 Opacity、背景元素
 > Opacity/Visibility、按钮 Opacity/Visibility）→ **六列全部恒定**。结论：系统那条闪烁动画
 > 不写任何 XAML 属性，走合成层（Composition）内部实现，诊断接口读不到，也无法复制。
-> 取证代码保留在 `payload/ShadeBarTap.cpp` 的 `SHADEBAR_ATTN_TRACE`（默认 0，预处理剔除），
-> 需要复测时改成 1。**不要再试图"精确量出系统时长"**，此路已三次确认不通。**不再逐帧采样系统
+> 取证位随载荷改写为 Rust 后保留为默认关闭的占位（`UiOp::AttnTrace/AttnStart`、`UiState::trace_freeze`），
+> 不再随发布开启。**不要再试图"精确量出系统时长"**，此路已三次确认不通。**不再逐帧采样系统
 > alpha**——旧做法每 40 ms 读一次系统画刷（5~6 次 COM）再写 `Opacity`，只有 25 fps 且全在
 > UI 线程上，鼠标扫过图标时这些帧会被事件挤掉，表现为"通知明显更卡"。
 > 悬停/选中与通知共用同一条 `Storyboard` 的 `Opacity`，靠 `Stop()` + 改
@@ -255,7 +255,7 @@ Rust 宿主 (shadebar-app)
   ├─ 判定：EWMA + 双阈值迟滞，默认分区独立（可切全局统一）
   ├─ IPC ：Local\ShadeBar.Ipc.v1（80 字节共享内存，含心跳/状态/四个颜色）
   └─ 注入：CreateRemoteThread + LoadLibraryW，explorer 重启后按 pid 变化自动重注入
-C++ 载荷 (ShadeBarTap.dll, ~220 KB)
+注入载荷（现为 Rust cdylib：`crates/shadebar-inject` → ShadeBarTap.dll）
   ├─ TAP 席位 → SetSite(XAML 线程) → Advise → 按 Name 扫描元素
   ├─ CoreDispatcher 编组 → SetProperty(Foreground/Fill)
   ├─ 心跳看门狗：宿主消失 7 s → 还原 + 常驻待命
@@ -266,8 +266,8 @@ C++ 载荷 (ShadeBarTap.dll, ~220 KB)
 **已实测通过的完整生命周期**：启动→改色 ✅ ｜ 宿主被强杀→7 s 自动还原且状态条不消失 ✅ ｜
 宿主重启（不重启 explorer）→载荷恢复工作并重新改色 ✅ ｜ 版本升级→新文件名加载新载荷 ✅
 
-**体积**：载荷 DLL 220 KB（224,768 B，静态 CRT），宿主 exe 674 KB（690,176 B，内嵌载荷），
-仍远低于 NFR-01 的 4096 KB 硬限；**交付仍为单个 exe**（运行时释放载荷到 `%LOCALAPPDATA%\ShadeBar\`）。
+**体积**：v1.1 C++ 版载荷 DLL 220 KB（224,768 B，静态 CRT），宿主 exe 674 KB（690,176 B，内嵌载荷）；
+Rust 重写后的当前体积见 `progress.md` §8C，仍远低于 NFR-01 的 4096 KB 硬限；**交付仍为单个 exe**。
 
 ---
 
@@ -359,11 +359,11 @@ SetProperty(brush, colorObj, idx=737)          → hr=0x0
 结论：**选中态改画刷是安全的**；正常态继续用原来的"新建画刷赋 `Fill`"，
 不碰那个被 29 处共享的画刷。
 
-### 落地（`payload/ShadeBarTap.cpp`）
+### 落地（现位于 `crates/shadebar-inject/src/xaml.rs` + `ops.rs`）
 
-新增 `BrushHandleOfProp` / `ReadColorOfBrush` / `SetBrushColorDirect` / `SetBrushColorOfProp`；
-`ApplyColors` 按状态分流：选中态 → 改画刷 `Color`，正常态 → 赋新画刷；
-`RestoreAll` 三路保障（选中态走画刷、正常态走 `Fill`、按内容兜底）。
+新增 `brush_handle_of_prop` / `read_color_of_brush` / `set_brush_color_direct` / `set_brush_color_of_prop`；
+`apply_colors` 按状态分流：选中态 → 改画刷 `Color`，正常态 → 赋新画刷；
+`restore_all` 三路保障（选中态走画刷、正常态走 `Fill`、按内容兜底）。
 
 同时修掉一个隐藏 bug：`RestoreAll` 会把 `g_applied` 归零，而共享内存里的 `seq`
 仍是最后一条命令，主循环看到 `seq != g_applied` 就立刻重新上色 ——
@@ -453,7 +453,7 @@ SetProperty(brush, colorObj, idx=737)          → hr=0x0
 载荷**未收到显式 Add 日志但元素已进入树并即时着色**（ind 4 → 5），
 说明 XAML 会持续投递增量事件，重放既无必要也有害。
 
-**修复**（`payload/ShadeBarTap.cpp`）：
+**修复**（现 `crates/shadebar-inject/src/worker.rs` / `com.rs`）：
 - 删除 `ReplayTree` 与全部触发点（宿主重连、指示条缺失、定时兜底）；
 - 删除会话重建、启动预热、重放退避；
 - 只保留一次订阅 + `Add/Remove` 增量事件；
@@ -487,7 +487,7 @@ SetProperty(brush, colorObj, idx=737)          → hr=0x0
 `Type.find(L"TextBlock")` 做子串匹配，否则会把 `SystemTray.AdaptiveTextBlock`
 误收进来（实测托盘计数从 5 膨胀到 30）。
 
-**修复**（`payload/ShadeBarTap.cpp`）：把 `SystemTray.ChevronIconView` **控件本身**
+**修复**（现 `crates/shadebar-inject/src/com.rs` / `ops.rs`）：把 `SystemTray.ChevronIconView` **控件本身**
 归入 `InnerTextBlock` 通道，直接写它的 `Foreground`，复用托盘的着色 / 还原逻辑；
 `Remove` 时同步清句柄。托盘内元素计数 5 → 6。
 

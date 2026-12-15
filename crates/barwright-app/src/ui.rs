@@ -544,7 +544,7 @@ impl Runtime {
     /// 退出前把系统还给原状：标签恢复显示、颜色还原、合并等级写回原值。
     ///
     /// 前两件是同一件事——停掉着色服务，载荷会先把 Visibility 写回 Visible、
-    /// 再把画刷还原，然后待命（见 `payload/ShadeBarTap.cpp` 的 UiRestore）。
+    /// 再把画刷还原，然后待命（见 `crates/shadebar-inject/src/ops.rs` 的 `restore_all`）。
     /// **不改配置**：下次启动仍按配置重新应用。
     pub fn restore_system_on_exit(&mut self) {
         self.stop_color("退出");

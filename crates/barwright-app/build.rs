@@ -128,13 +128,13 @@ fn compile_resources(resources_dir: &Path, out_dir: &Path, version: &str) {
 
 /// 给内嵌的着色载荷算一个内容指纹。
 ///
-/// 载荷 DLL 由 `payload/build.sh` 产出（C++，静态 CRT）。文件名带内容指纹：
+/// 载荷 DLL 由 `payload/build.sh` 产出（Rust cdylib `crates/shadebar-inject`，静态 CRT）。文件名带内容指纹：
 /// explorer 里若已加载同名模块，`LoadLibraryW` 不会再执行 `DllMain`，指纹可保证
 /// **内容变了就换一个文件名**，升级时不必重启 explorer。
 fn embed_payload_tag(workspace_root: &Path) {
     // 只有一份载荷：G2 起「隐藏标签」也由这个 DLL 实现——同一 explorer 只允许
     // 一个实时视觉树消费者，两个 DLL 会互相把对方挤成"只有连接瞬间的快照"。
-    // 它与随影共用同一个源文件，但释放到**各自的**数据目录。
+    // 它与随影共用同一个 crate（crates/shadebar-inject），但释放到**各自的**数据目录。
     let payload = workspace_root
         .join("payload")
         .join("build")

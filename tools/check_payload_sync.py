@@ -30,7 +30,7 @@ from collections import deque
 APPLY_RE = re.compile(
     r"\[Apply\] seq=(?P<seq>-?\d+) mask=(?P<mask>[0-9A-Fa-f]+) "
     r"time=(?P<time>\d+) date=(?P<date>\d+) tray=(?P<tray>\d+) "
-    r"ind=(?P<ind>\d+) undo=(?P<undo>\d+)"
+    r"ind=(?P<ind>\d+) (?:layers=(?P<layers>\d+) )?undo=(?P<undo>\d+)"
 )
 REPLAY_RE = re.compile(r"\[Replay\] #(?P<n>\d+) reason=(?P<reason>\S+) hr=0x(?P<hr>[0-9A-Fa-f]+) tree=(?P<tree>\d+)(?: (?:ms=(?P<ms>\d+)|us=(?P<us>\d+)))?")
 ADVISE_RE = re.compile(r"\[Tap\] Advise hr=0x(?P<hr>[0-9A-Fa-f]+)")

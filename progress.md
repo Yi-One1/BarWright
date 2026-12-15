@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」第 1 组完成：窗口层改为原生 Rust（Win32 + Direct2D），移除 Tauri / WebView2 / React 与前端目录；待用户验收，未升版）。
+> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」第 1 组完成：窗口层改为原生 Rust（Win32 + Direct2D），移除 Tauri / WebView2 / React 与前端目录；第 2 组完成：C++ 注入载荷改写为 Rust cdylib 并移除 C++ 源码，运行时全 Rust；以上待用户验收，未升版）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -14,11 +14,11 @@
   **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.13.5`，
   Release 文案见 `docs/release-notes-v1.13.5.md`；上一个已发布版本是 1.13.4。
 - 测试基线（2026-12-15 实测，原生窗口改造后）：
-  - `cargo test --release --workspace` = **441 passed / 0 failed / 1 ignored**（单元 437 + doctest 4；其中 `wb-ui` 原生界面与模型 52 项）
+  - `cargo test --release --workspace` = **451 passed / 0 failed / 1 ignored**（单元 447 + doctest 4；其中 `wb-ui` 原生界面与模型 52 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
   - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
   - `python tools/check_author_name.py` = 通过（署名统一检查）
 - 当前进行中（基于 1.13.5，**尚未升版/打包/发布**）：第二轮「运行时全 Rust + 后台性能优化」，
-  第 1 组（原生 Rust 窗口层）已完成，详见 §8C.1；第 2 组（Rust 注入载荷）、第 3 组（性能实测与收口）待做。
+  第 1 组（原生 Rust 窗口层）与第 2 组（Rust 注入载荷）已完成，详见 §8C.1 / §8C.2；第 3 组（性能实测与收口）待做。
 - 上一轮（8B，托盘左键两项独立设置、记住界面、署名统一、README 截图）用户已于 2026-12-15 验收通过
   （「本轮验收没问题」），收尾事项等用户安排，未升版。
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.13.5 实跑）；
@@ -307,7 +307,7 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
 ## 6. 常用命令
 
 ```powershell
-# 载荷（C++，静态 CRT）
+# 载荷（Rust cdylib，静态 CRT）
 & "C:\Program Files\Git\bin\bash.exe" payload/build.sh
 
 # 全量测试（含 wb-ui 原生界面 / 布局 / 主题 / 模型单测；不再有 npm 测试）
@@ -521,26 +521,41 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
     搜索用原生 EDIT 子窗口（中文输入法 / 右键 / 占位符），子类处理 Esc / Ctrl+F 并同步主窗口焦点快捷键；模态确认期间隐藏 EDIT；
     取色（ChooseColor）/ 下拉菜单 / 选目录走 `WM_UI_DEFERRED` 延迟队列；更新检查与安装在后台线程 + 2s 轮询定时器。
   - `model.rs` / `field.rs` 去掉 serde 派生与 JSON 契约测试，补 Rust 层值测试。
-- 测试：`wb-ui` 52 项；全 workspace `cargo test --release --workspace` = **441 passed / 0 failed / 1 ignored**。
+- 测试：`wb-ui` 52 项；全 workspace `cargo test --release --workspace` = **441 passed / 0 failed / 1 ignored**（第 2 组完成后为 451 passed / 1 ignored）。
 - 实测核对（授权截图，仅本软件窗口）：主界面 / 设置（通用、外观、关于）/ 颜色页 / 确认弹窗 / 搜索过滤 / 最大化 / 滚动 / 滑条拖动 / 开关 / Esc 关弹窗与旧界面一致；release exe 约 1.1 MB（原约 3.7 MB）。
 - 文档与脚本：README、`PROJECT-DESIGN.md`、`docs/00-repo-layout.md`、`docs/adr/0002-native-rust-ui.md`（取代 ADR-0001）、
   `build.ps1` 去掉前端产物门禁、`.gitignore` 去掉前端项；README 主界面截图换为原生重绘后的 1.13.5 界面。
 - 后续组：第 2 组把 C++ 注入载荷改写为 Rust；第 3 组做后台内存 / CPU / 打开耗时对照实测与文档收口。
+
+### 8C.2 注入载荷改写为 Rust（第 2 组，已完成，待验收）
+
+- 新增 `crates/shadebar-inject`（cdylib，`[profile.release-inject]`，panic=unwind + 继承 release 的 opt-level=z / fat LTO / strip）：
+  - `abi.rs`：手写 XAML 诊断 / WinRT 接口 trait 与结构体（`IXamlDiagnostics`、`IVisualTreeService`/2/3、`IFrameworkElement`、`IUIElement`、`IBorder`、`ISolidColorBrush`、`IStoryboard`、`IDoubleAnimation`、`ITimeline`、`IEasingFunctionBase`、`ICoreDispatcher`、`IPanel`、`IGridStatics`、委托接口等），vtable 顺序 / IID / 结构体布局按 SDK `xamlOM.h` 与 cppwinrt 头文件逐项核对。
+  - `com.rs`：`TapObject`（`IObjectWithSite` + `IVisualTreeServiceCallback2`）视觉树增量筛选、chevron 识别、标签句柄记录、全量快照重建；`IClassFactory`；`DllMain` / `DllGetClassObject` / `DllCanUnloadNow` 导出。
+  - `worker.rs`：IPC 主循环（代际退位 / 陈旧 shutdown 判定 / 隐藏标签意愿 / probe 触发 / 250~1000ms 轮询 / pulse settle / apply 条件 / disable 还原 / 心跳超时还原 / 重连哨兵与自动夺回 / 退避重试）。
+  - `xaml.rs` / `plates.rs` / `ops.rs`：属性链读写、共享画刷与选中态画刷、自建背景层盒模型、悬停/选中/通知四态优先级、Storyboard Opacity 过渡与通知两下闪烁、指针/尺寸/属性变更监听、标签隐藏、逐层还原与 HitTest 只读探针。
+  - `ipc.rs`：与宿主 `wb-recolor` 逐字节一致的 80B / 64B 共享内存布局（单测锁定 size/offset/align）。
+  - `logs.rs` / `util.rs` / `state.rs`：DLL 同级 `payload.log`（兜底 `%LOCALAPPDATA%\ShadeBar`，256KB 轮转）、宽字符/进程/模块工具、状态容器。
+- 构建与产物：`payload/build.sh` 改为 `cargo build --profile release-inject -p shadebar-inject --target x86_64-pc-windows-msvc` 并复制为 `payload/build/ShadeBarTap.dll`；`build.ps1` 同步改为 Rust 载荷构建 + 复制；release-inject 产物约 409 KB（408,576 B），导出仅 `DllCanUnloadNow` / `DllGetClassObject` / `DllMain`，依赖仅系统 DLL（无 VCRUNTIME/MSVCP）。
+- 清理：删除 `payload/ShadeBarTap.cpp`、`payload/ShadeBarIpc.h`、`payload/ShadeBarTap.def`、`payload/GlomTap.cpp`、`payload/GlomTap.def`；更新 `payload/README-build.txt`、`.gitignore`、active 源码注释与 README / docs/00 / docs/03 / docs/04。
+- 静态检查与测试：`tools/check_*.py` 中 8 个源码不变量脚本改指向 Rust 源（`plates.rs` / `ops.rs` / `worker.rs` / `com.rs` / `ipc.rs` / `wb-recolor/src/lib.rs`），`check_hittest_probe.py` / `check_reconnect_logic.py` 的 `--self-test` 全绿；`check_payload_sync.py` 修正 APPLY 日志正则后对真机日志 C1–C9 全 PASS；`check_payload_sync` / `check_chevron_diag` / `check_indicator_coldboot` / `check_indicator_restore` / `check_author_name` / `check_log_isolation` 自测通过。
+- 真机验证（Rust 载荷注入 explorer）：成功 `SetSite #1` 与全量快照、`[Tree] n=35 time=1 date=1 tray=6 ind=11 other=16`、15 个自建背景层、正常态共享画刷 assigned=10、选中态三层染色；悬停/选中/通知态日志出现四态切换；隐藏标签 `[Glom] labels want=1 ok=15` 与恢复 `want=0 ok=15`；自动重连 `SetSite #2` 后快照重建并重新着色；宿主被杀后心跳超时 `[Restore]` 还原并转入待命；`[Probe]` 代码路径与只读契约检查通过；与旧 C++ 载荷共存时旧副本代际退位正常；无 panic / 崩溃。
+- 说明：原 C++ 实现保留在历史 git 提交中；`docs/02-architecture.md`、`docs/spike-*`、`docs/qa-report.md`、旧 release notes 等历史文档未改写。
 
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
 静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，用户已验收，
 已按 `收尾.md` 完成 tag / Release。上一轮 8B（托盘两项独立设置、记住界面、署名统一、文档与截图）
-用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：第 1 组（原生 Rust 窗口层）已完成，
-第 2 组（Rust 载荷）与第 3 组（性能实测与收口）待做。
+用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：第 1 组（原生 Rust 窗口层）与
+第 2 组（Rust 注入载荷）已完成，第 3 组（性能实测与收口）待做。
 
 **未完成待办**：A-04 / A-05 开机自启的**重启电脑登录复验**（代码与本机注册表项已核对；
 A-27 已按决策 14 对齐关闭，不再是待办）。
 
 **下一步**
 
-1. 继续第二轮改造第 2 组：把 C++ 注入载荷改写为 Rust cdylib（保持导出、COM、IPC 行为与还原逻辑）。
+1. 第 2 组已完成：C++ 注入载荷已改写为 Rust cdylib（`crates/shadebar-inject`），静态检查与真机日志已适配。
 2. 第 3 组：实测改造前后后台内存 / CPU / 打开耗时，更新文档，再请用户验收；收尾 / 升版 / 打包 / 发布
    等用户回复「没问题」后按安排进行。
 3. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。

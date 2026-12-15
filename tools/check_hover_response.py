@@ -37,13 +37,13 @@ import sys
 BANNED = ["g_fades", "g_fadeActive", "UiFade", "LerpArgb", "kFadeInMs", "kFadeOutMs",
           "FadeProgress", "struct PlateFade", "g_wakeEvent"]
 
-DUR_RE = re.compile(r"kFadeInTicks\s*=\s*(\d+)\s*\*\s*10000")
-DUR_OUT_RE = re.compile(r"kFadeOutTicks\s*=\s*(\d+)\s*\*\s*10000")
+DUR_RE = re.compile(r"FADE_IN_TICKS\s*:\s*i64\s*=\s*(\d+)\s*\*\s*10000")
+DUR_OUT_RE = re.compile(r"FADE_OUT_TICKS\s*:\s*i64\s*=\s*(\d+)\s*\*\s*10000")
 
 
 def source_path() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "..", "payload", "ShadeBarTap.cpp")
+                        "..", "crates", "shadebar-inject", "src", "plates.rs")
 
 
 def read_source(path: str) -> str:
@@ -63,18 +63,18 @@ def check_no_fade(text: str) -> list[str]:
 
 def check_storyboard(text: str) -> list[str]:
     errs: list[str] = []
-    if "Windows.UI.Xaml.Media.Animation.Storyboard" not in text:
+    if '"Windows.UI.Xaml.Media.Animation.Storyboard"' not in text:
         errs.append("没有创建 Storyboard")
-    if "Windows.UI.Xaml.Media.Animation.DoubleAnimation" not in text:
+    if '"Windows.UI.Xaml.Media.Animation.DoubleAnimation"' not in text:
         errs.append("没有创建 DoubleAnimation")
-    if 'HStringReference(L"Opacity")' not in text:
+    if 'HSTRING::from("Opacity")' not in text:
         errs.append("动画目标属性不是 Opacity")
-    if "static void FadePlateTo(" not in text:
-        errs.append("缺少 FadePlateTo 过渡入口")
-    if "put_From(nullptr)" not in text:
+    if "pub unsafe fn fade_plate_to(" not in text:
+        errs.append("缺少 fade_plate_to 过渡入口")
+    if "put_From(core::ptr::null_mut())" not in text:
         errs.append("From 没有传 null（快速扫过时会跳变）")
     # 缓动必须是缓出三次（前段更急，用户反馈"轻微不跟手"后从二次换的）
-    if "CubicEase" not in text or "EasingMode_EaseOut" not in text:
+    if '"Windows.UI.Xaml.Media.Animation.CubicEase"' not in text or "EASING_EASE_OUT" not in text:
         errs.append("缺少缓出三次缓动（CubicEase + EaseOut）")
     return errs
 
@@ -83,53 +83,53 @@ def check_semantics(text: str) -> list[str]:
     errs: list[str] = []
     flat = re.sub(r"\s+", " ", text)
     # 只有可见时才改颜色
-    if "const bool visible = ((want >> 24) & 0xFFu) > 0" not in flat:
-        errs.append("UpdatePlate 没有先判断\"目标态是否可见\"（离开会瞬灭）")
-    if "if (visible && (want != p.shownBg || stroke != p.shownStroke))" not in flat:
+    if ("let visible = ((want >> 24) & 0xFF) > 0 || ((stroke >> 24) & 0xFF) > 0;"
+            not in flat):
+        errs.append("update_plate 没有先判断\"目标态是否可见\"（离开会瞬灭）")
+    if "visible && (want != p.shown_bg || stroke != p.shown_stroke)" not in flat:
         errs.append("颜色不是\"可见时才写\"")
     # 通知接管前必须停动画
-    if "static void StopPlateFade(" not in text:
-        errs.append("缺少 StopPlateFade")
-    m = re.search(r"static void SyncPulse\(InstanceHandle bgH, bool at\)\s*\{(.*?)\n\}", text, re.S)
+    if "pub unsafe fn stop_plate_fade(" not in text:
+        errs.append("缺少 stop_plate_fade")
+    m = re.search(r"pub unsafe fn sync_pulse\([^)]*\)\s*\{(.*?)\n\}", text, re.S)
     if not m:
-        errs.append("找不到 SyncPulse")
-    elif "StartPulse" not in m.group(1) or "StopPulse" not in m.group(1):
-        errs.append("SyncPulse 没有走 StartPulse/StopPulse")
-    elif "->put_Opacity(1.0);" in m.group(1):
-        errs.append("通知接管时直接写 Opacity（应由 StartPulse 统一处理）")
+        errs.append("找不到 sync_pulse")
+    elif "start_pulse" not in m.group(1) or "stop_pulse" not in m.group(1):
+        errs.append("sync_pulse 没有走 start_pulse/stop_pulse")
+    elif "put_Opacity" in m.group(1):
+        errs.append("通知接管时直接写 Opacity（应由 start_pulse 统一处理）")
     # 闪烁必须是 XAML 往复动画，且"闪两下就停"（系统原生不会一直闪）
-    if "put_AutoReverse(TRUE)" not in text:
+    if "put_AutoReverse(true)" not in text:
         errs.append("通知闪烁没有用往复动画（AutoReverse）")
-    if "RepeatBehaviorType_Forever" in text:
+    if "Forever" in text:
         errs.append("通知闪烁仍设成 Forever（系统原生是闪两下就停）")
-    if "kPulseBlinks" not in text:
+    if "PULSE_BLINKS" not in text:
         errs.append("通知闪烁没有显式次数（应闪 2 下）")
     # 闪完必须显式收尾：不依赖动画引擎"停在哪一帧"，一律钉回满不透明。
-    if "static void UiPulseSettleProc(" not in text:
+    if "pub unsafe fn ui_pulse_settle_proc(" not in text:
         errs.append("缺少闪烁收尾（闪够次数后可能停在半透明上）")
     # 不许再有逐帧采样系统 alpha 的逻辑
     if "ReadSystemBgAlpha" in text:
         errs.append("仍在逐帧读系统 alpha（会占 UI 线程，扫过时通知会卡）")
     # 脉动接管必须只做一次：每次指针事件都 StopPlateFade 会把闪烁拉回满不透明。
-    if "if (!g_pulsing.count(bgH))" not in flat:
-        errs.append("SyncPulse 每次都接管脉动（扫过通知图标时闪烁会被拉平）")
+    if "if !ui().pulsing.contains(&bg_h)" not in flat:
+        errs.append("sync_pulse 每次都接管脉动（扫过通知图标时闪烁会被拉平）")
 
     # 抢占必须是 O(1)：只收上一个悬停图层。
     # 遍历全部图层的版本既慢，又会把选中/通知按下去（"选中闪一下"）。
-    if "static void YieldPrevHover(" not in text:
-        errs.append("缺少抢占收尾（YieldPrevHover）")
-    if "for (auto& kv : g_plates)" in re.sub(r"\s+", " ", text):
-        # 允许出现在别处，但抢占函数体内不能有整表遍历
-        m = re.search(r"static void YieldPrevHover\(InstanceHandle newBg\)\s*\{(.*?)\n\}",
-                      text, re.S)
-        if m and "g_plates" in m.group(1) and "for (" in m.group(1):
-            errs.append("抢占函数在遍历全部图层（O(n) 且会误伤选中/通知）")
+    if "pub unsafe fn yield_prev_hover(" not in text:
+        errs.append("缺少抢占收尾（yield_prev_hover）")
+    m = re.search(r"pub unsafe fn yield_prev_hover\([^)]*\)\s*\{(.*?)\n\}", text, re.S)
+    if m and ("for " in m.group(1) or ".iter()" in m.group(1)):
+        errs.append("抢占函数在遍历全部图层（O(n) 且会误伤选中/通知）")
     # 事件路径不许置 dirty：主循环会因此补一次全量扫描，把动画帧挤掉。
-    btn = re.search(r"class HoverButtonHandler.*?private:", text, re.S)
-    if btn and "InterlockedExchange(&g_dirty, 1)" in btn.group(0):
-        errs.append("指针回调仍在置 g_dirty（会触发全量扫描，扫过就卡）")
+    m = re.search(
+        r"impl IPointerEventHandler_Impl for HoverButtonHandler_Impl\s*\{(.*?)\n\}\n",
+        text, re.S)
+    if m and "DIRTY.store" in m.group(1):
+        errs.append("指针回调仍在置 DIRTY（会触发全量扫描，扫过就卡）")
     # 通知分类要走缓存，不在事件里反复读系统画刷
-    if "g_atCache" not in text:
+    if "at_cache" not in text:
         errs.append("通知态没有缓存（指针事件每次都读系统画刷）")
     return errs
 

@@ -241,11 +241,11 @@
 | 默认颜色 / 默认透明度 / 文案 | `crates/wb-recolor/src/settings.rs` |
 | "深还是浅"怎么判、平滑与迟滞 | `crates/wb-recolor/src/lib.rs`（`RegionJudge`） |
 | 百分比怎么变成 0~255 的透明度 | `crates/wb-recolor/src/lib.rs`（`alpha_pct_to_u8`，**截断**不是四舍五入） |
-| 找元素、建图层、上色、动画 | `payload/ShadeBarTap.cpp` |
-| 四态优先级 / 悬停 +20 | `payload/ShadeBarTap.cpp`；自检 `tools/check_hover_priority.py` |
+| 找元素、建图层、上色、动画 | `crates/shadebar-inject/src/`（`com.rs` 视觉树、`plates.rs` 自建层/动画、`ops.rs` 上色） |
+| 四态优先级 / 悬停 +20 | `crates/shadebar-inject/src/plates.rs`（`compute_plate_targets`）；自检 `tools/check_hover_priority.py` |
 | 设置界面（哪一行、哪个控件） | `crates/barwright-app/src/ui.rs`、`crates/shadebar-app/src/ui.rs` |
 | 悬停链路的"不许回退"自检 | `tools/check_hover_response.py` |
-| 背景块尺寸 / 边框开关的布局盒 | `payload/ShadeBarTap.cpp`（`ApplyPlateGeometry`）；自检 `tools/check_plate_box.py` |
+| 背景块尺寸 / 边框开关的布局盒 | `crates/shadebar-inject/src/plates.rs`（`apply_plate_geometry`）；自检 `tools/check_plate_box.py` |
 
 > 改完跑一遍 `cargo test --release --workspace`、`python tools/check_hover_response.py`
 > 与 `python tools/check_hover_priority.py`。前者管"颜色算得对不对"，后两个管"悬停链条有没有

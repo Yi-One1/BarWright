@@ -137,12 +137,12 @@ mod raw {
     extern "system" {}
 }
 
-/// 共享内存名（与 `payload/ShadeBarIpc.h` 严格一致）。
+/// 共享内存名（与 `crates/shadebar-inject/src/ipc.rs` 严格一致）。
 const IPC_NAME: &str = "Local\\ShadeBar.Ipc.v1";
 const IPC_MAGIC: u32 = 0x5342_5231;
 const IPC_VERSION: u32 = 1;
 
-/// 扩展共享内存名（与 `payload/ShadeBarIpc.h` 严格一致）。
+/// 扩展共享内存名（与 `crates/shadebar-inject/src/ipc.rs` 严格一致）。
 const IPC_EXT_NAME: &str = "Local\\ShadeBar.Ipc.ext.v2";
 const IPC_EXT_MAGIC: u32 = 0x5342_5832; // "SBX2"
 const IPC_EXT_VERSION: u32 = 1;
@@ -150,11 +150,11 @@ const IPC_EXT_VERSION: u32 = 1;
 /// 主结构 `reserved[5]` 的协议标记：载荷看到它才启用四态背景与边框。
 pub const IPC_PROTOCOL_V2: u32 = 0x0002_0000;
 
-/// 协议标记所在槽位（与 `ShadeBarIpc.h` 一致）。
+/// 协议标记所在槽位（与 `crates/shadebar-inject/src/ipc.rs` 一致）。
 pub const PROTOCOL_INDEX: usize = 5;
 
 /// 扩展共享内存布局（64 字节）。
-/// **字段顺序/类型必须与 `payload/ShadeBarIpc.h` 的 `ShadeBarIpcExt` 逐字节一致**。
+/// **字段顺序/类型必须与 `crates/shadebar-inject/src/ipc.rs` 的 `ShadeBarIpcExt` 逐字节一致**。
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShadeBarIpcExt {
@@ -179,7 +179,7 @@ pub struct ShadeBarIpcExt {
 }
 const _STATUS_READY: i32 = 1;
 
-/// 共享内存布局。**字段顺序/类型必须与 `payload/ShadeBarIpc.h` 逐字节一致**。
+/// 共享内存布局。**字段顺序/类型必须与 `crates/shadebar-inject/src/ipc.rs` 逐字节一致**。
 ///
 /// `reserved` 槽位契约：`[0]` 元素掩码、`[1]` 载荷代际、`[2]` HitTest 探针触发位、
 /// `[4]` 图标背景·悬停色、`[6]` 载荷活跃计数，`[3]/[5]` 保留。
@@ -221,14 +221,14 @@ pub struct ShadeBarIpc {
 // 颜色计划
 // ---------------------------------------------------------------------------
 
-/// HitTest 只读探针触发位在 IPC `reserved` 中的下标（与 `ShadeBarIpc.h` 一致）。
+/// HitTest 只读探针触发位在 IPC `reserved` 中的下标（与 `crates/shadebar-inject/src/ipc.rs` 一致）。
 /// 默认恒为 0；只在冷开机取证时由哨兵文件驱动一次，不参与任何染色路径。
 pub const PROBE_TRIGGER_INDEX: usize = 2;
 
 /// 探针哨兵文件名：用户创建 `%LOCALAPPDATA%\ShadeBar\probe.trigger` 即触发一次。
 pub const PROBE_TRIGGER_FILE: &str = "probe.trigger";
 
-/// 图标背景·悬停色在 IPC `reserved` 中的下标（与 `ShadeBarIpc.h` 一致）。
+/// 图标背景·悬停色在 IPC `reserved` 中的下标（与 `crates/shadebar-inject/src/ipc.rs` 一致）。
 pub const HOVER_COLOR_INDEX: usize = 4;
 
 /// 元素掩码位。写进 IPC 的 `reserved[0]`，载荷据此决定改哪些元素；
@@ -712,7 +712,7 @@ impl Ipc {
 
     /// 要求载荷还原并退出。
     ///
-    /// 不变量（见 `payload/ShadeBarIpc.h`）：写 `shutdown=1` 前必须先写 `enabled=0`。
+    /// 不变量（见 `crates/shadebar-inject/src/ipc.rs`）：写 `shutdown=1` 前必须先写 `enabled=0`。
     /// 载荷据此把 `enabled=1 && shutdown=1` 判为陈旧值并忽略；若顺序颠倒，
     /// 新宿主接管后旧 shutdown 会让载荷永久待命、颜色不更新（v1.5.5 事故）。
     pub fn shutdown(&mut self) {
