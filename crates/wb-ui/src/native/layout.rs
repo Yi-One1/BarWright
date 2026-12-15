@@ -12,6 +12,10 @@ use crate::model::{
 
 pub const TITLEBAR_H: f32 = 40.0;
 pub const RAIL_W: f32 = 186.0;
+const SWITCH_W: f32 = 40.0;
+const SWITCH_H: f32 = 23.0;
+const SWITCH_KNOB_D: f32 = 15.0;
+const SWITCH_KNOB_INSET: f32 = 4.0;
 pub const CLOSE_ACTION_ID: &str = "app.close-action";
 pub const ACCENT_ID: &str = "appearance.accent";
 #[cfg(test)]
@@ -790,13 +794,13 @@ impl Builder<'_> {
             Row::Toggle(t) => {
                 let linked = toggle_enabled(model, t);
                 let main_h = main_text_height(Some(&t.label), t.hint.as_deref(), if !t.available { t.unavailable_reason.as_deref() } else { None });
-                let content_h = main_h.max(23.0);
+                let content_h = main_h.max(SWITCH_H);
                 let ty = row_y + 12.0 + (content_h - main_h) / 2.0;
                 let label_col = if linked { p.ink } else { p.ink.with_alpha(0.45) };
                 let hint_col = if linked { p.ink3 } else { p.ink3.with_alpha(0.45) };
-                self.draw_main(Some(&t.label), t.hint.as_deref(), if !t.available { t.unavailable_reason.as_deref() } else { None }, label_col, hint_col, cx, ty, (inner_w - 16.0 - 40.0).max(0.0));
-                let sx = right - 40.0;
-                let sy = row_y + 12.0 + (content_h - 23.0) / 2.0;
+                self.draw_main(Some(&t.label), t.hint.as_deref(), if !t.available { t.unavailable_reason.as_deref() } else { None }, label_col, hint_col, cx, ty, (inner_w - 16.0 - SWITCH_W).max(0.0));
+                let sx = right - SWITCH_W;
+                let sy = row_y + 12.0 + (content_h - SWITCH_H) / 2.0;
                 let usable = t.available && linked;
                 let draw = |c: Color| {
                     if usable {
@@ -806,11 +810,16 @@ impl Builder<'_> {
                     }
                 };
                 let track_col = draw(if t.on { p.accent } else { p.switch_off });
-                self.fill_round(Rect::new(sx, sy, 40.0, 23.0), 11.5, track_col);
-                let knob_cx = sx + if t.on { 28.5 } else { 11.5 };
-                self.circle(knob_cx, sy + 11.5, 8.5, draw(Color::rgb(0xFFFFFF)));
+                self.fill_round(Rect::new(sx, sy, SWITCH_W, SWITCH_H), SWITCH_H / 2.0, track_col);
+                let knob_r = SWITCH_KNOB_D / 2.0;
+                let knob_cx = sx + if t.on {
+                    SWITCH_W - SWITCH_KNOB_INSET - knob_r
+                } else {
+                    SWITCH_KNOB_INSET + knob_r
+                };
+                self.circle(knob_cx, sy + SWITCH_H / 2.0, knob_r, draw(Color::rgb(0xFFFFFF)));
                 if usable {
-                    self.hit(Rect::new(sx - 4.0, sy - 4.0, 48.0, 31.0), Action::Toggle { id: t.id.to_string(), on: !t.on });
+                    self.hit(Rect::new(sx - 4.0, sy - 4.0, SWITCH_W + 8.0, SWITCH_H + 8.0), Action::Toggle { id: t.id.to_string(), on: !t.on });
                 }
             }
             Row::Field(f) => {
@@ -1505,7 +1514,7 @@ fn toggle_row_height(toggle: &Toggle) -> f32 {
         toggle.hint.as_deref(),
         if !toggle.available { toggle.unavailable_reason.as_deref() } else { None },
     );
-    12.0 + main_h.max(23.0) + 12.0
+    12.0 + main_h.max(SWITCH_H) + 12.0
 }
 
 fn field_metrics(field: &Field) -> (f32, f32, bool) {
@@ -1701,6 +1710,44 @@ mod tests {
         let m = model();
         let frame = build(&view(&m));
         assert!(frame.hits.iter().any(|h| matches!(&h.action, Action::Toggle { id, on: true } if id == "merge")));
+    }
+
+    #[test]
+    fn switch_geometry_is_40x23_with_15px_knob_and_4px_inset() {
+        let m = model();
+        let frame = build(&view(&m));
+        let toggle_hit = frame
+            .hits
+            .iter()
+            .find(|h| matches!(&h.action, Action::Toggle { id, .. } if id == "merge"))
+            .expect("开关应有命中区");
+        let track = Rect::new(toggle_hit.rect.x + 4.0, toggle_hit.rect.y + 4.0, SWITCH_W, SWITCH_H);
+        assert!(frame.cmds.iter().any(|c| matches!(
+            c,
+            Cmd::FillRound { rect, radius, .. }
+                if (rect.x - track.x).abs() < 0.01
+                    && (rect.y - track.y).abs() < 0.01
+                    && (rect.w - 40.0).abs() < 0.01
+                    && (rect.h - 23.0).abs() < 0.01
+                    && (radius - 11.5).abs() < 0.01
+        )), "开关轨道应为 40×23、圆角 11.5");
+        let knob = frame
+            .cmds
+            .iter()
+            .find_map(|c| match c {
+                Cmd::CircleFill { cx, cy, r, .. }
+                    if (*cx - (track.x + 11.5)).abs() < 0.01
+                        && (*cy - (track.y + 11.5)).abs() < 0.01 =>
+                {
+                    Some(*r)
+                }
+                _ => None,
+            })
+            .expect("关闭态滑块应位于轨道左侧内缩 4px 处");
+        assert!((knob - 7.5).abs() < 0.01, "滑块应为 15px 直径（半径 7.5）");
+        let knob_left = (track.x + 11.5) - knob;
+        assert!((knob_left - track.x - 4.0).abs() < 0.01, "滑块内缩应为 4px");
+        assert!((SWITCH_W - 2.0 * (SWITCH_KNOB_INSET + knob) - 17.0).abs() < 0.01, "滑块位移应为 17px");
     }
 
     #[test]

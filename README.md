@@ -199,7 +199,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 **测试**（提交前必跑）：
 
 ```bash
-cargo test --release --workspace   # 455 passed / 1 ignored
+cargo test --release --workspace   # 456 passed / 1 ignored
 ```
 
 **编译顺序不能反**：

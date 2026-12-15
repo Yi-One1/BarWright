@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.14.0 已验收并发布；清理与 skill 更新已完成；开关尺寸调查结果待用户决定）。
+> 最后更新：2026-12-15（v1.14.0 已发布；开关滑块按用户要求改为 15px / 内缩 4px，未升版，待用户验收）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -15,7 +15,7 @@
   Release：<https://github.com/Yi-One1/BarWright/releases/tag/v1.14.0>（GitHub `latest`），
   文案见 `docs/release-notes-v1.14.0.md`；上一个已发布版本是 1.13.5。
 - 测试基线（2026-12-15 实测，原生窗口改造后）：
-  - `cargo test --release --workspace` = **455 passed / 0 failed / 1 ignored**（单元 451 + doctest 4；其中 `wb-ui` 原生界面/模型/图标 56 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
+  - `cargo test --release --workspace` = **456 passed / 0 failed / 1 ignored**（单元 452 + doctest 4；其中 `wb-ui` 原生界面/模型/图标/开关几何 57 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
   - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
   - `python tools/check_author_name.py` = 通过（署名统一检查）
 - 本轮「运行时全 Rust + 后台性能优化」三组改造与 5 项验收修复已完成并随 1.14.0 发布（§8C、§8D）；
@@ -229,6 +229,9 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     去灰边用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`。
 44. **1.14.0 按 MINOR 升版**：属于向下兼容的重要运行时改造（配置/数据/界面契约不变，无 MAJOR 破坏），
     且与 1.13.x 的 PATCH 发布边界区分清楚；两产品同版本同 tag 一起出包。
+45. **开关滑块统一为 15px / 内缩 4px（2026-12-15 用户拍板）**：BarWright 原为滑块 17px / 内缩 3px；
+    Barline 与 PowerHub 为 15px / 4px，skill 与 `PROJECT-DESIGN.md` 现统一登记 40×23、滑块 15px、
+    内缩 4px、位移 17px。三项目轨道尺寸与位移不变，只有滑块直径与内边距统一；skill 第 6 点不需再改。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -634,6 +637,19 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   - `ShadeBar-v1.14.0-x64-setup.exe`：596,361 B，sha256 `ef2e1355...547d`
 - 未生成 `.sha256` 文件；更新器直接读 Release 资产 `digest`。
 
+## 8E. 收尾后调整：开关滑块统一（未升版，待验收）
+
+- 用户决定：不改 skill 第 6 项，将 BarWright 滑块改为 **15px / 内缩 4px**，与 Barline、PowerHub 及 skill 口径一致。
+- 先改记录：`PROJECT-DESIGN.md` 例外表与测试表登记 40×23、滑块 15px、内缩 4px、位移 17px。
+- `crates/wb-ui/src/native/layout.rs`：抽出 `SWITCH_W/H/KNOB_D/KNOB_INSET` 常量；滑块半径 8.5 → 7.5，
+  关闭 / 开启中心仍为 11.5 / 28.5（位移 17px 不变），卡片行高与命中区不变。
+- 新增单测 `switch_geometry_is_40x23_with_15px_knob_and_4px_inset`，锁住轨道 40×23 / 圆角 11.5、
+  滑块直径 15、内缩 4、位移 17。
+- 验证：`cargo test --release -p wb-ui` 57 passed；`cargo test --release --workspace`
+  **456 passed / 0 failed / 1 ignored**（452 单元 + 4 doctest，另有 1 ignored）。
+- 未升版、未改 CHANGELOG / Release、未重新打包；README 截图仍是 v1.13.5 的旧 17px 滑块画面，
+  如需更新截图要另行取得用户授权。
+
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：v1.14.0 已验收并发布——版本升 1.14.0，全量测试、release-inject 测试通过；
@@ -662,13 +678,13 @@ GitHub Release 已发布且 4 个资产 digest 与本地一致；第 8C 三组�
 
 1. **A-04 / A-05**：开机自启的重启电脑登录复验（需用户真机操作）。
 2. **1.13.5 → 1.14.0 自动更新**：发布后真机复验 1.13.5 安装版认 `-x64-setup.exe` 升到 1.14.0 的路径。
-3. **开关尺寸统一**：等用户根据上述调查决定是否修改 BarWright / skill / 其他项目。
+3. **开关滑块调整待验收**：BarWright 已改为 15px / 内缩 4px（§8E），未升版；用户验收后才决定是否纳入下一版。
 4. 以后每次发版仍要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **下一步**
 
 1. 用户真机验收 1.14.0 安装版自动更新与开机自启。
-2. 按用户决定处理开关尺寸统一（如需要，先改各项目 `PROJECT-DESIGN.md` 再改实现与测试）。
+2. 等用户验收开关滑块调整；通过后再按流程安排升版/发布，不抢先改版本号。
 3. 下一轮改动前先读本文件 §3 关键决策与 `PROJECT-DESIGN.md` 例外清单。
 
 **阻塞项**
