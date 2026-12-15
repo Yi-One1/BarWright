@@ -23,8 +23,7 @@ use wb_recolor::settings::{
 use wb_shell::config_store;
 use wb_ui::app_settings;
 pub use wb_ui::app_settings::{
-    accent_index, accent_key, theme_index, theme_key, tray_action_index, Accent, CloseAction,
-    ThemeChoice, TrayAction,
+    accent_index, accent_key, theme_index, theme_key, Accent, CloseAction, ThemeChoice, TrayAction,
 };
 
 /// 下标 0：「任务栏按钮不合并」开关。
@@ -845,8 +844,11 @@ mod tests {
     #[test]
     fn tray_actions_roundtrip_and_migrate_old_choice() {
         assert_eq!(TrayAction::from_key("single"), None, "旧键不再认");
-        assert_eq!(tray_action_index("triple"), None);
-        assert_eq!(tray_action_index("open"), Some(TrayAction::Open.index()));
+        assert_eq!(app_settings::tray_action_index("triple"), None);
+        assert_eq!(
+            app_settings::tray_action_index("open"),
+            Some(TrayAction::Open.index())
+        );
         let settings = Settings {
             tray_single: TrayAction::Open,
             tray_double: TrayAction::None,

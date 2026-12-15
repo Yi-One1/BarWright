@@ -180,7 +180,7 @@ fn render_version_header(version: &str) -> String {
     s.push_str("#ifndef BW_VERSION_H\n#define BW_VERSION_H\n\n");
     s.push_str(&format!("#define BW_VERSION_CSV {csv}\n"));
     s.push_str(&format!("#define BW_VERSION_STR \"{quad}\"\n"));
-    s.push_str("#define BW_COMPANY_NAME \"Yi-One1\"\n");
+    s.push_str("#define BW_COMPANY_NAME \"毅One\"\n");
     s.push_str("#define BW_FILE_DESCRIPTION \"栏匠 BarWright - 任务栏综合工具\"\n");
     s.push_str("#define BW_INTERNAL_NAME \"barwright-app\"\n");
     s.push_str("#define BW_LEGAL_COPYRIGHT \"MIT License\"\n");

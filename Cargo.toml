@@ -43,7 +43,7 @@ version = "1.13.5"
 edition = "2021"
 rust-version = "1.99"
 license = "MIT"
-authors = ["Yi-One1"]
+authors = ["毅One"]
 repository = "https://github.com/Yi-One1/BarWright"
 # DLL 用 unwind（见 install 于 §9.2 的说明），主 exe 用 abort；两者都在 crate 级 profile 里体现。
 publish = false

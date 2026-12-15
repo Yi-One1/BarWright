@@ -31,7 +31,7 @@
     cp payload/build/ShadeBarTap.dll <临时目录>/payload/build/
     cd <临时目录> && cargo build --release -p shadebar-app
 
-作者: 后端工程师（贝洛奇）
+作者: 毅One
 """
 
 import hashlib

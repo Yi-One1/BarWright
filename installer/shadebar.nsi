@@ -89,7 +89,7 @@ Section "安装 ${APP_NAME}" SecInstall
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
-  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Yi-One1"
+  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "毅One"
   WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/Yi-One1/BarWright"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1

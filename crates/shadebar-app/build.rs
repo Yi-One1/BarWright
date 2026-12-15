@@ -161,7 +161,7 @@ fn render_version_header(version: &str) -> String {
     s.push_str("#ifndef SB_VERSION_H\n#define SB_VERSION_H\n\n");
     s.push_str(&format!("#define SB_VERSION_CSV {csv}\n"));
     s.push_str(&format!("#define SB_VERSION_STR \"{quad}\"\n"));
-    s.push_str("#define SB_COMPANY_NAME \"Yi-One1\"\n");
+    s.push_str("#define SB_COMPANY_NAME \"毅One\"\n");
     s.push_str("#define SB_FILE_DESCRIPTION \"随影 ShadeBar - 任务栏文字自适应着色\"\n");
     s.push_str("#define SB_INTERNAL_NAME \"shadebar-app\"\n");
     s.push_str("#define SB_LEGAL_COPYRIGHT \"MIT License\"\n");
