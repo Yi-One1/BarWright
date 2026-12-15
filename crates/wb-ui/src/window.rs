@@ -24,18 +24,20 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow,
     AppendMenuW, GetClientRect, GetWindowLongPtrW, GetWindowTextW,
     IsWindow, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, LoadIconW,
-    PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow,
+    PostMessageW, RegisterClassW, SendMessageW, SetClassLongPtrW, SetForegroundWindow,
     SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
-    TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HMENU, IDC_ARROW,
-    IDC_HAND, MINMAXINFO, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE,
-    SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN,
+    TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, GCLP_HICON, GCLP_HICONSM, GWLP_USERDATA, HMENU, HICON,
+    ICON_BIG, ICON_SMALL, IDC_ARROW, IDC_HAND, MINMAXINFO, SWP_NOACTIVATE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN,
     WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DPICHANGED,
     WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
+    WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SETICON, WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SIZE,
+    WM_TIMER,
     WNDCLASSW, WS_CHILD, SPI_GETWORKAREA,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, MF_STRING,
 };
@@ -65,6 +67,8 @@ const WM_UI_DEFERRED: u32 = WM_APP + 0x44;
 const WM_MOUSE_LEAVE: u32 = 0x02A3;
 
 const DWMWA_WINDOW_CORNER_PREFERENCE: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(33);
+const DWMWA_BORDER_COLOR: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(34);
+const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
 const DWMWCP_ROUND: i32 = 2;
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
 
@@ -135,6 +139,8 @@ struct WindowState {
     edit_brush: HBRUSH,
     edit_brush_color: theme::Color,
     edit_font: HFONT,
+    icon_big: Option<HICON>,
+    icon_small: Option<HICON>,
     suppress_edit_change: bool,
     tracking_leave: bool,
     deferred: VecDeque<Deferred>,
@@ -150,6 +156,14 @@ impl Drop for WindowState {
         if !self.edit_font.0.is_null() {
             // SAFETY: 字体对象由本状态创建，只释放一次。
             unsafe { let _ = DeleteObject(HGDIOBJ(self.edit_font.0)); }
+        }
+        if let Some(icon) = self.icon_big.take() {
+            // SAFETY: 图标由本窗口创建，只释放一次。
+            unsafe { let _ = DestroyIcon(icon); }
+        }
+        if let Some(icon) = self.icon_small.take() {
+            // SAFETY: 图标由本窗口创建，只释放一次。
+            unsafe { let _ = DestroyIcon(icon); }
         }
     }
 }
@@ -244,6 +258,17 @@ impl Window {
                 std::mem::size_of::<i32>() as u32,
             )
         };
+        // 去掉 DWM 在 WS_THICKFRAME 窗口边缘画的 1px 边框，避免偶发灰边。
+        let border = DWMWA_COLOR_NONE;
+        // SAFETY: 属性指针与长度匹配；旧系统不支持时返回错误并忽略。
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
 
         let shared = Arc::new(WindowShared {
             hwnd: AtomicIsize::new(hwnd.0 as isize),
@@ -294,6 +319,8 @@ impl Window {
             edit_brush: HBRUSH::default(),
             edit_brush_color: resolved.palette.card,
             edit_font: HFONT::default(),
+            icon_big: None,
+            icon_small: None,
             suppress_edit_change: false,
             tracking_leave: false,
             deferred: VecDeque::new(),
@@ -309,6 +336,7 @@ impl Window {
             // 搜索框建不出来不影响其余界面，记到错误提示里。
             state.error = Some(e);
         }
+        state.refresh_window_icons();
         state.relayout();
         state.maybe_start_update_timer();
         // SAFETY: 窗口已创建；显示并置前。
@@ -399,6 +427,35 @@ impl WindowState {
         }
         self.refresh_edit_brush();
         Ok(())
+    }
+
+    fn refresh_window_icons(&mut self) {
+        let Some((big, small)) = crate::native::icon::make_icons(&self.logo, self.dpi) else {
+            return;
+        };
+        // SAFETY: 窗口句柄有效；图标句柄由本状态持有并在替换/销毁时释放。
+        unsafe {
+            SendMessageW(
+                self.hwnd,
+                WM_SETICON,
+                WPARAM(ICON_BIG as usize),
+                LPARAM(big.0 as isize),
+            );
+            SendMessageW(
+                self.hwnd,
+                WM_SETICON,
+                WPARAM(ICON_SMALL as usize),
+                LPARAM(small.0 as isize),
+            );
+            let _ = SetClassLongPtrW(self.hwnd, GCLP_HICON, big.0 as isize);
+            let _ = SetClassLongPtrW(self.hwnd, GCLP_HICONSM, small.0 as isize);
+        }
+        if let Some(old) = self.icon_big.replace(big) {
+            unsafe { let _ = DestroyIcon(old); }
+        }
+        if let Some(old) = self.icon_small.replace(small) {
+            unsafe { let _ = DestroyIcon(old); }
+        }
     }
 
     fn refresh_edit_font(&mut self) {
@@ -1427,6 +1484,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             state.dpi = new_dpi;
             state.render = None;
             state.refresh_edit_font();
+            state.refresh_window_icons();
             state.refresh_client();
             state.relayout();
             state.invalidate();

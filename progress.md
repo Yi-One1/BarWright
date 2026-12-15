@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」三组全部完成：窗口层改原生 Rust、C++ 注入载荷改 Rust cdylib 并移除 C++ 源码、性能实测与文档收口；待用户验收，未升版）。
+> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」三组全部完成，并已修复用户首轮验收反馈的 5 项界面还原问题；待用户复验，未升版）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -14,11 +14,12 @@
   **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.13.5`，
   Release 文案见 `docs/release-notes-v1.13.5.md`；上一个已发布版本是 1.13.4。
 - 测试基线（2026-12-15 实测，原生窗口改造后）：
-  - `cargo test --release --workspace` = **451 passed / 0 failed / 1 ignored**（单元 447 + doctest 4；其中 `wb-ui` 原生界面与模型 52 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
+  - `cargo test --release --workspace` = **455 passed / 0 failed / 1 ignored**（单元 451 + doctest 4；其中 `wb-ui` 原生界面/模型/图标 56 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
   - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
   - `python tools/check_author_name.py` = 通过（署名统一检查）
 - 当前进行中（基于 1.13.5，**尚未升版/打包/发布**）：第二轮「运行时全 Rust + 后台性能优化」，
-  第 1 组（原生 Rust 窗口层）、第 2 组（Rust 注入载荷）、第 3 组（性能实测与收口）均已完成，详见 §8C.1–§8C.3；待用户验收。
+  第 1 组（原生 Rust 窗口层）、第 2 组（Rust 注入载荷）、第 3 组（性能实测与收口）均已完成，详见 §8C.1–§8C.3；
+  用户首轮验收提出的 5 项界面还原问题已修复（详见 §8C.4），待用户复验。
 - 上一轮（8B，托盘左键两项独立设置、记住界面、署名统一、README 截图）用户已于 2026-12-15 验收通过
   （「本轮验收没问题」），收尾事项等用户安排，未升版。
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.13.5 实跑）；
@@ -563,19 +564,28 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 最大占用来源：改造前 6 个 `msedgewebview2.exe` 进程合计约 378 MB（占后台工作集约 83%）——随 Tauri/WebView2 整体移除后降为 0；Rust 注入载荷 DLL 304 KB → 409 KB（仍在预算内，运行在 explorer，不增加宿主进程内存）。
 - 文档收口：README「系统要求」更新体积/内存/CPU 并新增后台占用实测对照；`progress.md` 记录 §8C.1–§8C.3 与方法；后续验收问题按用户反馈修正。
 
+### 8C.4 验收反馈 5 项界面还原修复（2026-12-15，已完成待复验）
+
+1. **文字/内容/按钮偏上**：根因是 DirectWrite 统一行距的基线写成 `字号 × 0.8`，比浏览器 CSS 固定 line-height 的半行距基线高 3~6px。改为读取 DirectWrite 字体真实 `ascent/descent`，按 `(行高 - (ascent + descent)) / 2 + ascent` 设置基线（`native/render.rs`）；与旧截图逐行比对：页标题、组标题、行标题可见文字行位置恢复一致。
+2. **设置齿轮与外观图标**：按旧 `icons.tsx` 原始 SVG 路径（含圆弧/三次贝塞尔）离线展开成坐标点，`icon_gear` 恢复 24 网格 1.8 描边齿轮，`Appearance` 恢复调色板轮廓 + 两色点（同时将 `Color` 水滴图标改为原始路径）；`native/layout.rs`。
+3. **软件图标不一致（含任务栏）**：旧 Tauri 用 1024px 渐变 PNG 通过 `WM_SETICON` 设置任务栏图标，而原生窗口此前只用 exe 资源 ICO 的 32px 帧（小尺寸帧缺白色圆角底板）。新增 `native/icon.rs` 从共享 `logo.png` 按 DPI 面积缩放并生成直通 BGRA 的 32/16（DPI 缩放）HICON，同时 `WM_SETICON`（大/小）与 `SetClassLongPtrW(GCLP_HICON/HICONSM)` 设置窗口类图标；DPI 变化时重建。标题栏/左栏 logo、托盘图标（资源 ICO 16px）、exe 图标位置均已核对。
+4. **窗口灰边**：`WS_THICKFRAME` + `WM_NCCALCSIZE` 后 DWM 仍会画 1px 边框（`DWMWA_VISIBLE_FRAME_BORDER_THICKNESS=1`）。创建窗口时追加 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`，实测窗口边缘像素恢复为界面底色，无灰线。
+5. **禁用变灰效果**：旧 CSS 是对整块元素做 `opacity`（组透明度），逐元素叠 alpha 会在重叠处二次混合导致发脏或过淡。新增 `fade_over/overlay` 预混助手，按原 CSS 还原：开关、滑块、分段项（容器不变淡、仅子项 0.45）、磁贴（整块 0.45）、主题色块（0.35，含选中描边一起淡）、路径按钮（卡底/line/ink-3 + 0.5）、恢复默认按钮（0.5 整体叠页面底）、关于页更新按钮（`:disabled` 覆盖 `.btn-accent`）与标题栏更新按钮忙碌态（0.6）。
+- 验证：`wb-ui` 56 项（新增图标缩放、组透明度/叠色、SVG 路径边界测试）；全 workspace 455 passed / 1 ignored；授权截图核对主页面/设置/外观/颜色页及临时禁用态；`docs/images/barwright-main.png` 更新为修复后主界面。
+
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
 静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，用户已验收，
 已按 `收尾.md` 完成 tag / Release。上一轮 8B（托盘两项独立设置、记住界面、署名统一、文档与截图）
-用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：三组均已完成（见 §8C.1–§8C.3），待用户验收。
+用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：三组均已完成（见 §8C.1–§8C.3），用户首轮验收反馈的 5 项界面问题已修复（见 §8C.4），待用户复验。
 
 **未完成待办**：A-04 / A-05 开机自启的**重启电脑登录复验**（代码与本机注册表项已核对；
 A-27 已按决策 14 对齐关闭，不再是待办）。
 
 **下一步**
 
-1. 等待用户按验收步骤验收本轮三组改造（原生窗口、Rust 载荷、性能与占用）；有问题先修，用户回复「没问题」后再按要求安排收尾（升版 / CHANGELOG / 打包 / 发布等）。
+1. 等待用户复验本轮三组改造与 §8C.4 的 5 项界面修复；有问题先修，用户回复「没问题」后再按要求安排收尾（升版 / CHANGELOG / 打包 / 发布等）。
 2. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。
 3. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 

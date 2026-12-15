@@ -19,6 +19,26 @@ pub const THEME_ID: &str = "appearance.theme";
 const REPO: &str = "github.com/Yi-One1/BarWright";
 const ISSUES: &str = "github.com/Yi-One1/BarWright/issues";
 
+/// 原始 SVG 图标路径的扁平化坐标（各自保持原 viewBox 坐标）。
+/// 由 icons.tsx 里的图标路径离线展开：AppearanceIcon（16 网格）与 GearIcon（24 网格）。
+const APPEARANCE: &[&[(f32, f32)]] = &[
+    // closed=True
+    &[(8.000, 2.600), (7.062, 2.682), (6.153, 2.926), (5.300, 3.323), (4.529, 3.863), (3.863, 4.529), (3.323, 5.300), (2.926, 6.153), (2.682, 7.062), (2.600, 8.000), (2.682, 8.938), (2.926, 9.847), (3.323, 10.700), (3.863, 11.471), (4.529, 12.137), (5.300, 12.677), (6.153, 13.074), (7.062, 13.318), (8.000, 13.400), (8.163, 13.393), (8.314, 13.373), (8.454, 13.341), (8.583, 13.297), (8.700, 13.243), (8.807, 13.179), (8.903, 13.106), (8.988, 13.025), (9.062, 12.937), (9.126, 12.843), (9.180, 12.744), (9.223, 12.641), (9.257, 12.534), (9.281, 12.424), (9.295, 12.312), (9.300, 12.200), (9.293, 12.074), (9.274, 11.959), (9.245, 11.853), (9.206, 11.755), (9.161, 11.663), (9.110, 11.576), (9.056, 11.493), (9.000, 11.413), (8.944, 11.333), (8.890, 11.254), (8.839, 11.173), (8.794, 11.089), (8.755, 11.001), (8.726, 10.908), (8.707, 10.808), (8.700, 10.700), (8.705, 10.607), (8.718, 10.518), (8.741, 10.431), (8.772, 10.348), (8.811, 10.270), (8.858, 10.196), (8.913, 10.126), (8.975, 10.062), (9.044, 10.005), (9.120, 9.953), (9.202, 9.908), (9.291, 9.870), (9.385, 9.840), (9.485, 9.818), (9.590, 9.805), (9.700, 9.800), (10.600, 9.800), (10.895, 9.786), (11.180, 9.745), (11.453, 9.679), (11.713, 9.588), (11.958, 9.473), (12.189, 9.336), (12.403, 9.178), (12.600, 9.000), (12.778, 8.803), (12.936, 8.589), (13.073, 8.358), (13.188, 8.113), (13.279, 7.853), (13.345, 7.580), (13.386, 7.295), (13.400, 7.000), (13.372, 6.522), (13.291, 6.064), (13.159, 5.628), (12.978, 5.216), (12.752, 4.827), (12.482, 4.465), (12.173, 4.131), (11.825, 3.825), (11.442, 3.550), (11.027, 3.307), (10.582, 3.097), (10.109, 2.922), (9.612, 2.783), (9.093, 2.682), (8.555, 2.621), (8.000, 2.600)],
+];
+const GEAR: &[&[(f32, f32)]] = &[
+    // closed=True
+    &[(19.400, 15.000), (19.309, 15.265), (19.264, 15.542), (19.267, 15.822), (19.317, 16.097), (19.413, 16.361), (19.552, 16.604), (19.730, 16.820), (19.790, 16.880), (20.014, 17.147), (20.189, 17.449), (20.308, 17.777), (20.368, 18.121), (20.368, 18.469), (20.308, 18.813), (20.189, 19.141), (20.014, 19.443), (19.790, 19.710), (19.523, 19.934), (19.221, 20.109), (18.893, 20.228), (18.549, 20.288), (18.201, 20.288), (17.857, 20.228), (17.529, 20.109), (17.227, 19.934), (16.960, 19.710), (16.900, 19.650), (16.684, 19.472), (16.441, 19.333), (16.177, 19.237), (15.902, 19.187), (15.622, 19.184), (15.345, 19.229), (15.080, 19.320), (14.838, 19.448), (14.621, 19.615), (14.435, 19.815), (14.284, 20.043), (14.172, 20.293), (14.104, 20.557), (14.080, 20.830), (14.080, 21.000), (14.050, 21.347), (13.959, 21.684), (13.812, 22.000), (13.612, 22.286), (13.366, 22.532), (13.080, 22.732), (12.764, 22.879), (12.427, 22.970), (12.080, 23.000), (11.733, 22.970), (11.396, 22.879), (11.080, 22.732), (10.794, 22.532), (10.548, 22.286), (10.348, 22.000), (10.201, 21.684), (10.110, 21.347), (10.080, 21.000), (10.080, 20.910), (10.049, 20.630), (9.972, 20.360), (9.849, 20.107), (9.686, 19.878), (9.486, 19.680), (9.255, 19.519), (9.000, 19.400), (8.735, 19.309), (8.458, 19.264), (8.178, 19.267), (7.903, 19.317), (7.639, 19.413), (7.396, 19.552), (7.180, 19.730), (7.120, 19.790), (6.853, 20.014), (6.551, 20.189), (6.223, 20.308), (5.879, 20.368), (5.531, 20.368), (5.187, 20.308), (4.859, 20.189), (4.557, 20.014), (4.290, 19.790), (4.066, 19.523), (3.891, 19.221), (3.772, 18.893), (3.712, 18.549), (3.712, 18.201), (3.772, 17.857), (3.891, 17.529), (4.066, 17.227), (4.290, 16.960), (4.350, 16.900), (4.528, 16.684), (4.667, 16.441), (4.763, 16.177), (4.813, 15.902), (4.816, 15.622), (4.771, 15.345), (4.680, 15.080), (4.552, 14.838), (4.385, 14.621), (4.185, 14.435), (3.957, 14.284), (3.707, 14.172), (3.443, 14.104), (3.170, 14.080), (3.000, 14.080), (2.653, 14.050), (2.316, 13.959), (2.000, 13.812), (1.714, 13.612), (1.468, 13.366), (1.268, 13.080), (1.121, 12.764), (1.030, 12.427), (1.000, 12.080), (1.030, 11.733), (1.121, 11.396), (1.268, 11.080), (1.468, 10.794), (1.714, 10.548), (2.000, 10.348), (2.316, 10.201), (2.653, 10.110), (3.000, 10.080), (3.090, 10.080), (3.370, 10.049), (3.640, 9.972), (3.893, 9.849), (4.122, 9.686), (4.320, 9.486), (4.481, 9.255), (4.600, 9.000), (4.691, 8.735), (4.736, 8.458), (4.733, 8.178), (4.683, 7.903), (4.587, 7.639), (4.448, 7.396), (4.270, 7.180), (4.210, 7.120), (3.986, 6.853), (3.811, 6.551), (3.692, 6.223), (3.632, 5.879), (3.632, 5.531), (3.692, 5.187), (3.811, 4.859), (3.986, 4.557), (4.210, 4.290), (4.477, 4.066), (4.779, 3.891), (5.107, 3.772), (5.451, 3.712), (5.799, 3.712), (6.143, 3.772), (6.471, 3.891), (6.773, 4.066), (7.040, 4.290), (7.100, 4.350), (7.316, 4.528), (7.559, 4.667), (7.823, 4.763), (8.098, 4.813), (8.378, 4.816), (8.655, 4.771), (8.920, 4.680), (9.000, 4.680), (9.242, 4.552), (9.459, 4.385), (9.645, 4.185), (9.796, 3.957), (9.908, 3.707), (9.976, 3.443), (10.000, 3.170), (10.000, 3.000), (10.030, 2.653), (10.121, 2.316), (10.268, 2.000), (10.468, 1.714), (10.714, 1.468), (11.000, 1.268), (11.316, 1.121), (11.653, 1.030), (12.000, 1.000), (12.347, 1.030), (12.684, 1.121), (13.000, 1.268), (13.286, 1.468), (13.532, 1.714), (13.732, 2.000), (13.879, 2.316), (13.970, 2.653), (14.000, 3.000), (14.000, 3.090), (14.024, 3.363), (14.092, 3.627), (14.204, 3.877), (14.355, 4.105), (14.541, 4.305), (14.758, 4.472), (15.000, 4.600), (15.265, 4.691), (15.542, 4.736), (15.822, 4.733), (16.097, 4.683), (16.361, 4.587), (16.604, 4.448), (16.820, 4.270), (16.880, 4.210), (17.147, 3.986), (17.449, 3.811), (17.777, 3.692), (18.121, 3.632), (18.469, 3.632), (18.813, 3.692), (19.141, 3.811), (19.443, 3.986), (19.710, 4.210), (19.934, 4.477), (20.109, 4.779), (20.228, 5.107), (20.288, 5.451), (20.288, 5.799), (20.228, 6.143), (20.109, 6.471), (19.934, 6.773), (19.710, 7.040), (19.650, 7.100), (19.472, 7.316), (19.333, 7.559), (19.237, 7.823), (19.187, 8.098), (19.184, 8.378), (19.229, 8.655), (19.320, 8.920), (19.320, 9.000), (19.448, 9.242), (19.615, 9.459), (19.815, 9.645), (20.043, 9.796), (20.293, 9.908), (20.557, 9.976), (20.830, 10.000), (21.000, 10.000), (21.347, 10.030), (21.684, 10.121), (22.000, 10.268), (22.286, 10.468), (22.532, 10.714), (22.732, 11.000), (22.879, 11.316), (22.970, 11.653), (23.000, 12.000), (22.970, 12.347), (22.879, 12.684), (22.732, 13.000), (22.532, 13.286), (22.286, 13.532), (22.000, 13.732), (21.684, 13.879), (21.347, 13.970), (21.000, 14.000), (20.910, 14.000), (20.637, 14.024), (20.373, 14.092), (20.123, 14.204), (19.895, 14.355), (19.695, 14.541), (19.528, 14.758), (19.400, 15.000), (19.400, 15.000)],
+];
+const COLOR_OUTLINE: &[&[(f32, f32)]] = &[
+    // closed=True
+    &[(8.000, 2.200), (8.403, 2.642), (8.786, 3.069), (9.149, 3.481), (9.491, 3.880), (9.810, 4.266), (10.106, 4.642), (10.378, 5.007), (10.625, 5.362), (10.846, 5.710), (11.041, 6.051), (11.208, 6.385), (11.347, 6.714), (11.456, 7.039), (11.536, 7.361), (11.584, 7.681), (11.600, 8.000), (11.545, 8.625), (11.383, 9.231), (11.118, 9.800), (10.758, 10.314), (10.314, 10.758), (9.800, 11.118), (9.231, 11.383), (8.625, 11.545), (8.000, 11.600), (7.375, 11.545), (6.769, 11.383), (6.200, 11.118), (5.686, 10.758), (5.242, 10.314), (4.882, 9.800), (4.617, 9.231), (4.455, 8.625), (4.400, 8.000), (4.416, 7.681), (4.464, 7.361), (4.544, 7.039), (4.653, 6.714), (4.792, 6.385), (4.959, 6.051), (5.154, 5.710), (5.375, 5.362), (5.622, 5.007), (5.894, 4.642), (6.190, 4.266), (6.509, 3.880), (6.851, 3.481), (7.214, 3.069), (7.597, 2.642), (8.000, 2.200)],
+];
+const COLOR_INNER: &[&[(f32, f32)]] = &[
+    // closed=False
+    &[(6.500, 8.600), (6.526, 8.895), (6.603, 9.181), (6.728, 9.450), (6.898, 9.693), (7.107, 9.902), (7.350, 10.072), (7.619, 10.197), (7.905, 10.274), (8.200, 10.300)],
+];
+
+
 /// 同一个窗口里的两个页面。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -266,6 +286,31 @@ fn format_number(value: i64, scale: i64, decimals: u8, unit: &str) -> String {
     format!("{:.*}{}", decimals as usize, shown, unit)
 }
 
+/// CSS `opacity` 的组透明度效果：先按不透明内部色算，再整体与背景混合。
+/// 直接给每个子元素叠 alpha 会在重叠处二次混合，变灰时看起来发脏/发淡。
+fn fade_over(color: Color, backdrop: Color, opacity: f32) -> Color {
+    let o = opacity.clamp(0.0, 1.0);
+    let mix = |fg: u8, bg: u8| (fg as f32 * o + bg as f32 * (1.0 - o) + 0.5) as u8;
+    Color {
+        r: mix(color.r, backdrop.r),
+        g: mix(color.g, backdrop.g),
+        b: mix(color.b, backdrop.b),
+        a: 255,
+    }
+}
+
+/// 半透明前景色（如分段槽底）叠在不透明背景上的最终不透明色。
+fn overlay(color: Color, backdrop: Color) -> Color {
+    let a = color.a as f32 / 255.0;
+    let mix = |fg: u8, bg: u8| (fg as f32 * a + bg as f32 * (1.0 - a) + 0.5) as u8;
+    Color {
+        r: mix(color.r, backdrop.r),
+        g: mix(color.g, backdrop.g),
+        b: mix(color.b, backdrop.b),
+        a: 255,
+    }
+}
+
 fn update_text(info: &UpdateInfo) -> String {
     if let Some(note) = info.note.as_deref().filter(|n| !n.is_empty()) {
         return note.to_string();
@@ -451,7 +496,12 @@ impl Builder<'_> {
                     let hot = !busy && self.hot(&Action::TitleUpdate);
                     let bg = if hot { p.accent_hover } else { p.accent };
                     self.fill_round(br, 11.0, bg.with_alpha(if busy { 0.6 } else { 1.0 }));
-                    self.text(label, br.x, br.y + 3.0, br.w, Font::Small12Semibold, Color::rgb(0xFFFFFF), Align::Center);
+                    let label_col = if busy {
+                        fade_over(Color::rgb(0xFFFFFF), p.rail, 0.6)
+                    } else {
+                        Color::rgb(0xFFFFFF)
+                    };
+                    self.text(label, br.x, br.y + 3.0, br.w, Font::Small12Semibold, label_col, Align::Center);
                     if !busy {
                         self.hit(br, Action::TitleUpdate);
                     }
@@ -483,10 +533,10 @@ impl Builder<'_> {
         let cy = 20.0;
         if maximized {
             self.stroke_round(Rect::new(cx - 4.5, cy - 2.5, 7.0, 7.0), 1.0, col, 1.3);
-            self.line(cx - 2.5, cy - 2.5, cx - 2.5, cy - 4.5, 1.3, col);
-            self.line(cx - 2.5, cy - 4.5, cx + 4.0, cy - 4.5, 1.3, col);
-            self.line(cx + 4.0, cy - 4.5, cx + 4.0, cy + 2.0, 1.3, col);
-            self.line(cx + 4.0, cy + 2.0, cx + 2.0, cy + 2.0, 1.3, col);
+            self.line(cx - 2.0, cy - 2.5, cx - 2.0, cy - 4.5, 1.3, col);
+            self.line(cx - 2.0, cy - 4.5, cx + 4.5, cy - 4.5, 1.3, col);
+            self.line(cx + 4.5, cy - 4.5, cx + 4.5, cy + 2.0, 1.3, col);
+            self.line(cx + 4.5, cy + 2.0, cx + 2.0, cy + 2.0, 1.3, col);
         } else {
             self.stroke_round(Rect::new(cx - 4.5, cy - 4.5, 9.0, 9.0), 1.0, col, 1.3);
         }
@@ -650,13 +700,17 @@ impl Builder<'_> {
             let bw = text_width(label, 14.0) + 24.0 + 2.0;
             let bx = x + page_w - bw;
             let rect = Rect::new(bx, y0, bw, 32.0);
-            let hot = enabled && self.hot(&Action::ResetSection(sec.id));
-            self.fill_round(rect, 6.0, if hot { p.btn_hover } else { p.card });
-            self.stroke_round(rect, 6.0, if enabled { p.line_strong } else { p.line }, 1.0);
-            let col = if enabled { p.ink } else { p.ink3.with_alpha(0.5) };
-            self.text(label, bx, y0 + 6.0, bw, Font::Body14, col, Align::Center);
             if enabled {
+                let hot = self.hot(&Action::ResetSection(sec.id));
+                self.fill_round(rect, 6.0, if hot { p.btn_hover } else { p.card });
+                self.stroke_round(rect, 6.0, p.line_strong, 1.0);
+                self.text(label, bx, y0 + 6.0, bw, Font::Body14, p.ink, Align::Center);
                 self.hit(rect, Action::ResetSection(sec.id));
+            } else {
+                // 原样式：.btn:disabled 背景卡底、边框 --line、文字 --ink-3，整体 opacity: 0.5。
+                self.fill_round(rect, 6.0, fade_over(p.card, p.bg, 0.5));
+                self.stroke_round(rect, 6.0, fade_over(p.line, p.bg, 0.5), 1.0);
+                self.text(label, bx, y0 + 6.0, bw, Font::Body14, fade_over(p.ink3, p.bg, 0.5), Align::Center);
             }
         }
 
@@ -744,11 +798,17 @@ impl Builder<'_> {
                 let sx = right - 40.0;
                 let sy = row_y + 12.0 + (content_h - 23.0) / 2.0;
                 let usable = t.available && linked;
-                let alpha = if usable { 1.0 } else { 0.45 };
-                let track_col = if t.on { p.accent } else { p.switch_off }.with_alpha(alpha);
+                let draw = |c: Color| {
+                    if usable {
+                        c
+                    } else {
+                        fade_over(c, p.card, 0.45)
+                    }
+                };
+                let track_col = draw(if t.on { p.accent } else { p.switch_off });
                 self.fill_round(Rect::new(sx, sy, 40.0, 23.0), 11.5, track_col);
                 let knob_cx = sx + if t.on { 28.5 } else { 11.5 };
-                self.circle(knob_cx, sy + 11.5, 8.5, Color::rgb(0xFFFFFF).with_alpha(alpha));
+                self.circle(knob_cx, sy + 11.5, 8.5, draw(Color::rgb(0xFFFFFF)));
                 if usable {
                     self.hit(Rect::new(sx - 4.0, sy - 4.0, 48.0, 31.0), Action::Toggle { id: t.id.to_string(), on: !t.on });
                 }
@@ -871,10 +931,18 @@ impl Builder<'_> {
             Control::Segmented { value, options } => {
                 let w = segmented_width(options);
                 let x0 = right - w;
-                let alpha = if locked { 0.45 } else { 1.0 };
                 let container = Rect::new(x0, ctl_y, w, 30.0);
-                self.fill_round(container, 6.0, p.seg_track.with_alpha(alpha));
-                self.stroke_round(container, 6.0, p.line.with_alpha(alpha), 1.0);
+                // 原样式：容器本身不变淡，只有每个禁用项各自 opacity: 0.45。
+                self.fill_round(container, 6.0, p.seg_track);
+                self.stroke_round(container, 6.0, p.line, 1.0);
+                let item_backdrop = overlay(p.seg_track, p.card);
+                let fade = |c: Color| {
+                    if locked {
+                        fade_over(c, item_backdrop, 0.45)
+                    } else {
+                        c
+                    }
+                };
                 let mut ix = x0 + 3.0;
                 for opt in options {
                     let iw = text_width(&opt.label, 12.0) + 20.0;
@@ -883,14 +951,21 @@ impl Builder<'_> {
                     let action = Action::Choice { id: f.id.to_string(), value: opt.value.clone() };
                     let hot = !locked && self.hot(&action);
                     if selected {
-                        self.fill_round(item, 4.0, p.seg_selected.with_alpha(alpha));
-                        self.stroke_round(item, 4.0, p.line.with_alpha(alpha), 1.0);
-                        self.text(&opt.label, item.x, item.y + 4.0, item.w, Font::Small12Semibold, p.ink.with_alpha(alpha), Align::Center);
+                        self.fill_round(item, 4.0, fade(p.seg_selected));
+                        self.stroke_round(item, 4.0, fade(p.line), 1.0);
+                        self.text(&opt.label, item.x, item.y + 4.0, item.w, Font::Small12Semibold, fade(p.ink), Align::Center);
                     } else {
                         if hot {
-                            self.fill_round(item, 4.0, p.hover.with_alpha(alpha));
+                            self.fill_round(item, 4.0, p.hover);
                         }
-                        self.text(&opt.label, item.x, item.y + 4.0, item.w, Font::Small12, (if hot { p.ink } else { p.ink2 }).with_alpha(alpha), Align::Center);
+                        let col = if locked {
+                            fade_over(p.ink2, item_backdrop, 0.45)
+                        } else if hot {
+                            p.ink
+                        } else {
+                            p.ink2
+                        };
+                        self.text(&opt.label, item.x, item.y + 4.0, item.w, Font::Small12, col, Align::Center);
                     }
                     if !locked {
                         self.hit(item, action);
@@ -902,7 +977,13 @@ impl Builder<'_> {
                 let inner_x = cx;
                 let grid_w = inner_w.max(0.0);
                 let tile_w = ((grid_w - 3.0 * 8.0) / 4.0).max(40.0);
-                let alpha = if locked { 0.45 } else { 1.0 };
+                let fade = |c: Color| {
+                    if locked {
+                        fade_over(c, p.card, 0.45)
+                    } else {
+                        c
+                    }
+                };
                 for (i, opt) in options.iter().enumerate().take(4) {
                     let tile = Rect::new(inner_x + i as f32 * (tile_w + 8.0), ctl_y, tile_w, 88.0);
                     let selected = &opt.value == value;
@@ -915,26 +996,29 @@ impl Builder<'_> {
                     } else {
                         p.ctl
                     };
-                    self.fill_round(tile, 6.0, bg.with_alpha(alpha));
+                    if hot {
+                        self.fill_round(tile, 6.0, p.hover);
+                    } else {
+                        self.fill_round(tile, 6.0, fade(bg));
+                    }
                     self.stroke_round(
                         tile,
                         6.0,
-                        if selected { p.accent.with_alpha(alpha) } else if hot { p.line_strong.with_alpha(alpha) } else { p.line.with_alpha(alpha) },
+                        fade(if selected { p.accent } else if hot { p.line_strong } else { p.line }),
                         1.0,
                     );
                     if selected {
-                        self.stroke_round(tile.inset(1.0, 1.0), 5.0, p.accent.with_alpha(alpha), 1.0);
+                        self.stroke_round(tile.inset(1.0, 1.0), 5.0, fade(p.accent), 1.0);
                     }
                     let preview = Rect::new(tile.x + 9.0, tile.y + 9.0, (tile_w - 18.0).max(0.0), 46.0);
-                    self.tile_preview(preview, &opt.value, &view.model.accent, alpha);
-                    self.text(&opt.label, tile.x + 9.0, tile.y + 63.0, (tile_w - 18.0).max(0.0), Font::Small12, p.ink.with_alpha(alpha), Align::Left);
+                    self.tile_preview(preview, &opt.value, &view.model.accent, locked);
+                    self.text(&opt.label, tile.x + 9.0, tile.y + 63.0, (tile_w - 18.0).max(0.0), Font::Small12, fade(p.ink), Align::Left);
                     if !locked {
                         self.hit(tile, action);
                     }
                 }
             }
             Control::Path { value } => {
-                let alpha = if locked { 0.45 } else { 1.0 };
                 let btn_w = text_width("更改", 14.0) + 24.0 + 2.0;
                 let btn_h = 32.0;
                 let change = Rect::new(right - btn_w, ctl_y, btn_w, btn_h);
@@ -945,11 +1029,16 @@ impl Builder<'_> {
                     (open, "打开", Action::OpenDataDir),
                     (change, "更改", Action::PickPath(f.id.to_string())),
                 ] {
-                    let hot = !locked && self.hot(&action);
-                    self.fill_round(rect, 6.0, if hot { p.btn_hover } else { p.card }.with_alpha(alpha));
-                    self.stroke_round(rect, 6.0, p.line_strong.with_alpha(alpha), 1.0);
-                    self.text(label, rect.x, rect.y + 6.0, rect.w, Font::Body14, p.ink.with_alpha(alpha), Align::Center);
-                    if !locked {
+                    if locked {
+                        // 原样式：.btn:disabled 背景卡底、边框 --line、文字 --ink-3，整体 opacity: 0.5。
+                        self.fill_round(rect, 6.0, p.card);
+                        self.stroke_round(rect, 6.0, fade_over(p.line, p.card, 0.5), 1.0);
+                        self.text(label, rect.x, rect.y + 6.0, rect.w, Font::Body14, fade_over(p.ink3, p.card, 0.5), Align::Center);
+                    } else {
+                        let hot = self.hot(&action);
+                        self.fill_round(rect, 6.0, if hot { p.btn_hover } else { p.card });
+                        self.stroke_round(rect, 6.0, p.line_strong, 1.0);
+                        self.text(label, rect.x, rect.y + 6.0, rect.w, Font::Body14, p.ink, Align::Center);
                         self.hit(rect, action);
                     }
                 }
@@ -967,7 +1056,13 @@ impl Builder<'_> {
             Some(d) if d.id == field.id.as_str() => d.value,
             _ => *value,
         };
-        let alpha = if locked { 0.45 } else { 1.0 };
+        let draw = |c: Color| {
+            if locked {
+                fade_over(c, p.card, 0.45)
+            } else {
+                c
+            }
+        };
         let track_w = (width - val_w - 8.0).max(8.0);
         let track_x = x;
         let ratio = if *max > *min {
@@ -978,11 +1073,11 @@ impl Builder<'_> {
         let left = track_x + 7.0;
         let right = track_x + track_w - 7.0;
         let thumb_x = left + (right - left) * ratio;
-        self.fill_round(Rect::new(track_x, cy - 2.0, track_w, 4.0), 2.0, p.switch_off.with_alpha(alpha));
+        self.fill_round(Rect::new(track_x, cy - 2.0, track_w, 4.0), 2.0, draw(p.switch_off));
         if thumb_x > track_x + 2.0 {
-            self.fill_round(Rect::new(track_x, cy - 2.0, thumb_x - track_x, 4.0), 2.0, p.accent.with_alpha(alpha));
+            self.fill_round(Rect::new(track_x, cy - 2.0, thumb_x - track_x, 4.0), 2.0, draw(p.accent));
         }
-        self.circle(thumb_x, cy, 7.0, p.accent.with_alpha(alpha));
+        self.circle(thumb_x, cy, 7.0, draw(p.accent));
         let val_x = track_x + track_w + 8.0;
         let text = format_number(shown_value, *scale, *decimals, unit);
         self.text(&text, val_x, cy - 8.0, val_w, Font::Small12, p.ink2, Align::Right);
@@ -1031,7 +1126,7 @@ impl Builder<'_> {
         let p = self.pal;
         let total = options.len() as f32 * 44.0 + (options.len().saturating_sub(1)) as f32 * 8.0;
         let mut x = right - total;
-        let alpha = if locked { 0.35 } else { 1.0 };
+        let opacity = if locked { 0.35 } else { 1.0 };
         for opt in options {
             let rect = Rect::new(x, y, 44.0, 26.0);
             let action = Action::Choice { id: field.id.to_string(), value: opt.value.clone() };
@@ -1042,10 +1137,25 @@ impl Builder<'_> {
             } else {
                 rect
             };
-            self.fill_round(r, 6.0, theme::raw_accent(&opt.value).with_alpha(alpha));
-            self.stroke_round(r.inset(0.5, 0.5), 5.5, p.ink.with_alpha(0.12 * alpha), 1.0);
+            let raw = theme::raw_accent(&opt.value);
+            let fill = if locked { fade_over(raw, p.card, opacity) } else { raw };
+            let inset_base = overlay(
+                Color::rgba(
+                    (p.ink.r as u32) << 16 | (p.ink.g as u32) << 8 | p.ink.b as u32,
+                    31,
+                ),
+                raw,
+            );
+            let inset = if locked {
+                fade_over(inset_base, p.card, opacity)
+            } else {
+                inset_base
+            };
+            self.fill_round(r, 6.0, fill);
+            self.stroke_round(r.inset(0.5, 0.5), 5.5, inset, 1.0);
             if selected {
-                self.stroke_round(rect.offset(-3.0, -3.0).inset(-0.0, 0.0), 8.0, p.ink, 2.0);
+                let outline = if locked { fade_over(p.ink, p.card, opacity) } else { p.ink };
+                self.stroke_round(rect.offset(-3.0, -3.0).inset(-0.0, 0.0), 8.0, outline, 2.0);
             }
             if !locked {
                 self.hit(rect, action);
@@ -1054,29 +1164,35 @@ impl Builder<'_> {
         }
     }
 
-    fn tile_preview(&mut self, rect: Rect, choice: &str, accent: &str, alpha: f32) {
+    fn tile_preview(&mut self, rect: Rect, choice: &str, accent: &str, locked: bool) {
         let p = self.pal;
-        let a = |c: Color| c.with_alpha(alpha);
+        let col = |c: Color| {
+            if locked {
+                fade_over(c, p.card, 0.45)
+            } else {
+                c
+            }
+        };
         let (bg, card, dot) = match choice {
             "dark" => (Color::rgb(0x202020), Color::rgb(0x2B2B2B), Color::rgb(0x4CC2FF)),
             "custom" => (Color::rgb(0xFDF6EF), Color::rgb(0xFFFFFF), theme::raw_accent(accent)),
             "light" => (Color::rgb(0xF3F3F3), Color::rgb(0xFFFFFF), Color::rgb(0x0067C0)),
             _ => (Color::rgb(0xF3F3F3), Color::rgb(0xFFFFFF), Color::rgb(0x0067C0)),
         };
-        self.fill_round(rect, 6.0, a(bg));
+        self.fill_round(rect, 6.0, col(bg));
         let card_rect = Rect::new(rect.x + rect.w * 0.28, rect.y + 7.0, rect.w * 0.72 - 7.0, rect.h - 14.0);
-        self.fill_round(card_rect, 4.0, a(card));
+        self.fill_round(card_rect, 4.0, col(card));
         if choice == "follow" {
             let mid = rect.x + rect.w / 2.0;
             self.push_clip(Rect::new(mid, rect.y, rect.right() - mid, rect.h));
-            self.fill_round(rect, 6.0, a(Color::rgb(0x202020)));
-            self.fill_round(card_rect, 4.0, a(Color::rgb(0x2B2B2B)));
+            self.fill_round(rect, 6.0, col(Color::rgb(0x202020)));
+            self.fill_round(card_rect, 4.0, col(Color::rgb(0x2B2B2B)));
             self.pop_clip();
-            self.fill_round(Rect::new(rect.x + rect.w * 0.08, rect.y + rect.h / 2.0 - 4.5, 9.0, 9.0), 2.0, a(Color::rgb(0x0067C0)));
+            self.fill_round(Rect::new(rect.x + rect.w * 0.08, rect.y + rect.h / 2.0 - 4.5, 9.0, 9.0), 2.0, col(Color::rgb(0x0067C0)));
         } else {
-            self.fill_round(Rect::new(rect.x + rect.w * 0.08, rect.y + rect.h / 2.0 - 4.5, 9.0, 9.0), 2.0, a(dot));
+            self.fill_round(Rect::new(rect.x + rect.w * 0.08, rect.y + rect.h / 2.0 - 4.5, 9.0, 9.0), 2.0, col(dot));
         }
-        self.stroke_round(rect, 6.0, a(p.line), 1.0);
+        self.stroke_round(rect, 6.0, col(p.line), 1.0);
     }
 
     fn about(&mut self, x: f32, y0: f32, page_w: f32) -> f32 {
@@ -1200,15 +1316,18 @@ impl Builder<'_> {
             let br = Rect::new(val_x + val_w - bw, list_top + (row_h - 24.0) / 2.0, bw, 24.0);
             let action = if is_apply { Action::ApplyUpdate } else { Action::CheckUpdate };
             let hot = !disabled && self.hot(&action);
-            let alpha = if disabled { 0.5 } else { 1.0 };
-            if is_apply {
-                self.fill_round(br, 6.0, if hot { p.accent_hover } else { p.accent }.with_alpha(alpha));
+            if disabled {
+                // 原样式：.btn:disabled 优先级高于 .btn-accent，统一为卡底、--line 边框、--ink-3 文字、opacity 0.5。
+                self.fill_round(br, 6.0, p.card);
+                self.stroke_round(br, 6.0, fade_over(p.line, p.card, 0.5), 1.0);
+                self.text(btn_label, br.x, br.y + 4.0, br.w, Font::Small12, fade_over(p.ink3, p.card, 0.5), Align::Center);
+            } else if is_apply {
+                self.fill_round(br, 6.0, if hot { p.accent_hover } else { p.accent });
                 self.text(btn_label, br.x, br.y + 4.0, br.w, Font::Small12, Color::rgb(0xFFFFFF), Align::Center);
             } else {
-                self.fill_round(br, 6.0, if hot { p.btn_hover } else { p.card }.with_alpha(alpha));
-                self.stroke_round(br, 6.0, p.line_strong.with_alpha(alpha), 1.0);
-                let col = if disabled { p.ink3.with_alpha(0.5) } else { p.ink };
-                self.text(btn_label, br.x, br.y + 4.0, br.w, Font::Small12, col, Align::Center);
+                self.fill_round(br, 6.0, if hot { p.btn_hover } else { p.card });
+                self.stroke_round(br, 6.0, p.line_strong, 1.0);
+                self.text(btn_label, br.x, br.y + 4.0, br.w, Font::Small12, p.ink, Align::Center);
             }
             if !disabled {
                 self.hit(br, action);
@@ -1301,19 +1420,8 @@ impl Builder<'_> {
                 self.line(px(8.6), py(10.2), px(11.6), py(10.2), sw, color);
             }
             SectionId::Color => {
-                let mut pts = vec![(px(8.0), py(2.2))];
-                for i in 0..=18 {
-                    let a = (i as f32 / 18.0) * std::f32::consts::PI;
-                    pts.push((px(8.0 + 3.6 * a.cos()), py(8.0 + 3.6 * a.sin())));
-                }
-                pts.push((px(8.0), py(2.2)));
-                // 右侧从顶部下行到圆弧起点
-                let mut right = vec![(px(8.0), py(2.2)), (px(9.8), py(4.4)), (px(11.2), py(6.4)), (px(11.6), py(8.0))];
-                right.extend(pts.iter().skip(1).copied());
-                right.push((px(5.4), py(6.2)));
-                right.push((px(8.0), py(2.2)));
-                self.polyline(right, false, sw, color);
-                self.line(px(6.5), py(8.8), px(7.2), py(9.9), 1.3 * s, color);
+                self.icon_subpath(COLOR_OUTLINE[0], x, y, s, true, sw, color);
+                self.icon_subpath(COLOR_INNER[0], x, y, s, false, sw, color);
             }
             SectionId::App => {
                 self.line(px(2.4), py(5.2), px(13.6), py(5.2), sw, color);
@@ -1327,10 +1435,9 @@ impl Builder<'_> {
                 self.circle(px(8.0), py(5.3), 0.85 * s, color);
             }
             SectionId::Appearance => {
-                self.circle_stroke(px(8.0), py(8.0), 5.4 * s, sw, color);
+                self.icon_subpath(APPEARANCE[0], x, y, s, true, sw, color);
                 self.circle(px(6.1), py(6.3), 0.8 * s, color);
                 self.circle(px(9.2), py(5.6), 0.8 * s, color);
-                self.fill_round(Rect::new(px(8.4), py(11.5), 3.8 * s, 2.0 * s), 1.0 * s, self.pal.rail);
             }
         }
     }
@@ -1357,13 +1464,24 @@ impl Builder<'_> {
         let s = size / 24.0;
         let sw = 1.8 * s;
         self.circle_stroke(x + 12.0 * s, y + 12.0 * s, 3.0 * s, sw, color);
-        let mut pts = Vec::new();
-        for i in 0..=24 {
-            let a = i as f32 / 24.0 * std::f32::consts::TAU;
-            let r = if i % 3 == 0 { 8.6 } else { 7.0 };
-            pts.push((x + (12.0 + r * a.cos()) * s, y + (12.0 + r * a.sin()) * s));
-        }
-        self.polyline(pts, false, sw * 0.85, color);
+        self.icon_subpath(GEAR[0], x, y, s, true, sw, color);
+    }
+
+    fn icon_subpath(
+        &mut self,
+        pts: &[(f32, f32)],
+        x: f32,
+        y: f32,
+        scale: f32,
+        closed: bool,
+        width: f32,
+        color: Color,
+    ) {
+        let mapped: Vec<(f32, f32)> = pts
+            .iter()
+            .map(|&(px, py)| (x + px * scale, y + py * scale))
+            .collect();
+        self.polyline(mapped, closed, width, color);
     }
 }
 
@@ -1664,6 +1782,35 @@ mod tests {
         let frame = build(&view(&m));
         assert_eq!(frame.palette.bg, Color::rgb(0xFDF4F8));
         assert_eq!(frame.palette.accent, Color::rgb(0xD6336C));
+    }
+
+    #[test]
+    fn fade_over_blends_against_backdrop_like_css_group_opacity() {
+        let white = Color::rgb(0xFFFFFF);
+        let card = Color::rgb(0xF3F3F3);
+        let half = fade_over(Color::rgb(0x000000), white, 0.5);
+        assert_eq!(half, Color::rgb(0x808080));
+        let faded = fade_over(white, card, 0.45);
+        assert!(faded.r > card.r && faded.r < 255, "白 knob 淡入卡底后应比卡底亮、比纯白暗");
+        assert_eq!(faded.a, 255, "组透明度结果必须不透明，避免重叠处二次混合");
+    }
+
+    #[test]
+    fn overlay_composites_semi_transparent_track_over_card() {
+        let card = Color::rgb(0xFFFFFF);
+        let track = Color::rgba(0x1A1A1A, 18);
+        let mixed = overlay(track, card);
+        assert_eq!(mixed.a, 255);
+        assert!(mixed.r > 0x1A && mixed.r < 0xFF);
+    }
+
+    #[test]
+    fn flattened_svg_icon_paths_stay_in_their_viewboxes() {
+        for (pts, max) in [(APPEARANCE[0], 16.0), (GEAR[0], 24.0)] {
+            assert!(!pts.is_empty());
+            assert!(pts.iter().all(|&(x, y)| x >= 0.0 && x <= max && y >= 0.0 && y <= max));
+        }
+        assert!(APPEARANCE[0].len() >= 50 && GEAR[0].len() >= 100, "曲线路径需足够密才顺滑");
     }
 
     impl Frame {

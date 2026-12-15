@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use windows::core::{Interface, HSTRING};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{BOOL, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_IGNORE, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
     D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
@@ -23,12 +23,13 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_ELLIPSE,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_LINE_SPACING_METHOD_UNIFORM,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-    DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteInlineObject,
-    IDWriteTextFormat,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection,
+    IDWriteInlineObject, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
@@ -433,6 +434,13 @@ fn create_target(
 }
 
 fn build_formats(dwrite: &IDWriteFactory) -> Result<Vec<TextFmt>, String> {
+    let mut collection = None;
+    // SAFETY: 共享工厂与本地输出指针有效。
+    let collection = if unsafe { dwrite.GetSystemFontCollection(&mut collection, false) }.is_ok() {
+        collection
+    } else {
+        None
+    };
     let fonts = [
         Font::Display20,
         Font::Heading18,
@@ -447,16 +455,17 @@ fn build_formats(dwrite: &IDWriteFactory) -> Result<Vec<TextFmt>, String> {
     let aligns = [Align::Left, Align::Center, Align::Right];
     let mut out = Vec::new();
     for font in fonts {
+        let weight = if font.semibold() {
+            DWRITE_FONT_WEIGHT_SEMI_BOLD
+        } else {
+            DWRITE_FONT_WEIGHT_NORMAL
+        };
+        let baseline = font_baseline(collection.as_ref(), font, weight);
         for align in aligns {
             let align_c = match align {
                 Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
                 Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
-            };
-            let weight = if font.semibold() {
-                DWRITE_FONT_WEIGHT_SEMI_BOLD
-            } else {
-                DWRITE_FONT_WEIGHT_NORMAL
             };
             let family = HSTRING::from(font.family());
             let locale = HSTRING::from("zh-CN");
@@ -479,7 +488,7 @@ fn build_formats(dwrite: &IDWriteFactory) -> Result<Vec<TextFmt>, String> {
                 let _ = format.SetLineSpacing(
                     DWRITE_LINE_SPACING_METHOD_UNIFORM,
                     font.line_height(),
-                    font.size() * 0.8,
+                    baseline,
                 );
                 if font.wraps() {
                     let _ = format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
@@ -505,6 +514,53 @@ fn build_formats(dwrite: &IDWriteFactory) -> Result<Vec<TextFmt>, String> {
         }
     }
     Ok(out)
+}
+
+/// CSS 固定 line-height 的半行距基线：浏览器按 `(行高 - (ascent + descent)) / 2 + ascent`
+/// 把字形放在行盒里；DirectWrite 的 UNIFORM 行距需要显式给出同一条基线，否则字形会贴着行顶偏上。
+fn font_baseline(
+    collection: Option<&IDWriteFontCollection>,
+    font: Font,
+    weight: windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT,
+) -> f32 {
+    let size = font.size();
+    let line_height = font.line_height();
+    let metrics = collection.and_then(|collection| {
+        let family_name = HSTRING::from(font.family());
+        let mut index = 0u32;
+        let mut exists = BOOL(0);
+        // SAFETY: 字符串与本地输出指针有效。
+        unsafe { collection.FindFamilyName(&family_name, &mut index, &mut exists).ok()? };
+        if !exists.as_bool() {
+            return None;
+        }
+        // SAFETY: index 来自 FindFamilyName。
+        let family = unsafe { collection.GetFontFamily(index).ok()? };
+        // SAFETY: 权重/伸展/字形参数为枚举常量。
+        let matched = unsafe {
+            family
+                .GetFirstMatchingFont(
+                    weight,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    DWRITE_FONT_STYLE_NORMAL,
+                )
+                .ok()?
+        };
+        let mut metrics = DWRITE_FONT_METRICS::default();
+        // SAFETY: 输出结构有效。
+        unsafe { matched.GetMetrics(&mut metrics) };
+        let em = metrics.designUnitsPerEm as f32;
+        if em <= 0.0 {
+            return None;
+        }
+        Some((
+            metrics.ascent as f32 / em * size,
+            metrics.descent as f32 / em * size,
+        ))
+    });
+    // 字体族缺失时按 Segoe UI Variable 的比例兜底（2210/514 / 2048）。
+    let (ascent, descent) = metrics.unwrap_or((size * 1.0791, size * 0.2510));
+    (line_height - (ascent + descent)) / 2.0 + ascent
 }
 
 fn to_rect(r: Rect) -> D2D_RECT_F {

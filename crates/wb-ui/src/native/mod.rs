@@ -4,6 +4,7 @@
 //! JavaScript/TypeScript/CSS/HTML。
 
 pub mod draw;
+pub mod icon;
 pub mod layout;
 pub mod render;
 pub mod theme;
