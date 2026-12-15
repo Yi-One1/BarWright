@@ -248,10 +248,10 @@ fn find_rc_exe() -> Option<PathBuf> {
     }
 
     // 4) MSVC：…\VC\Tools\MSVC\<ver>\bin\Hostx64\x64\rc.exe
-    //    本机 VS 装在 D:\APP\VS2026，不在 Program Files 下，所以要额外看 MSVC_ROOT。
+    //    本机 VS 装在自定义目录（不在 Program Files 下），所以要额外看 MSVC_ROOT。
     let mut vs_roots: Vec<PathBuf> = Vec::new();
     if let Ok(root) = std::env::var("MSVC_ROOT") {
-        // MSVC_ROOT 形如 D:/APP/VS2026/VC/Tools/MSVC/14.52.37025
+        // MSVC_ROOT 形如 <VS 安装目录>/VC/Tools/MSVC/14.52.37025
         if let Some(vs_root) = Path::new(&root).parent().and_then(Path::parent) {
             vs_roots.push(vs_root.to_path_buf());
         }

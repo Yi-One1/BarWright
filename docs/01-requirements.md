@@ -108,7 +108,7 @@
 | 系统 UI 语言 | 简体中文（主语言 ID 2052） | 用于验证 FR-18「跟随系统」规则；测 English 分支需临时改系统语言，或在构建中注入 `GetUserDefaultUILanguage` 返回值桩（1033） |
 | 壁纸 | **Wallpaper Engine 动态壁纸（wallpaper32.exe 运行中）** | 壁纸颜色实时变化，**禁止**用"读取壁纸文件取色"的实现路线，必须实时抓屏采样 |
 | 已运行 | TranslucentTB（约 66 MB 内存） | 本产品需与其共存 |
-| 已安装 | CTM 工具 `D:\APP\CTM工具\`（CEF/Chromium 应用，`libcef.dll` 246 MB） | **已知干扰项**，见 §8 |
+| 已安装 | CTM 工具（CEF/Chromium 应用，装在自定义目录，`libcef.dll` 246 MB） | **已知干扰项**，见 §8 |
 | 编译工具链 | Rust 1.99.1 + MSVC BuildTools 2022 | — |
 | 安装包工具 | Inno Setup 6.7.3，`<user>\AppData\Local\Programs\Inno Setup 6\ISCC.exe` | 仅在明确要求时使用 |
 | 代码签名 | 无证书，不做签名 | 首次运行会有 SmartScreen 提示，属预期行为 |

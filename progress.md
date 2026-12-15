@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.13.5 待验收：发布资产加 x64 架构段、便携版改 zip、更新器只认新名）。
+> 最后更新：2026-12-15（v1.13.5 已验收并发布：发布资产加 x64 架构段、便携版改 zip、更新器只认新名）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -11,7 +11,8 @@
   同一 tag、同一个 Release。
 - 版本：**1.13.5**（PATCH，发布方式变更：资产名加 `x64` 架构段、便携版从单 exe 改为 zip、
   更新器只认带 `-x64-` 的新名；无功能变化、无配置结构变更）。
-  **尚未发布**，等待用户验收后再走 tag / Release；上一个已发布版本是 1.13.4。
+  **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.13.5`，
+  Release 文案见 `docs/release-notes-v1.13.5.md`；上一个已发布版本是 1.13.4。
 - 测试基线（2026-12-15 实测）：
   - `cargo test --release --workspace` = **429 passed / 0 failed / 1 ignored**
   - `npm test`（`crates/wb-ui/ui`）= **45 passed / 6 个文件**（字号、排版预算、几何、颜色、光标、主题观感六份契约）
@@ -295,8 +296,8 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.13.4.md` | 最近一次已发布（1.13.4）的 GitHub Release 文案；1.13.5 文案待收尾时新建 |
-| `docs/release-notes-v1.13.3.md` 及更早 | 历史 Release 文案（只读，不改写） |
+| `docs/release-notes-v1.13.5.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.13.4.md` 及更早 | 历史 Release 文案（只读，不改写） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 
 自检脚本（`tools/`，纯源码文本检查，不跑程序）：
@@ -369,7 +370,7 @@ Consolas，落在项目「三档 Segoe + 等宽只给机器字符串」的规范
 **测试**：`type-scale.test.ts` 增加 2 项（共 9 项），钉住读数的族名 / 字号 / 行高 /
 tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 
-## 8A. 本批次：v1.13.5（待验收，未发布）
+## 8A. 本批次：v1.13.5（已验收，已发布）
 
 ### 8A.1 资产命名与便携 zip
 
@@ -399,27 +400,33 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 并新增断言：同时存在无架构旧名与下划线旧名时不再匹配、只回发布页。
 `cargo test --release -p wb-shell update::` = 18 passed。
 
-### 8A.3 待办（验收后收尾）
+### 8A.3 收尾发布（2026-12-15）
 
-- 发布时把本地中文名复制成英文名上传；额外手工挂一份无 `-x64` 的旧名 setup，
-  仅此一次。`build.ps1` 不生成旧名。
-- README 下载表仍指向 1.13.4（当前线上版本），收尾发 1.13.5 时再一并换版本号与链接。
+- 已把本地中文名复制成英文名上传；额外手工挂了无 `-x64` 的旧名 setup
+  （`BarWright-v1.13.5-setup.exe` / `ShadeBar-v1.13.5-setup.exe`），仅此一次。
+  `build.ps1` 不生成旧名。
+- README 下载表已切到 1.13.5；`docs/release-notes-v1.13.5.md` 为本页文案。
+- 发布后仍需真机复验两条更新路径（§4.2），并确认 GitHub 资产 digest 与本地一致。
+- **文档检查**：README / progress / CHANGELOG / `docs/00-repo-layout.md` / 本页 Release notes
+  已更新；`PROJECT-DESIGN.md`、`docs/01`–`05`、历史 Release notes 已检查，无失效链接与
+  需改的旧版本口径，按「历史文档不改写」跳过。截图已查：`barwright-main.png` 摄于 1.13.1，
+  README 已注明「功能与布局未变」；未发现账号、邮箱、Token 或本机用户路径。
 
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
-静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，**等待用户验收**。
+静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，用户已验收，
+已按 `收尾.md` 完成 tag / Release。
 
 **未完成待办**：A-04 / A-05 开机自启真机复验；A-27 需求措辞与决策 14 对齐；
 `docs/images/barwright-main.png` 仍是 1.13.1 的界面（功能未变，仅版本号旧），下次截图顺手更新。
 
 **下一步**
 
-1. 用户验收通过后进入收尾：README 下载表切到 1.13.5、写 `docs/release-notes-v1.13.5.md`、
-   打 tag、上传英文名资产，并额外手工挂一份无 `-x64` 的旧名 setup（仅此一次）。
-2. 发布后按 §4.2 真机复验两条更新路径；把结果写回本文件。
-3. 发布完成后把 1.13.4 的四个旧产物挪进 `dist\历史版本\`，`dist\` 根目录只留 1.13.5。
-4. 以后每次发版都要手工挪上一版，`build.ps1` 只往根目录写。
+1. 发布后按 §4.2 真机复验两条更新路径：≤1.13.4 → 1.13.5、1.13.5 → 下一版；
+   把结果写回本文件。
+2. 把 1.13.4 的四个旧产物挪进 `dist\历史版本\`，`dist\` 根目录只留 1.13.5。
+3. 以后每次发版都要手工挪上一版，`build.ps1` 只往根目录写。
 
 **阻塞项**
 
