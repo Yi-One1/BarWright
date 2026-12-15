@@ -23,25 +23,25 @@
   <img src="docs/images/barwright-main.png" width="780" alt="栏匠主界面：左侧导航与卡片式设置项">
 </p>
 
-<p align="center"><sub>主界面（浅色主题，跟随系统；截图摄于 1.13.5）。深色与自定义强调色在设置 →「外观」里切换。</sub></p>
+<p align="center"><sub>主界面（浅色主题，跟随系统；界面与 v1.14.0 相同，截图摄于 v1.13.5）。深色与自定义强调色在设置 →「外观」里切换。</sub></p>
 
 ## 下载
 
-最新版：[**v1.13.5**](https://github.com/Yi-One1/BarWright/releases/latest)。每个产品两份，按用途挑一份即可：
+最新版：[**v1.14.0**](https://github.com/Yi-One1/BarWright/releases/latest)。每个产品两份，按用途挑一份即可：
 
 | 你的情况 | 下哪个 | 装到哪 / 怎么更新 |
 |---|---|---|
-| 希望进开始菜单、能自动更新 | `栏匠BarWright-v1.13.5-x64-setup.exe` | 装到 `%LOCALAPPDATA%\Programs\BarWright`（当前用户、不弹 UAC），带开始菜单快捷方式与卸载项；**自动更新**静默下载安装 |
-| 不想安装、放哪都能跑 | `栏匠BarWright-v1.13.5-x64-portable.zip` | 免安装，解压即用；**自动更新**只提示新版本并打开发布页，不替换文件 |
+| 希望进开始菜单、能自动更新 | `栏匠BarWright-v1.14.0-x64-setup.exe` | 装到 `%LOCALAPPDATA%\Programs\BarWright`（当前用户、不弹 UAC），带开始菜单快捷方式与卸载项；**自动更新**静默下载安装 |
+| 不想安装、放哪都能跑 | `栏匠BarWright-v1.14.0-x64-portable.zip` | 免安装，解压即用；**自动更新**只提示新版本并打开发布页，不替换文件 |
 
-随影同理（`随影ShadeBar-v1.13.5-x64-setup.exe` / `-x64-portable.zip`）。
+随影同理（`随影ShadeBar-v1.14.0-x64-setup.exe` / `-x64-portable.zip`）。
 
 五点需要知道：
 
-* **Release 上的文件名是英文**：GitHub 会重命名含非字母数字字符的资产名（官方文档明确），所以发布前把中文名复制成英文名再上传（如 `BarWright-v1.13.5-x64-setup.exe`）；本地 `dist\` 仍保留中文名，两者是同一份文件。
-* **1.13.5 起资产名带架构、便携版改 zip**：安装版为 `BarWright-v1.13.5-x64-setup.exe`，便携版为 `BarWright-v1.13.5-x64-portable.zip`（内含 exe、`LICENSE.txt`、`使用说明.txt`，解压即用）。更新器只认带 `-x64-` 的新名。
-* **旧客户端过渡只此一次**：≤1.13.4 的安装版认无架构的旧名，所以 1.13.5 的 Release 额外挂了一份 `BarWright-v1.13.5-setup.exe` / `ShadeBar-v1.13.5-setup.exe`；升到 1.13.5 后改认 `-x64-` 新名，之后不再发布旧名。
-* **1.13.2 及更早的安装版需手动装一次**：它们只认下划线命名，没赶上 1.13.3 桥接包的，需要手动装一次 1.13.5（之后恢复自动更新）；这两个旧版本的 Release 页面保持原样，资产不删。
+* **Release 上的文件名是英文**：GitHub 会重命名含非字母数字字符的资产名（官方文档明确），所以发布前把中文名复制成英文名再上传（如 `BarWright-v1.14.0-x64-setup.exe`）；本地 `dist\` 仍保留中文名，两者是同一份文件。
+* **资产名带架构、便携版是 zip**：安装版为 `BarWright-v1.14.0-x64-setup.exe`，便携版为 `BarWright-v1.14.0-x64-portable.zip`（内含 exe、`LICENSE.txt`、`使用说明.txt`，解压即用）。更新器只认带 `-x64-` 的新名。
+* **从旧版本升级**：1.13.5 的 Release 曾额外挂过一份无架构旧名 setup（`BarWright-v1.13.5-setup.exe` / `ShadeBar-v1.13.5-setup.exe`），让 ≤1.13.4 的安装版先升到 1.13.5；1.14.0 起只发布 `-x64-` 资产。
+* **1.13.2 及更早的安装版需手动装一次**：它们只认下划线命名，没赶上 1.13.3 桥接包的，需要手动装一次 1.13.5 或更新版（之后恢复自动更新）；这些旧版本的 Release 页面保持原样，资产不删。
 * **更老的安装版**：1.8.1–1.10.0 的更新器只认 `.sha256` 文件，需手动装一次 1.10.1 或更新版；栏匠 0.4.0 只认 `barwright-v*` tag，需手动装一次 1.7.0 或更新版。
 
 ## 功能
@@ -161,7 +161,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 | `--settings` | 启动并直接打开设置页 |
 | `--status` | 打印数据目录 / 互斥体 / 管道名 / 关键开关 |
 | `--check-update` | 查一次更新（联网，不打开窗口） |
-| `--version` | 打印 `随影 ShadeBar v1.13.5`（栏匠打印自己的名字） |
+| `--version` | 打印 `随影 ShadeBar v1.14.0`（栏匠打印自己的名字） |
 | `--help` | 打印用法 |
 
 ## 常见问题
@@ -199,7 +199,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 **测试**（提交前必跑）：
 
 ```bash
-cargo test --release --workspace   # 451 passed / 1 ignored
+cargo test --release --workspace   # 455 passed / 1 ignored
 ```
 
 **编译顺序不能反**：
@@ -217,8 +217,8 @@ cargo build --release
 **出包**：`.\build.ps1 -Product shadebar|barwright`，跑完五项门禁后产出到 `dist\`：
 
 ```text
-dist\栏匠BarWright-v1.13.5-x64-setup.exe
-dist\栏匠BarWright-v1.13.5-x64-portable.zip
+dist\栏匠BarWright-v1.14.0-x64-setup.exe
+dist\栏匠BarWright-v1.14.0-x64-portable.zip
 ```
 
 便携 zip 里固定三项：`栏匠BarWright.exe`（或 `随影ShadeBar.exe`）、`LICENSE.txt`、`使用说明.txt`，解压到任意目录双击即可。`dist\` 根目录**只放当前版本**，历史件在 `dist\历史版本\`，同名不覆盖（新构建写成 `.new.exe` / `.new.zip` 保留原件）。换版本后把上一版挪进去。

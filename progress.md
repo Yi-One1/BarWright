@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」三组全部完成，并已修复用户首轮验收反馈的 5 项界面还原问题；待用户复验，未升版）。
+> 最后更新：2026-12-15（v1.14.0 已验收并打包：运行时全 Rust + 后台性能优化；待上传 GitHub Release）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -9,21 +9,18 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.13.5**（PATCH，发布方式变更：资产名加 `x64` 架构段、便携版从单 exe 改为 zip、
-  更新器只认带 `-x64-` 的新名；无功能变化、无配置结构变更）。
-  **2026-12-15 已通过用户验收，按 `收尾.md` 执行发布**：tag `v1.13.5`，
-  Release 文案见 `docs/release-notes-v1.13.5.md`；上一个已发布版本是 1.13.4。
+- 版本：**1.14.0**（MINOR，运行时全 Rust：窗口层改原生 Win32 + Direct2D/DirectWrite，
+  注入载荷改 Rust cdylib，后台内存约 -84%、exe 体积约 -68%；界面、交互、配置结构不变）。
+  **2026-12-15 已通过用户验收并打包**：tag `v1.14.0`，Release 文案见
+  `docs/release-notes-v1.14.0.md`；上一个已发布版本是 1.13.5。
 - 测试基线（2026-12-15 实测，原生窗口改造后）：
   - `cargo test --release --workspace` = **455 passed / 0 failed / 1 ignored**（单元 451 + doctest 4；其中 `wb-ui` 原生界面/模型/图标 56 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
   - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
   - `python tools/check_author_name.py` = 通过（署名统一检查）
-- 当前进行中（基于 1.13.5，**尚未升版/打包/发布**）：第二轮「运行时全 Rust + 后台性能优化」，
-  第 1 组（原生 Rust 窗口层）、第 2 组（Rust 注入载荷）、第 3 组（性能实测与收口）均已完成，详见 §8C.1–§8C.3；
-  用户首轮验收提出的 5 项界面还原问题已修复（详见 §8C.4），待用户复验。
-- 上一轮（8B，托盘左键两项独立设置、记住界面、署名统一、README 截图）用户已于 2026-12-15 验收通过
-  （「本轮验收没问题」），收尾事项等用户安排，未升版。
-- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.13.5 实跑）；
-  `payload/build.sh` 编译通过。
+- 本轮「运行时全 Rust + 后台性能优化」三组改造与 5 项验收修复已完成并随 1.14.0 发布（§8C、§8D）；
+  上一轮 8B（托盘两项独立设置、记住界面、署名统一、截图）也随本版发布。
+- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.14.0 实跑）；
+  `payload/build.sh` 编译通过；`cargo test --profile release-inject -p shadebar-inject` 10 passed。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Rust stable 1.99.1。
 - 发布资产命名（**1.13.5 起**）：本地 `dist\` 用中文名
   `栏匠BarWright-v<ver>-x64-setup.exe` / `-x64-portable.zip`（随影同理）；
@@ -32,8 +29,8 @@
   更新器（`wb-shell/src/update.rs` 的 `setup_asset_name`）按
   `<英文名>-v<版本>-x64-setup.exe` **精确匹配**。
 - **GitHub 会改写非 ASCII 资产名**：官方 REST 文档明确「non-alphanumeric characters」会被重命名，
-  所以中文名只留在本地 `dist\`，上传前必须复制成英文名；1.13.5 发布页额外挂一份
-  `BarWright-v1.13.5-setup.exe`（无 `-x64`）给 ≤1.13.4 的旧客户端，**仅此一次**。
+  所以中文名只留在本地 `dist\`，上传前必须复制成英文名；1.13.5 发布页曾额外挂无架构旧名
+  `BarWright-v1.13.5-setup.exe` 给 ≤1.13.4 的旧客户端（仅此一次）；1.14.0 起只传 4 个 `-x64-` 资产。
 - 历史兼容：1.13.2 及更早的 Release 保持原样；1.13.3 曾手工补一份下划线桥接包；
   1.13.4 起不再产下划线文件；1.13.5 起不再产无架构文件。
 - 预览：`1. 栏匠BarWright一键启动预览.ps1` / `2. 随影ShadeBar一键启动预览.ps1`，
@@ -170,8 +167,9 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     无条件迁移会覆盖用户选择。
 28. **界面数值以「比例」而非「绝对值」为准**：圆角按 `圆角 ÷ 元素短边` 选档（容器 12、控件 6），
     字号只用官方梯度 12/14/18/20，字重只用 400/600。任何偏离写进 `PROJECT-DESIGN.md` 例外段。
-29. **前端契约测试已经是基线**：改样式数值前先改 `PROJECT-DESIGN.md` 记录、再改测试断言，
-    顺序不能反；`npm test` 与 `cargo test` 一样属于提交前必跑。
+29. **界面契约测试是基线**（1.14.0 起改由 Rust 承担）：改样式数值前先改 `PROJECT-DESIGN.md` 记录、
+    再改测试断言，顺序不能反；原前端 vitest / `npm test` 随前端目录在 1.14.0 删除，
+    现由 `crates/wb-ui` 原生布局 / 主题 / 图标单测随 `cargo test --release --workspace` 一起跑。
 30. **文档只留能接手的内容**：过程细节归 `git log` 与 `CHANGELOG.md`，本文件只放状态、决策、待办。
 31. **字体族按字号选三档，裸名禁用**：`Segoe UI Variable Small`（12px）/ `Text`（14、18px）/
     `Display`（20px）。裸名 `"Segoe UI Variable"` 浏览器解析不到，`font-optical-sizing` 与
@@ -200,8 +198,8 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     旧 `托盘左键动作` = 单击打开时 → 单击打开 / 双击无操作；= 双击打开时 → 单击无操作 / 双击打开。
     当单击=打开且双击=无操作时，单击要等一个系统双击间隔（`GetDoubleClickTime`）再打开，双击不动作；
     其余组合按各自动作直接生效（见 `wb_shell::tray::tray_click_plan`）。旧槽位只保留布局/迁移，不再展示。
-37. **打开软件界面记住上次隐藏到托盘前的「页面 + 所在节」**：窗口隐藏但未销毁，React 状态天然保留；
-    `open_remembered` 只 `show()` 不发送 `navigate` 事件，所以不会跳页。**重启软件（新进程/新窗口）
+37. **打开软件界面记住上次隐藏到托盘前的「页面 + 所在节」**：窗口隐藏但未销毁，状态保留
+    （旧 React 状态；1.14.0 起为 `WindowState`）；`open_remembered` 只显示不切页。**重启软件（新进程/新窗口）
     默认主界面**，不持久化上次页面。`open_view`（设置 / 主界面等显式入口）仍正常切页。
 38. **项目署名统一为「毅One」**：范围限定在 Cargo authors、LICENSE 版权行、两个产品 exe 的
     CompanyName、两个 NSIS 安装器 Publisher、`tools/compare-exe-builds.py` 作者头、以及新增变更记录；
@@ -218,6 +216,18 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     主线程复用既有消息循环，不再单开窗口线程；布局 / 主题 / 绘制命令为平台无关纯逻辑可单测，渲染层只执行
     命令；隐藏 / 最小化释放 D2D 目标。设计数值不改；前端 vitest 契约测试由 `wb-ui` Rust 单测接替。
     详见 `docs/adr/0002-native-rust-ui.md`。
+42. **注入载荷改写为 Rust cdylib（1.14.0 起）**：`crates/shadebar-inject` 取代 C++ 载荷，两产品共用，
+    导出仍仅 `DllMain` / `DllGetClassObject` / `DllCanUnloadNow`；IPC 布局与宿主逐字节一致，
+    panic=unwind + 静态 CRT（无 VCRUNTIME/MSVCP）；`payload/build.sh` 与 `build.ps1` 均走
+    `cargo --profile release-inject`，载荷文件指纹机制不变。已加载的旧 DLL 需重启 Explorer 后才换新。
+43. **原生绘制与旧 CSS 对齐的三条硬规则**（2026-12-15 验收修复沉淀）：
+    ① DirectWrite 文本基线按字体真实 `ascent/descent` 算 `(行高-(ascent+descent))/2+ascent`，禁用 `字号×0.8`；
+    ② 图标按旧 SVG 原始路径离线展开后圆头描边，不凭目测重画；
+    ③ 组透明度按背景预混为不透明色（`fade_over/overlay`），不逐元素叠 alpha。
+    窗口图标从高清 logo 按 DPI 生成直通 BGRA 的 HICON 并设 `WM_SETICON` 大/小 + 窗口类图标；
+    去灰边用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`。
+44. **1.14.0 按 MINOR 升版**：属于向下兼容的重要运行时改造（配置/数据/界面契约不变，无 MAJOR 破坏），
+    且与 1.13.x 的 PATCH 发布边界区分清楚；两产品同版本同 tag 一起出包。
 
 ## 4. 未完成的待办 / 已知限制
 
@@ -247,7 +257,7 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
   统一改为决策 14「只留 panic 证据 + 下次启动清理，不自动重启、不设看门狗」；不再列为待办。
 - **1.13.5 新资产名的自动更新链路**：≤1.13.4 旧客户端认无架构旧名升到 1.13.5 的路径已从本机安装
   日志观察到（2026-12-15 09:49 检测到 v1.13.5 → 更新助手退出后重启为 1.13.5）；1.13.5 客户端认
-  `-x64-setup.exe` 升到下一版仍待下次发布后复验。
+  `-x64-setup.exe` 升到 1.14.0 的路径待用户真机复验。
 
 ### 4.3 本机环境问题（与代码无关）
 
@@ -329,7 +339,7 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | 文档 | 用途 |
 |---|---|
 | `README.md` | 面向用户：功能、下载、安装、开发构建 |
-| `CHANGELOG.md` | 版本变更历史（当前 1.13.5） |
+| `CHANGELOG.md` | 版本变更历史（当前 1.14.0） |
 | `PROJECT-DESIGN.md` | **设计记录**：设计系统基准、官方入口与核对日期、例外清单、圆角比例表 |
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现、历次裁定） |
@@ -337,8 +347,8 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.13.5.md` | 本次 GitHub Release 文案 |
-| `docs/release-notes-v1.13.4.md` 及更早 | 历史 Release 文案（只读，不改写） |
+| `docs/release-notes-v1.14.0.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.13.5.md` 及更早 | 历史 Release 文案（只读，不改写） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 
 自检脚本（`tools/`，纯源码文本检查，不跑程序）：
@@ -504,7 +514,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   `check_author_name.py` 通过；新构建视觉核对「设置 > 通用」两项分段控件与无小字提示。
 - 尚未做（等用户验收后另行安排）：版本号提升、CHANGELOG 定稿、打包、发布、清理。
 
-## 8C. 本批次改造：运行时全 Rust 与后台性能优化（基线 1.13.5，待验收）
+## 8C. 本批次改造：运行时全 Rust 与后台性能优化（已验收，随 1.14.0 发布）
 
 用户要求：大幅优化后台占用（重点后台内存，以实测大幅改善为准）；运行时尽量只保留 Rust 一种语言；
 界面保持现有视觉与交互。按「1. 原生 Rust 窗口层 → 2. Rust 注入载荷 → 3. 性能实测与收口」三组推进。
@@ -528,7 +538,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   `build.ps1` 去掉前端产物门禁、`.gitignore` 去掉前端项；README 主界面截图换为原生重绘后的 1.13.5 界面。
 - 后续组：第 2 组把 C++ 注入载荷改写为 Rust；第 3 组做后台内存 / CPU / 打开耗时对照实测与文档收口。
 
-### 8C.2 注入载荷改写为 Rust（第 2 组，已完成，待验收）
+### 8C.2 注入载荷改写为 Rust（第 2 组，已完成）
 
 - 新增 `crates/shadebar-inject`（cdylib，`[profile.release-inject]`，panic=unwind + 继承 release 的 opt-level=z / fat LTO / strip）：
   - `abi.rs`：手写 XAML 诊断 / WinRT 接口 trait 与结构体（`IXamlDiagnostics`、`IVisualTreeService`/2/3、`IFrameworkElement`、`IUIElement`、`IBorder`、`ISolidColorBrush`、`IStoryboard`、`IDoubleAnimation`、`ITimeline`、`IEasingFunctionBase`、`ICoreDispatcher`、`IPanel`、`IGridStatics`、委托接口等），vtable 顺序 / IID / 结构体布局按 SDK `xamlOM.h` 与 cppwinrt 头文件逐项核对。
@@ -544,7 +554,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 说明：原 C++ 实现保留在历史 git 提交中；`docs/02-architecture.md`、`docs/spike-*`、`docs/qa-report.md`、旧 release notes 等历史文档未改写。
 - 收口修正：`worker.rs` 进入宿主退出待命后只首轮执行还原并记一次日志，随后静默等待宿主重新启用，避免每 200ms 重复还原与刷写 `payload.log`（日志里已运行的旧 DLL 副本需 Explorer 重启后卸载）。
 
-### 8C.3 性能对照实测与文档收口（第 3 组，已完成，待验收）
+### 8C.3 性能对照实测与文档收口（第 3 组，已完成）
 
 - 对照对象：改造前 = `dist\栏匠BarWright-v1.13.5-x64-portable.zip` 内的 1.13.5 发布 exe（Tauri + WebView2，3,767,296 B）；改造后 = 原生 Rust 窗口 + Rust 载荷的 release exe（`target\x86_64-pc-windows-msvc\release\barwright-app.exe`，1,221,632 B）。
 - 方法：两者分别解压/复制到隔离临时目录，写入同一份空白 `config.json`（所有功能开关关闭，仅常驻托盘；避免着色/隐藏标签/合并等级干扰），启动后记录主窗口首次可见耗时；静置 3 秒采可见态；向主窗口发 `WM_CLOSE` 隐藏到托盘，静置 10 秒采后台态；按进程树统计 `GetProcessMemoryInfo` 工作集 / 私有提交，`GetProcessTimes` 采 10 秒 CPU 增量（仅统计主程序与 `msedgewebview2.exe` 子进程，排除无关孤儿进程）。测试后已恢复临时改动的注册表项（Run 项与 `TaskbarGlomLevel=2`）。
@@ -564,7 +574,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 最大占用来源：改造前 6 个 `msedgewebview2.exe` 进程合计约 378 MB（占后台工作集约 83%）——随 Tauri/WebView2 整体移除后降为 0；Rust 注入载荷 DLL 304 KB → 409 KB（仍在预算内，运行在 explorer，不增加宿主进程内存）。
 - 文档收口：README「系统要求」更新体积/内存/CPU 并新增后台占用实测对照；`progress.md` 记录 §8C.1–§8C.3 与方法；后续验收问题按用户反馈修正。
 
-### 8C.4 验收反馈 5 项界面还原修复（2026-12-15，已完成待复验）
+### 8C.4 验收反馈 5 项界面还原修复（2026-12-15，用户复验通过）
 
 1. **文字/内容/按钮偏上**：根因是 DirectWrite 统一行距的基线写成 `字号 × 0.8`，比浏览器 CSS 固定 line-height 的半行距基线高 3~6px。改为读取 DirectWrite 字体真实 `ascent/descent`，按 `(行高 - (ascent + descent)) / 2 + ascent` 设置基线（`native/render.rs`）；与旧截图逐行比对：页标题、组标题、行标题可见文字行位置恢复一致。
 2. **设置齿轮与外观图标**：按旧 `icons.tsx` 原始 SVG 路径（含圆弧/三次贝塞尔）离线展开成坐标点，`icon_gear` 恢复 24 网格 1.8 描边齿轮，`Appearance` 恢复调色板轮廓 + 两色点（同时将 `Color` 水滴图标改为原始路径）；`native/layout.rs`。
@@ -573,22 +583,69 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 5. **禁用变灰效果**：旧 CSS 是对整块元素做 `opacity`（组透明度），逐元素叠 alpha 会在重叠处二次混合导致发脏或过淡。新增 `fade_over/overlay` 预混助手，按原 CSS 还原：开关、滑块、分段项（容器不变淡、仅子项 0.45）、磁贴（整块 0.45）、主题色块（0.35，含选中描边一起淡）、路径按钮（卡底/line/ink-3 + 0.5）、恢复默认按钮（0.5 整体叠页面底）、关于页更新按钮（`:disabled` 覆盖 `.btn-accent`）与标题栏更新按钮忙碌态（0.6）。
 - 验证：`wb-ui` 56 项（新增图标缩放、组透明度/叠色、SVG 路径边界测试）；全 workspace 455 passed / 1 ignored；授权截图核对主页面/设置/外观/颜色页及临时禁用态；`docs/images/barwright-main.png` 更新为修复后主界面。
 
+## 8D. v1.14.0 收尾（2026-12-15）
+
+### 8D.1 版本号与全量测试
+
+- 按 SemVer 2.0.0 升 **MINOR：1.13.5 → 1.14.0**（决策 44）；同步根 `Cargo.toml`、
+  `crates/barwright-app/Cargo.toml`、`crates/shadebar-app/Cargo.toml`、`Cargo.lock`、
+  README / docs/00 / Release notes 与单测夹具。
+- `bash payload/build.sh`：产出 `payload/build/ShadeBarTap.dll`（408,576 B），依赖检查通过。
+- `cargo test --release --workspace`：**455 passed / 0 failed / 1 ignored**
+  （451 单元测试 + 4 doctest passed，另有 1 项 doctest ignored；`wb-ui` 56 项、`shadebar-inject` 10 项）。
+- `cargo test --profile release-inject -p shadebar-inject`：**10 passed**。
+
+### 8D.2 文档与仓库体检
+
+- 已更新：`CHANGELOG.md`（1.14.0）、`README.md`（版本/下载名/测试数/升级口径/截图说明）、
+  `docs/release-notes-v1.14.0.md`（本次 Release 文案）、`docs/00-repo-layout.md`（当前版本与运行时边界）、
+  `docs/01-requirements.md`（CR-10）、`docs/adr/0002-native-rust-ui.md`（影响版本 1.14.0）、
+  `PROJECT-DESIGN.md`（原生绘制对齐规则与测试表）、`docs/05-design-review.md`（补历史快照说明）、本文件。
+- 已检查、无需修改：`docs/02-architecture.md`、`docs/03-recolor-mechanism.md`、`docs/04-recolor-guide.md`、
+  `docs/spike-*.md`、`docs/qa-report.md`、`docs/adr/0001-*.md`、历史 `docs/release-notes-v1.13.5.md`
+  及更早 Release notes（按「历史文档不改写」保留原文；其中旧版本/旧实现路径属历史记录）。
+- 相对链接检查：全仓 Markdown 0 处缺失。
+- 隐私检查：跟踪文件全文 grep 未发现本机用户名、`C:\Users\<真实用户>`、`G:\50_Dev`、
+  GitHub Token、个人邮箱；`crates/wb-shell/src/update.rs` 仅含测试夹具假路径 `C:\Users\Me`。
+  文档/截图未含本地绝对路径、账号、Token；`docs/images/barwright-main.png` 为 880×620 纯界面图。
+- 仓库体检：跟踪文件 285 个（`crates/` 91、`evidence/` 76、`docs/` 63、`tools/` 24、`resources/` 11、其余根文件）；
+  无 `.env`、私钥、证书、个人配置；`scratch/`、`dist/`、`target/`、`AGENTS.md`、`payload/build/ShadeBarTap.dll`
+  均被 `.gitignore` 忽略，未入库。`gh auth` 为仓库账号 `Yi-One1`；公开仓库无额外私有内容。
+
+### 8D.3 打包（已完成，待上传 Release）
+
+- 先把 1.13.5 的四个产物移入 `dist\历史版本\`（历史包共 80 个，全部保留），`dist\` 根目录只放 1.14.0。
+- 本机 `pwsh` 7.7.0 便携版的 `Microsoft.PowerShell.Archive` 模块报签名哈希不匹配，
+  `build.ps1` 生成 zip 改用 .NET `System.IO.Compression.ZipFile.CreateFromDirectory(..., includeBaseDirectory=$false)`；
+  三项内容、exe 字节一致校验与门禁逻辑不变。
+- 两产品 `build.ps1` 五项门禁全绿，FileVersion 1.14.0.0；shadebar verify 产物门禁也全绿：
+  - 栏匠 portable zip：675,472 B；setup exe：601,451 B（exe 1,221,632 B）。
+  - 随影 portable zip：668,981 B；setup exe：596,361 B（exe 1,208,832 B）。
+  - 两个 zip 均固定 3 项（exe、`LICENSE.txt`、`使用说明.txt`）；解压后 `--version` 分别输出
+    `栏匠 BarWright v1.14.0` / `随影 ShadeBar v1.14.0`。
+- 待上传 GitHub Release 后补记资产 digest 与链接。
+
 ## 9. 交接：下一步与阻塞项
 
-**已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
-静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，用户已验收，
-已按 `收尾.md` 完成 tag / Release。上一轮 8B（托盘两项独立设置、记住界面、署名统一、文档与截图）
-用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：三组均已完成（见 §8C.1–§8C.3），用户首轮验收反馈的 5 项界面问题已修复（见 §8C.4），待用户复验。
+**已完成（本版）**：v1.14.0 收尾启动——版本升 1.14.0，全量测试、release-inject 测试通过；
+文档口径与 Release notes 已更新，隐私与仓库体检通过；第 8C 三组改造与 5 项验收修复已随本版发布。
+1.13.5 及更早历史发布件保留在 `dist\历史版本\`。
 
-**未完成待办**：A-04 / A-05 开机自启的**重启电脑登录复验**（代码与本机注册表项已核对；
-A-27 已按决策 14 对齐关闭，不再是待办）。
+**未完成待办 / 待用户确认**
+
+1. **清理文件**：完整清单与删除建议见本次收尾回复（`scratch/`、`dist/verify`、`%TEMP%` 下本项目临时截图等）；
+   按 `收尾.md` 等用户确认后再删。始终保留 `target/`、`payload/build/`、`dist/` 当前版本与 `dist\历史版本\` 全部安装包。
+2. **更新 skill** `win11-desktop-ui-standards`：修改清单与建议已提交给用户，等用户决定后再改。
+3. **A-04 / A-05**：开机自启的重启电脑登录复验（需用户真机操作）。
+4. **1.13.5 → 1.14.0 自动更新**：发布后真机复验 1.13.5 安装版认 `-x64-setup.exe` 升到 1.14.0 的路径。
+5. 以后每次发版仍要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **下一步**
 
-1. 等待用户复验本轮三组改造与 §8C.4 的 5 项界面修复；有问题先修，用户回复「没问题」后再按要求安排收尾（升版 / CHANGELOG / 打包 / 发布等）。
-2. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。
-3. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
+1. 等用户确认清理清单后删除临时文件；按用户选择修改 skill。
+2. 用户真机验收 1.14.0 安装版自动更新与开机自启。
+3. 下一轮改动前先读本文件 §3 关键决策与 `PROJECT-DESIGN.md` 例外清单。
 
 **阻塞项**
 
-- 当前无。
+- 当前无（清理与 skill 待用户决定，不阻塞开发）。

@@ -22,6 +22,10 @@
 > 可用的 opsz 轴，`font-optical-sizing` 与 `font-variation-settings:'opsz'` 都是零变化。
 > 最终改为按字号选族（Small / Text / Display），详见 `PROJECT-DESIGN.md` §五。
 > 下文「现行实现」的数值均为**改前**状态，不要拿它当现状。
+>
+> **实现载体说明（2026-12-15）**：1.14.0 起窗口层已由 `crates/wb-ui/ui` 前端改为纯 Rust 的
+> Win32 + Direct2D/DirectWrite 自绘（`crates/wb-ui/src/native/`），路径引用属于 v1.13.0 历史快照；
+> 设计值与例外清单以 `PROJECT-DESIGN.md` 为准。
 
 ## 0. 一句话结论
 

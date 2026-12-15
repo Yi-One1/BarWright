@@ -10,7 +10,7 @@
 | 界面范围 | 单个主窗口，内部两页：功能页（任务栏 / 颜色）+ 设置页（通用 / 外观 / 关于） |
 | 选用设计系统 | **Fluent 2 / Windows 11（WinUI 3）**，零组件库、原生自绘近似 |
 | 官方入口 | 排版 learn.microsoft.com/windows/apps/design/style/typography<br>几何 learn.microsoft.com/windows/apps/design/signature-experiences/geometry<br>标题栏 learn.microsoft.com/windows/apps/design/basics/titlebar-design<br>颜色 learn.microsoft.com/windows/apps/design/signature-experiences/color<br>Fluent 2 fluent2.microsoft.design |
-| 核对日期 | 2026-12-12（设计值）；2026-12-15 原生窗口按同一套值重绘 |
+| 核对日期 | 2026-12-12（设计值）；2026-12-15 原生窗口按同一套值重绘并复验 |
 | 品牌字体 | **三档光学尺寸**：正文 `"Segoe UI Variable Text"`、≤12px `"… Small"`、≥20px `"… Display"`。裸名 `"Segoe UI Variable"` **禁用**；等宽 `Cascadia Mono` → `Consolas` |
 | 品牌色 | 无独立品牌色。前三档主题用 Win11 系统蓝（浅 `#0067c0` / 深 `#4cc2ff`）；自定义档提供橙 / 粉 / 绿 / 蓝 / 紫五套，只改 `--accent*` 与相关 tint |
 | 负责人 | 毅One |
@@ -34,6 +34,9 @@ Win11 的实测值。代价是官方样式规则都得自己写，所以数值�
 - 间距 4 的网格；按钮之间 8、控件与标签 12、内容区之间 12。
 - 深色：底 `#202020`、卡片 `#2b2b2b`、控件 `#323232`、三级文字与边框一起换；窗口按钮关闭悬停 `#c42b1c`。
 - 阴影底色中性黑（中性 shadow token），跟随主题，不带暖棕。
+- 文本垂直位置按 DirectWrite 字体真实 `ascent/descent` 计算基线：`(行高 - (ascent + descent)) / 2 + ascent`，与 CSS 固定行高对齐，不用 `字号 × 0.8` 估算。
+- 图标用原始 SVG 路径离线展开后以圆头描边绘制（齿轮 24 网格 stroke 1.8；外观等 16 网格 stroke 1.5）。
+- 组透明度（禁用态）先按背景预混成不透明色（`fade_over/overlay`）再绘制，不逐元素叠 alpha，避免重叠处二次混合。
 
 ## 三、例外清单（偏离官方，已确认保留）
 
@@ -78,7 +81,10 @@ macOS 面板 10–12。所以 12/6 落在主流区间内，不是自造值。
 | `native/theme.rs` 单测 | 浅色 / 深色 token 与旧样式逐项一致、自定义五色强调色、跟随系统 / 固定明暗解析、色块原色 |
 | `native/layout.rs` 单测 | 标题栏命中区、设置入口尺寸、联动禁用项不产生命中、开关 / 分段 / 下拉的命令参数、滚动范围与命中裁剪、模态遮罩阻断背景命中、搜索过滤、布局尺寸与间距 |
 | `native/draw.rs` 单测 | 矩形裁剪、内嵌 logo PNG 解码（预乘 BGRA） |
+| `native/icon.rs` 单测 | 高清 logo 按 DPI 面积缩放、预乘不变量 |
 | `field.rs` / `model.rs` 单测 | 数值钳制与步长、分段与联动条件、节装配 / 能力集 / 空节提示、命令与更新信息 |
+
+当前 `crates/wb-ui` 共 56 项单测（2026-12-15，含组透明度预混、SVG 路径边界与图标缩放）。
 
 改这些值时，测试会先红——**先在 `PROJECT-DESIGN.md` 登记例外，再改测试**，不要直接把断言改宽。
 

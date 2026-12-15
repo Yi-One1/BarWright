@@ -8,6 +8,55 @@ exe VERSIONINFO。任一产品有变更，两个产品一起按最高影响级�
 workspace 版本只覆盖内部库，同样随家族版本同步。
 1.7.0 之前的栏匠条目见文末「栏匠 BarWright」一节。
 
+## [1.14.0] - 2026-12-15
+
+本版为 MINOR：**运行时改为纯 Rust**——窗口层从 Tauri/WebView2 改为原生 Win32 + Direct2D，
+注入载荷从 C++ 改为 Rust cdylib。界面、交互、配置结构与数据目录都不变，不需要迁移；
+后台内存占用约降 84%，exe 体积约降 68%。
+
+### Changed
+
+- **窗口层改原生 Rust**：`crates/wb-ui` 改为 Win32 + Direct2D/DirectWrite 自绘，去掉 Tauri、
+  WebView2、serde 与整个 React/TypeScript/Vite/CSS 前端目录；布局、主题、绘制命令为平台无关
+  纯逻辑，随 `cargo test` 单测。窗口直接复用主线程消息循环；隐藏/最小化时释放渲染目标；
+  搜索框用原生 EDIT 子窗口承载输入法；取色/下拉/选目录走延迟队列；更新检查与安装留在后台线程。
+- **注入载荷改 Rust cdylib**：新增 `crates/shadebar-inject` 取代 C++ 载荷（着色 + 隐藏标签
+  两产品共用），IPC 与宿主逐字节兼容，静态 CRT 不依赖 VCRUNTIME/MSVCP；
+  `payload/build.sh` 与 `build.ps1` 改为 `cargo --profile release-inject`，载荷指纹机制不变。
+- **后台性能实测对照**（同机、相同空白配置、隐藏到托盘静置 10 秒；旧版 = Tauri + WebView2）：
+  后台进程 7 → 1；后台工作集约 455.8 MB → 73.8 MB（约 -84%）；私有提交约 219.4 MB → 38.1 MB；
+  可见窗口工作集约 432.6 MB → 82.4 MB；exe 3.77 MB → 1.22 MB（约 -67.6%）；
+  启动到窗口可见约 125~175 ms → 113~121 ms；空闲 CPU 均 0%。WebView2 的 6 个子进程
+  （约 378 MB）已完全移除；Rust 载荷 DLL 约 409 KB（原 C++ 304 KB），仍运行在 explorer 内。
+
+### Fixed
+
+- **文字与按钮位置偏上**：DirectWrite 统一行距的基线改为按字体真实 `ascent/descent` 计算：
+  `(行高 - (ascent + descent)) / 2 + ascent`，与旧版 CSS 固定行高逐行对齐。
+- **导航「设置」齿轮与「外观」等图标还原**：按旧 SVG 路径离线展开（含圆弧、贝塞尔）后用
+  圆头描边绘制，齿轮、外观调色板与颜色水滴图标与旧版一致。
+- **软件图标（含任务栏）还原**：从高清 PNG logo 按 DPI 面积缩放生成直通 BGRA 的
+  32/16（及高 DPI）HICON，同时设置 `WM_SETICON` 大/小图标与窗口类图标，并在 DPI 变化时重建；
+  标题栏/左栏 logo、托盘图标、exe 资源图标保持原样。
+- **窗口边缘偶发灰边**：创建窗口时设置 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`，
+  去掉 `WS_THICKFRAME` 下 DWM 的 1px 边框。
+- **禁用态变灰与旧版不一致**：按 CSS 组透明度语义新增 `fade_over/overlay` 预混，
+  还原开关、滑条、分段项、磁贴、主题色块、路径按钮、恢复默认按钮、更新按钮的禁用效果，
+  避免逐元素叠 alpha 在重叠处二次混合。
+- **载荷退出待命日志刷屏**：宿主退出后只还原一次并记一条日志，随后静默待命，
+  不再每 200 ms 重复还原和写 `payload.log`。
+
+### Removed
+
+- Tauri 2 / WebView2 依赖与 `crates/wb-ui/ui` 前端源码、前端构建链（Node/npm/vitest）。
+- C++ 注入载荷源码 `payload/ShadeBarTap.cpp`、`payload/GlomTap.cpp`、`ShadeBarIpc.h` 与 `.def`。
+- 前端 `npm test` 不再是门禁；界面契约改由 `crates/wb-ui` 的 Rust 单测覆盖。
+
+### Upgrade notes
+
+- 无配置/数据迁移：可直接覆盖安装或替换便携版 exe。
+- 安装版沿用 `-x64-setup.exe` 自动更新；1.13.2 及更早的安装版仍需手动装一次 1.13.5 或更新版。
+
 ## [1.13.5] - 2026-12-15
 
 ### Changed

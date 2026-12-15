@@ -2,7 +2,7 @@
 
 - 状态：已采纳（2026-12-15，用户拍板）
 - 取代：[ADR-0001](0001-adopt-tauri-webview2.md)（Tauri 2 + React / WebView2）
-- 影响版本：基线 1.13.5 上的未发布改动（本轮待验收）
+- 影响版本：1.14.0（2026-12-15 用户验收通过并随该版本发布）
 
 ## 背景
 
@@ -37,7 +37,7 @@
 | 项 | Tauri + WebView2 | 原生 Rust UI |
 |---|---|---|
 | 后台常驻内存 | WebView2 多进程常驻，实测约 488 MB | 进程内绘制，窗口隐藏后仅进程自身内存（实测见 `progress.md`） |
-| 运行时语言 | Rust + TS/HTML/CSS/JS（构建另有 Node） | 仅 Rust（C++ 载荷在后续组迁移） |
+| 运行时语言 | Rust + TS/HTML/CSS/JS（构建另有 Node） | 仅 Rust（1.14.0 起 C++ 载荷也已迁移为 Rust cdylib） |
 | 界面改动成本 | 改 TSX/CSS 后重建前端 | 改 Rust 后重编 |
 | 可测试性 | vitest 契约测试（依赖 Node） | `cargo test` 内的布局 / 主题 / 命令单测 |
 | 已知取舍 | 浏览器排版能力强 | 自绘排版、IME 输入只能靠原生 EDIT 子窗口承载搜索框 |
@@ -54,3 +54,4 @@
 - `wb-ui` 依赖 `windows = "=0.58.0"`（Win32 / Direct2D / DirectWrite / DWM）与 `png`。
 - 前端目录已物理删除；`npm test` 不再是提交前门禁，界面契约由 `wb-ui` 的 Rust 单测覆盖。
 - 历史 ADR-0001 保留原文，仅作决策记录；当前实现以本 ADR 为准。
+- 1.14.0 实测结果见 `CHANGELOG.md` 与 `progress.md` §8C：后台工作集约 455.8 MB → 73.8 MB，后台进程 7 → 1。
