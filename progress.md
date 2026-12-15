@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.14.0 已发布；开关滑块按用户要求改为 15px / 内缩 4px，未升版，待用户验收）。
+> 最后更新：2026-12-15（v1.14.1 已验收，收尾中：开关滑块统一为 15px / 内缩 4px；版本号与文档已更新）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -9,18 +9,18 @@
 
 - 仓库：`Yi-One1/BarWright`（**公开**，MIT 协议不可变）；栏匠与随影自 1.7.0 起共用版本号、
   同一 tag、同一个 Release。
-- 版本：**1.14.0**（MINOR，运行时全 Rust：窗口层改原生 Win32 + Direct2D/DirectWrite，
-  注入载荷改 Rust cdylib，后台内存约 -84%、exe 体积约 -68%；界面、交互、配置结构不变）。
-  **2026-12-15 已通过用户验收并发布**：tag `v1.14.0`，
-  Release：<https://github.com/Yi-One1/BarWright/releases/tag/v1.14.0>（GitHub `latest`），
-  文案见 `docs/release-notes-v1.14.0.md`；上一个已发布版本是 1.13.5。
+- 版本：**1.14.1**（PATCH，开关滑块由 17px / 内缩 3px 统一为 **15px / 内缩 4px**；
+  轨道 40×23 与位移 17px 不变；功能、配置结构不变）。
+  **2026-12-15 已通过用户验收，按 `收尾.md` 执行收尾**：tag `v1.14.1`，
+  Release 文案见 `docs/release-notes-v1.14.1.md`；上一个已发布版本是 1.14.0
+  （<https://github.com/Yi-One1/BarWright/releases/tag/v1.14.0>）。
 - 测试基线（2026-12-15 实测，原生窗口改造后）：
   - `cargo test --release --workspace` = **456 passed / 0 failed / 1 ignored**（单元 452 + doctest 4；其中 `wb-ui` 原生界面/模型/图标/开关几何 57 项、`shadebar-inject` 载荷 10 项；`cargo test -p shadebar-inject --profile release-inject` 另有 10 项）
   - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
   - `python tools/check_author_name.py` = 通过（署名统一检查）
-- 本轮「运行时全 Rust + 后台性能优化」三组改造与 5 项验收修复已完成并随 1.14.0 发布（§8C、§8D）；
-  上一轮 8B（托盘两项独立设置、记住界面、署名统一、截图）也随本版发布。
-- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.14.0 实跑）；
+- 1.14.0 的「运行时全 Rust + 后台性能优化」与 5 项验收修复已发布（§8C、§8D）；
+  1.14.1 是收尾后视觉微调：开关滑块统一为 15px / 内缩 4px（§8E、§8F）。
+- 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.14.1 实跑）；
   `payload/build.sh` 编译通过；`cargo test --profile release-inject -p shadebar-inject` 10 passed。
 - 环境：Windows 11 26H2 Build 26300.9974；PowerShell 7；NSIS（`makensis`）；Rust stable 1.99.1。
 - 发布资产命名（**1.13.5 起**）：本地 `dist\` 用中文名
@@ -343,7 +343,7 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | 文档 | 用途 |
 |---|---|
 | `README.md` | 面向用户：功能、下载、安装、开发构建 |
-| `CHANGELOG.md` | 版本变更历史（当前 1.14.0） |
+| `CHANGELOG.md` | 版本变更历史（当前 1.14.1） |
 | `PROJECT-DESIGN.md` | **设计记录**：设计系统基准、官方入口与核对日期、例外清单、圆角比例表 |
 | `docs/00-repo-layout.md` | 目录结构、构建命令、版本号来源 |
 | `docs/01-requirements.md` | 需求基线（含已实现/未实现、历次裁定） |
@@ -351,8 +351,8 @@ pwsh -NoProfile -File ".\2. 随影ShadeBar一键启动预览.ps1"
 | `docs/03-recolor-mechanism.md` | 改色机制与真机实测数据（技术向取证） |
 | `docs/04-recolor-guide.md` | **改色说明书（大白话）**：每个区域改什么、怎么判深浅、出问题怎么查 |
 | `docs/05-design-review.md` | 界面设计评审（对照 Windows 官方基准，2026-12-12） |
-| `docs/release-notes-v1.14.0.md` | 本次 GitHub Release 文案 |
-| `docs/release-notes-v1.13.5.md` 及更早 | 历史 Release 文案（只读，不改写） |
+| `docs/release-notes-v1.14.1.md` | 本次 GitHub Release 文案 |
+| `docs/release-notes-v1.14.0.md` 及更早 | 历史 Release 文案（只读，不改写） |
 | `progress.md` | 本文件：接手用进度、决策、待办 |
 
 自检脚本（`tools/`，纯源码文本检查，不跑程序）：
@@ -637,7 +637,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   - `ShadeBar-v1.14.0-x64-setup.exe`：596,361 B，sha256 `ef2e1355...547d`
 - 未生成 `.sha256` 文件；更新器直接读 Release 资产 `digest`。
 
-## 8E. 收尾后调整：开关滑块统一（未升版，待验收）
+## 8E. 开关滑块统一（已验收，随 1.14.1 发布）
 
 - 用户决定：不改 skill 第 6 项，将 BarWright 滑块改为 **15px / 内缩 4px**，与 Barline、PowerHub 及 skill 口径一致。
 - 先改记录：`PROJECT-DESIGN.md` 例外表与测试表登记 40×23、滑块 15px、内缩 4px、位移 17px。
@@ -647,46 +647,65 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   滑块直径 15、内缩 4、位移 17。
 - 验证：`cargo test --release -p wb-ui` 57 passed；`cargo test --release --workspace`
   **456 passed / 0 failed / 1 ignored**（452 单元 + 4 doctest，另有 1 ignored）。
-- 未升版、未改 CHANGELOG / Release、未重新打包；README 截图仍是 v1.13.5 的旧 17px 滑块画面，
-  如需更新截图要另行取得用户授权。
+- 用户验收通过后按收尾流程升 1.14.1 发布（见 §8F）；README 截图未重拍，已在图注注明
+  截图摄于 v1.13.5、v1.14.1 起滑块由 17px 微调为 15px（新截图需另行取得用户授权）。
+
+## 8F. v1.14.1 收尾（2026-12-15）
+
+### 8F.1 版本号与全量测试
+
+- 按 SemVer 2.0.0 升 **PATCH：1.14.0 → 1.14.1**；同步根 `Cargo.toml`、两产品 `Cargo.toml`、
+  `Cargo.lock`、README / docs/00 / Release notes / 单测夹具，`PROJECT-DESIGN.md` 测试数更新为 57。
+- `bash payload/build.sh`：产出 `payload/build/ShadeBarTap.dll`（408,576 B），依赖检查通过。
+- `cargo test --release --workspace`：**456 passed / 0 failed / 1 ignored**
+  （452 单元测试 + 4 doctest passed，另有 1 项 doctest ignored；`wb-ui` 57 项、`shadebar-inject` 10 项）。
+- `cargo test --profile release-inject -p shadebar-inject`：**10 passed**。
+
+### 8F.2 文档与仓库体检
+
+- 已更新：`CHANGELOG.md`（1.14.1）、`README.md`（版本/下载名/图注/测试数）、
+  `docs/release-notes-v1.14.1.md`、`docs/00-repo-layout.md`（当前版本）、
+  `docs/01-requirements.md`（CR-11）、`PROJECT-DESIGN.md`（测试数 57）、本文件。
+- 已检查、无需修改：`docs/02-architecture.md`、`docs/03-recolor-mechanism.md`、`docs/04-recolor-guide.md`、
+  `docs/05-design-review.md`、`docs/spike-*.md`、`docs/qa-report.md`、两份 ADR、历史 Release notes
+  （按「历史文档不改写」保留原文）。
+- 相对链接检查：全仓 Markdown 0 处缺失；`tools/check_release_naming.py`、`tools/check_author_name.py` 均通过。
+- 隐私检查：跟踪文件未发现本机用户名、真实用户目录、Token 或个人邮箱（仅 `update.rs` 测试夹具假路径 `C:\Users\Me`）。
+  仓库体检：无 `.env` / 私钥 / 证书等敏感文件；`scratch/`、`dist/`、`target/`、`AGENTS.md` 等仍被忽略未入库。
+
+### 8F.3 打包与 GitHub Release
+
+- 已把 1.14.0 的四个产物移入 `dist\历史版本\`（历史包共 84 个，全部保留），`dist\` 根目录只放 1.14.1。
+- 两产品 `build.ps1` 五项门禁全绿，FileVersion 1.14.1.0；shadebar verify 产物门禁全绿：
+  - 栏匠 portable zip：675,460 B；setup exe：602,370 B（exe 1,221,632 B）。
+  - 随影 portable zip：669,076 B；setup exe：597,081 B（exe 1,208,832 B）。
+  - 两个 zip 均固定 3 项（exe、`LICENSE.txt`、`使用说明.txt`）；解压后 `--version` 分别输出
+    `栏匠 BarWright v1.14.1` / `随影 ShadeBar v1.14.1`。
+- 待推送 tag、上传 GitHub Release 后补记资产 digest 与链接。
 
 ## 9. 交接：下一步与阻塞项
 
-**已完成（本版）**：v1.14.0 已验收并发布——版本升 1.14.0，全量测试、release-inject 测试通过；
-文档口径与 Release notes 已更新，隐私与仓库体检通过；两产品打包门禁全绿，tag `v1.14.0` 已推送，
-GitHub Release 已发布且 4 个资产 digest 与本地一致；第 8C 三组改造与 5 项验收修复已随本版发布。
-1.13.5 及更早历史发布件保留在 `dist\历史版本\`（共 80 个文件，全部保留）。
+**已完成（本版）**：v1.14.1 收尾——开关滑块 15px / 内缩 4px 已验收，版本升 1.14.1，
+全量测试与 release-inject 测试通过，文档与 Release notes 已更新；两产品打包门禁全绿，待 tag 与 GitHub Release。
 
-**后续收尾（2026-12-15，用户确认后完成）**
+**待本次收尾完成**
 
-1. **清理文件（已按确认执行）**：删除 `scratch/`（46 文件，约 1.1 MB）、`dist/verify/`
-   （verify exe 1.3 MB）、`dist/release-upload/`（4 个上传副本，2.5 MB）、`%TEMP%` 下本项目
-   临时截图 / 旧安装包 / 空目录共 21 项（约 4.4 MB）；`target/`、`payload/build/`、`dist/`
-   当前 4 个包与 `dist\历史版本\` 80 个历史包全部保留。
-2. **更新 skill（已按用户选择修改 1/3/4/7 项）**：`win11-desktop-ui-standards` 的 `SKILL.md`
-   补技术栈适用范围（Web 与原生自绘）、原生自绘等价验证、发布/更新口径（`-x64-portable.zip`、
-   ASCII 资产名、仅读 Release digest）；`SKILL.reactive.json` 同步描述与关键词。
-   未改开关尺寸条目（第 6 点）。
-3. **开关尺寸调查（只读，待用户决定是否统一）**：
-   - Barline（WebView CSS）：轨道 40×23，滑块 15px、内缩 4px、位移 17px。
-   - PowerHub（原生绘制）：轨道 40×23，滑块 15px（半径 7.5）、内缩 4px、位移 17px。
-   - BarWright（原生绘制 + 旧 CSS）：轨道 40×23，滑块 17px、内缩 3px、位移 17px；
-     该差异在本轮原生重写前的旧 CSS 已存在并在 `PROJECT-DESIGN.md` 登记，不是 1.14.0 引入。
-   - 用户暂不改 skill 第 6 点，等其决定三个项目如何统一。
+1. 打包两产品 1.14.1（`dist\` 根目录只留当前版本，1.14.0 移入 `dist\历史版本\` 且全部保留）。
+2. 新建 tag `v1.14.1` 并发布 GitHub Release（4 个英文名资产，核对 digest）。
+3. 清理文件（本次收尾产生的 `dist/verify/`、`dist/release-upload/` 与临时文件）先列清单，等用户确认后再删。
 
 **未完成待办**
 
 1. **A-04 / A-05**：开机自启的重启电脑登录复验（需用户真机操作）。
-2. **1.13.5 → 1.14.0 自动更新**：发布后真机复验 1.13.5 安装版认 `-x64-setup.exe` 升到 1.14.0 的路径。
-3. **开关滑块调整待验收**：BarWright 已改为 15px / 内缩 4px（§8E），未升版；用户验收后才决定是否纳入下一版。
-4. 以后每次发版仍要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
+2. **1.14.x 自动更新**：发布后真机复验安装版经 `-x64-setup.exe` 升级到 1.14.1 的路径。
+3. 以后每次发版仍要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **下一步**
 
-1. 用户真机验收 1.14.0 安装版自动更新与开机自启。
-2. 等用户验收开关滑块调整；通过后再按流程安排升版/发布，不抢先改版本号。
+1. 完成本次 1.14.1 打包、tag、Release 与清理确认。
+2. 用户真机验收自动更新与开机自启。
 3. 下一轮改动前先读本文件 §3 关键决策与 `PROJECT-DESIGN.md` 例外清单。
 
 **阻塞项**
 
-- 当前无（清理与 skill 待用户决定，不阻塞开发）。
+- 当前无。

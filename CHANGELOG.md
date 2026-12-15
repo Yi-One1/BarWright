@@ -8,6 +8,24 @@ exe VERSIONINFO。任一产品有变更，两个产品一起按最高影响级�
 workspace 版本只覆盖内部库，同样随家族版本同步。
 1.7.0 之前的栏匠条目见文末「栏匠 BarWright」一节。
 
+## [1.14.1] - 2026-12-15
+
+本版为 PATCH：**只调整开关滑块尺寸，功能、界面布局与配置结构都不变，不需要迁移**。
+
+### Changed
+
+- **开关滑块统一为 15px、内缩 4px**：轨道仍为 40×23，滑块位移仍为 17px（原为滑块 17px、内缩 3px）。
+  与同系列 Barline、PowerHub 及 `win11-desktop-ui-standards` 的默认口径一致。
+
+### Added
+
+- `native/layout.rs` 新增 `switch_geometry_is_40x23_with_15px_knob_and_4px_inset`，锁住轨道 40×23、
+  滑块 15px、内缩 4px、位移 17px；`wb-ui` 57 项，全 workspace 456 passed / 1 ignored。
+
+### Upgrade notes
+
+- 无配置/数据迁移：可直接覆盖安装或替换便携版 exe。
+
 ## [1.14.0] - 2026-12-15
 
 本版为 MINOR：**运行时改为纯 Rust**——窗口层从 Tauri/WebView2 改为原生 Win32 + Direct2D，

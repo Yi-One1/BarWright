@@ -1621,7 +1621,7 @@ mod tests {
             ],
         )];
         assemble(
-            ProductInfo { name: String::from("栏匠 BarWright"), version: String::from("1.14.0"), data_dir: String::from(r"C:\Data") },
+            ProductInfo { name: String::from("栏匠 BarWright"), version: String::from("1.14.1"), data_dir: String::from(r"C:\Data") },
             Capabilities { taskbar: true, color: true, appearance: true, app: true, about: true },
             vec![
                 SectionContent::new(SectionId::Taskbar, groups.clone()),
