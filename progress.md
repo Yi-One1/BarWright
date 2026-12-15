@@ -518,8 +518,29 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 版本：按 `收尾.md` 升 **1.15.0**（MINOR；必须高于已发布的 1.14.1，且相对 1.13.5 带托盘新设置）。
 - `build.ps1` 的便携 zip 生成改用 .NET `ZipFile`（本机便携 PowerShell 7.7.0 的
   `Compress-Archive` 模块签名校验会失败；zip 内容与三项校验逻辑不变）。
-- 发布：tag `v1.15.0`，Release 见 `docs/release-notes-v1.15.0.md`；
-  1.14.1 四个安装包已移入 `dist\历史版本\`（现 88 个文件），`dist\` 根目录保留 1.15.0 四个包。
+- 发布：tag `v1.15.0` 已推送，Release 已发布并成为 GitHub `latest`：
+  <https://github.com/Yi-One1/BarWright/releases/tag/v1.15.0>，
+  文案见 `docs/release-notes-v1.15.0.md`；1.14.0 / 1.14.1 的 tag 与 Release 保留未删。
+- 资产校验（Release digest 与本地 sha256 一致，仅挂 4 个英文名资产）：
+
+| 资产 | 大小 | SHA-256 |
+|---|---:|---|
+| `BarWright-v1.15.0-x64-portable.zip` | 1,908,233 B | `0e7e7575…f0b3bb` |
+| `BarWright-v1.15.0-x64-setup.exe` | 1,532,610 B | `1ceeffb8…2ad3f7` |
+| `ShadeBar-v1.15.0-x64-portable.zip` | 1,901,779 B | `0a10a3af…91da88` |
+| `ShadeBar-v1.15.0-x64-setup.exe` | 1,526,156 B | `746391d8…359b1f` |
+
+- 测试与门禁：`cargo test --release --workspace` 442 passed / 0 failed / 1 ignored；
+  `cargo test --profile release-inject -p shadebar-inject` 10 passed；`npm test` 45 passed / 6 文件；
+  两产品 `build.ps1` formal / verify 五项门禁全绿，程序 FileVersion 1.15.0.0；
+  两个便携 zip 解压后 `--version` 均为 v1.15.0。
+- 文档检查：README / CHANGELOG / progress / `docs/00-repo-layout.md` / `docs/release-notes-v1.15.0.md`
+  已更新；`PROJECT-DESIGN.md`、`CONTEXT.md`、`docs/01-05`、历史 Release notes 等已检查、无需修改；
+  活跃 Markdown 相对链接 0 处缺失。隐私检查：跟踪文件未发现真实用户名、个人路径、邮箱、Token；
+  `evidence/` 历史日志使用 `<user>` 占位，`update.rs` 测试用例使用 `C:\Users\Me\...` 假路径。
+  截图仍为 1.13.5 的 Tauri 界面，与本版一致，未新拍截图。
+- 历史与临时文件：1.14.1 四个安装包已移入 `dist\历史版本\`（现 88 个文件），
+  `dist\` 根目录只剩 1.15.0 四个包；清理清单见 §9，等用户确认后再删。
 - 说明：skill `win11-desktop-ui-standards` 中与原生自绘相关的改动（§0 适用范围、§11 构建条件、
   §11.0 原生验证段、frontmatter/关键词）已撤回；自动更新资产口径条目保留。
 
@@ -533,8 +554,16 @@ A-27 已按决策 14 对齐关闭，不再是待办）；发布后真机复验 1
 
 **下一步**
 
-1. 清理清单待发布完成后列出，等用户确认后再删除；保留构建缓存、`dist\` 当前版本与 `dist\历史版本\` 全部包。
-2. 发布后真机复验 1.13.5 / 1.14.x 客户端认 `-x64-setup.exe` 升到 1.15.0 的路径。
+1. **清理（待用户确认）**：建议删除以下项目内可再生成的临时文件（共约 19.7 MB）：
+   - `dist\verify\`：`随影ShadeBar-v1.14.1-verify.exe`（1,324,032 B）、
+     `随影ShadeBar-v1.15.0-verify.exe`（3,965,440 B），共 5,289,472 B；
+   - `dist\release-upload\`：8 个英文名上传副本（1.14.1 四个 + 1.15.0 四个），共 9,412,765 B，已上传完成；
+   - `%TEMP%\barwright-update-1.14.0\`（空目录）、`%TEMP%\barwright-update-1.14.1\`（空目录）、
+     `%TEMP%\barwright-update-22604-1797331474.exe`（1,221,632 B）、
+     `%TEMP%\barwright-update-37152-1797330845.exe`（3,767,296 B）。
+   确认后只删以上条目；保留 `target\`、`payload\build\`、`crates\wb-ui\ui\node_modules\`（68,016,001 B，
+   本机前端测试依赖缓存）、`dist\` 当前 1.15.0 四个包与 `dist\历史版本\` 全部 88 个包。
+2. 发布后真机复验 1.13.5 / 1.14.x 安装版认 `-x64-setup.exe` 自动更新到 1.15.0 的路径。
 3. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **阻塞项**
