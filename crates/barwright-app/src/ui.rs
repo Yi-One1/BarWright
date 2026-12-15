@@ -230,16 +230,16 @@ impl Runtime {
             Key::Autostart => {
                 // 先把注册表改成功，再记"用户意愿"：写失败时开关必须留在原位，
                 // 不能出现"界面开着、开机却不启动"的假象。
-                if on == self.settings.autostart {
+                if on == self.settings.app.autostart {
                     return Ok(());
                 }
                 autostart::apply(on)?;
-                self.settings.autostart = on;
+                self.settings.app.autostart = on;
                 self.persist("开机自启动", on);
             }
             Key::StartMinimized => {
-                if on != self.settings.start_minimized {
-                    self.settings.start_minimized = on;
+                if on != self.settings.app.start_minimized {
+                    self.settings.app.start_minimized = on;
                     self.persist("启动时最小化", on);
                 }
             }
@@ -323,8 +323,8 @@ impl Runtime {
         if key == CLOSE_ACTION_KEY {
             let next = settings::CloseAction::from_key(choice)
                 .ok_or_else(|| format!("关窗行为没有「{choice}」这个选项"))?;
-            if self.settings.close_action != next {
-                self.settings.close_action = next;
+            if self.settings.app.close_action != next.index() {
+                self.settings.app.close_action = next.index();
                 self.note("配置", &format!("关闭窗口时 → {}，已保存", next.label()));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
@@ -335,8 +335,8 @@ impl Runtime {
         if key == ACCENT_KEY {
             let index = settings::accent_index(choice)
                 .ok_or_else(|| format!("强调色没有「{choice}」这个选项"))?;
-            if self.settings.accent != index {
-                self.settings.accent = index;
+            if self.settings.appearance.accent != index {
+                self.settings.appearance.accent = index;
                 let label = settings::Accent::from_index(index).label();
                 self.note("配置", &format!("强调色 → {label}，已保存"));
                 self.config_version = self.config_version.saturating_add(1);
@@ -348,8 +348,8 @@ impl Runtime {
         if key == THEME_KEY {
             let index = settings::theme_index(choice)
                 .ok_or_else(|| format!("主题没有「{choice}」这个选项"))?;
-            if self.settings.theme != index {
-                self.settings.theme = index;
+            if self.settings.appearance.theme != index {
+                self.settings.appearance.theme = index;
                 let label = settings::ThemeChoice::from_index(index).label();
                 self.note("配置", &format!("主题 → {label}，已保存"));
                 self.config_version = self.config_version.saturating_add(1);
@@ -362,12 +362,12 @@ impl Runtime {
             let next = settings::TrayAction::from_key(choice)
                 .ok_or_else(|| format!("托盘左键动作没有「{choice}」这个选项"))?;
             let (field, title) = if key == TRAY_SINGLE_KEY {
-                (&mut self.settings.tray_single, "左键单击托盘图标")
+                (&mut self.settings.app.tray_single, "左键单击托盘图标")
             } else {
-                (&mut self.settings.tray_double, "左键双击托盘图标")
+                (&mut self.settings.app.tray_double, "左键双击托盘图标")
             };
-            if *field != next {
-                *field = next;
+            if *field != next.index() {
+                *field = next.index();
                 self.note("配置", &format!("{title} → {}，已保存", next.label()));
                 self.config_version = self.config_version.saturating_add(1);
                 self.save_quietly();
@@ -399,16 +399,17 @@ impl Runtime {
     /// 窗口点关闭按钮时该怎么做。
     #[must_use]
     pub fn close_action(&self) -> WindowClose {
-        match self.settings.close_action {
-            settings::CloseAction::HideToTray => WindowClose::Hide,
-            settings::CloseAction::Quit => WindowClose::Quit,
+        if self.settings.app.close_action == settings::CloseAction::Quit.index() {
+            WindowClose::Quit
+        } else {
+            WindowClose::Hide
         }
     }
 
     /// 启动时是否只进托盘、不打开窗口。
     #[must_use]
     pub fn start_minimized(&self) -> bool {
-        self.settings.start_minimized
+        self.settings.app.start_minimized
     }
 
     /// 更新状态的窗口形态。
@@ -457,7 +458,7 @@ impl Runtime {
     ///
     /// 「关于」没有可恢复的设置；或恢复任务栏开关时功能当前不可用；或注册表写入失败。
     pub fn reset_section(&mut self, section: SectionId) -> Result<(), String> {
-        let defaults = settings::Settings::default();
+        let defaults = settings::defaults();
         match section {
             SectionId::Taskbar => {
                 if !self.ready() {
@@ -467,9 +468,9 @@ impl Runtime {
                         GlomFeature.availability().describe()
                     ));
                 }
-                self.settings.unmerge = defaults.unmerge;
-                self.settings.hide_labels = defaults.hide_labels;
-                self.apply_merge(!self.settings.unmerge);
+                self.settings.taskbar.unmerge = defaults.taskbar.unmerge;
+                self.settings.taskbar.hide_labels = defaults.taskbar.hide_labels;
+                self.apply_merge(!self.settings.taskbar.unmerge);
                 self.apply_color();
             }
             SectionId::Color => {
@@ -477,19 +478,19 @@ impl Runtime {
                 self.apply_color();
             }
             SectionId::Appearance => {
-                self.settings.accent = defaults.accent;
-                self.settings.theme = defaults.theme;
+                self.settings.appearance.accent = defaults.appearance.accent;
+                self.settings.appearance.theme = defaults.appearance.theme;
             }
             SectionId::App => {
                 // 自启默认是「开」：恢复默认要把注册表也改过来。
-                if self.settings.autostart != defaults.autostart {
-                    autostart::apply(defaults.autostart)?;
+                if self.settings.app.autostart != defaults.app.autostart {
+                    autostart::apply(defaults.app.autostart)?;
                 }
-                self.settings.autostart = defaults.autostart;
-                self.settings.start_minimized = defaults.start_minimized;
-                self.settings.close_action = defaults.close_action;
-                self.settings.tray_single = defaults.tray_single;
-                self.settings.tray_double = defaults.tray_double;
+                self.settings.app.autostart = defaults.app.autostart;
+                self.settings.app.start_minimized = defaults.app.start_minimized;
+                self.settings.app.close_action = defaults.app.close_action;
+                self.settings.app.tray_single = defaults.app.tray_single;
+                self.settings.app.tray_double = defaults.app.tray_double;
             }
             SectionId::About => {
                 return Err(String::from("「关于」没有可恢复的默认设置"));
@@ -526,7 +527,7 @@ impl Runtime {
     /// 启停条件也是同一条（着色开或标签开）。
     pub fn sync_from_settings(&mut self) {
         if self.ready() {
-            self.apply_merge(!self.settings.unmerge);
+            self.apply_merge(!self.settings.taskbar.unmerge);
         }
         self.apply_color();
     }
@@ -536,7 +537,7 @@ impl Runtime {
     /// 着色服务自己会重连载荷，这里只要把配置再推一遍。
     pub fn reapply_enabled(&mut self) {
         if self.ready() {
-            self.apply_merge(!self.settings.unmerge);
+            self.apply_merge(!self.settings.taskbar.unmerge);
         }
         self.apply_color();
     }
@@ -559,7 +560,7 @@ impl Runtime {
         let mut cfg = self.settings.color.to_runtime_cfg();
         // 隐藏标签与着色共用同一个载荷，所以"要不要服务"是两者的或：
         // 着色关着、只开标签时也要跑，否则没人去写 Visibility。
-        cfg.hide_labels = self.settings.hide_labels;
+        cfg.hide_labels = self.settings.taskbar.hide_labels;
         let needed = cfg.enabled || cfg.hide_labels;
         if !needed {
             self.stop_color("两个开关都关闭");
@@ -638,7 +639,7 @@ impl Runtime {
         let Some(path) = self.config_path.clone() else {
             return; // 单测：不碰真实配置。
         };
-        if let Err(e) = settings::save(&path, self.config_version, self.settings) {
+        if let Err(e) = settings::save(&path, self.config_version, &self.settings) {
             self.note("配置", &format!("保存失败：{e}"));
         }
     }
@@ -649,7 +650,7 @@ impl Runtime {
             return; // 单测：不碰真实配置。
         };
         let state = if on { "开" } else { "关" };
-        match settings::save(&path, self.config_version, self.settings) {
+        match settings::save(&path, self.config_version, &self.settings) {
             Ok(()) => self.note("配置", &format!("{what} → {state}，已保存")),
             Err(e) => self.note("配置", &format!("{what} → {state}，保存失败：{e}")),
         }
@@ -687,9 +688,9 @@ fn apply_to_settings(
 ) -> Option<settings::Settings> {
     let mut next = current;
     match key {
-        Key::Merge => next.unmerge = !on,
-        Key::HideLabels => next.hide_labels = on,
-        Key::Autostart => next.autostart = on,
+        Key::Merge => next.taskbar.unmerge = !on,
+        Key::HideLabels => next.taskbar.hide_labels = on,
+        Key::Autostart => next.app.autostart = on,
         // 「启动时最小化」由 `set_key` 自己处理（不在通用映射里）。
         Key::StartMinimized => return None,
         // 「图标边框」由 `set_key` 自己处理（它有自己的 getter/setter）。
@@ -1026,30 +1027,24 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
     // 软件设置：通用（启动与关闭）与外观（主题色）。它们与功能开关在同一个
     // 模型里，由前端按页面分组显示——同一个窗口，不另开进程/窗口。
     let app = vec![app_settings::app_group(&AppValues {
-        autostart: rt.settings.autostart,
-        start_minimized: rt.settings.start_minimized,
-        close_action: rt.settings.close_action,
-        tray_single: rt.settings.tray_single,
-        tray_double: rt.settings.tray_double,
+        autostart: rt.settings.app.autostart,
+        start_minimized: rt.settings.app.start_minimized,
+        close_action: settings::CloseAction::from_index(rt.settings.app.close_action),
+        tray_single: settings::TrayAction::from_index(rt.settings.app.tray_single),
+        tray_double: settings::TrayAction::from_index(rt.settings.app.tray_double),
         data_dir: display_data_dir(),
     })];
     let appearance = vec![app_settings::appearance_group(&AppearanceValues {
-        theme: settings::ThemeChoice::from_index(rt.settings.theme),
-        accent: settings::Accent::from_index(rt.settings.accent),
+        theme: settings::ThemeChoice::from_index(rt.settings.appearance.theme),
+        accent: settings::Accent::from_index(rt.settings.appearance.accent),
     })];
 
     // 各节是否已等于默认值：只比较"恢复默认"会动的项（数据目录不参与）。
-    let defaults = settings::Settings::default();
-    let at_taskbar =
-        rt.settings.unmerge == defaults.unmerge && rt.settings.hide_labels == defaults.hide_labels;
+    let defaults = settings::defaults();
+    let at_taskbar = rt.settings.taskbar == defaults.taskbar;
     let at_color = rt.settings.color == defaults.color;
-    let at_app = rt.settings.autostart == defaults.autostart
-        && rt.settings.start_minimized == defaults.start_minimized
-        && rt.settings.close_action == defaults.close_action
-        && rt.settings.tray_single == defaults.tray_single
-        && rt.settings.tray_double == defaults.tray_double;
-    let at_appearance =
-        rt.settings.accent == defaults.accent && rt.settings.theme == defaults.theme;
+    let at_app = rt.settings.app == defaults.app;
+    let at_appearance = rt.settings.appearance == defaults.appearance;
 
     assemble(
         product_info(rt),
@@ -1067,8 +1062,8 @@ pub fn build_model_with(rt: &Runtime, availability: Availability) -> Model {
             SectionContent::new(SectionId::Appearance, appearance).at_defaults(at_appearance),
         ],
     )
-    .with_accent(settings::accent_key(rt.settings.accent))
-    .with_theme(settings::theme_key(rt.settings.theme))
+    .with_accent(settings::accent_key(rt.settings.appearance.accent))
+    .with_theme(settings::theme_key(rt.settings.appearance.theme))
 }
 
 /// 窗口唯一的一份产品信息。
@@ -1087,13 +1082,13 @@ fn glom_rows(rt: &Runtime, availability: Availability) -> Vec<Row> {
         (
             Key::Merge,
             "合并任务栏图标",
-            !rt.settings.unmerge,
+            !rt.settings.taskbar.unmerge,
             "打开后同一程序的窗口折叠成一个图标；关闭则逐个排开。",
         ),
         (
             Key::HideLabels,
             "隐藏标签",
-            rt.settings.hide_labels,
+            rt.settings.taskbar.hide_labels,
             "只留图标，去掉按钮上的文字。",
         ),
     ];
@@ -1162,8 +1157,12 @@ fn choice(rt: &Runtime, key: &str) -> Field {
 
 /// 图标背景总开关（追加项，不属于 [`ColorSwitch`]，避免旧配置下标漂移）。
 fn bg_toggle(rt: &Runtime) -> Toggle {
-    Toggle::new(ItemId::new("color.bg-on"), "图标背景", rt.settings.color.bg_on())
-        .with_hint("控制图标背景·默认/悬停/选中/通知四种底色；关闭时完全使用系统原样。")
+    Toggle::new(
+        ItemId::new("color.bg-on"),
+        "图标背景",
+        rt.settings.color.bg_on(),
+    )
+    .with_hint("控制图标背景·默认/悬停/选中/通知四种底色；关闭时完全使用系统原样。")
 }
 
 /// 图标边框总开关（追加项，不属于 [`ColorSwitch`]，避免旧配置下标漂移）。
@@ -1210,12 +1209,15 @@ mod tests {
     use wb_ui::Control;
 
     fn runtime(unmerge: bool, hide_labels: bool) -> Runtime {
+        let defaults = settings::defaults();
         let mut rt = Runtime::new(
             &BARWRIGHT,
             settings::Settings {
-                unmerge,
-                hide_labels,
-                ..settings::Settings::default()
+                taskbar: settings::Taskbar {
+                    unmerge,
+                    hide_labels,
+                },
+                ..defaults
             },
         );
         // 单测绝不能写用户的真实配置。
@@ -1476,7 +1478,10 @@ mod tests {
             }
             if let Some(alpha) = &pair.alpha {
                 assert!(
-                    alpha.enabled_when.iter().any(|d| d.as_str() == "color.bg-on"),
+                    alpha
+                        .enabled_when
+                        .iter()
+                        .any(|d| d.as_str() == "color.bg-on"),
                     "{} 必须在图标背景关闭时禁用",
                     alpha.id
                 );
@@ -1581,26 +1586,20 @@ mod tests {
 
         // 改一个、落盘、再读回来。
         assert_eq!(settings::accent_index("purple"), Some(3));
-        let changed = settings::Settings {
-            accent: settings::accent_index("purple").expect("紫"),
-            ..settings::Settings::default()
-        };
-        assert_eq!(
-            settings::Settings::from_values(&changed.to_values()),
-            changed,
-            "主题色必须能原样往返"
-        );
-        assert_eq!(settings::accent_key(changed.accent), "purple");
+        let mut changed = settings::defaults();
+        changed.appearance.accent = settings::accent_index("purple").expect("紫");
+        assert_eq!(settings::accent_key(changed.appearance.accent), "purple");
     }
 
     /// 老配置（没有主题色这一项）读进来取橙，不当成损坏。
     #[test]
     fn legacy_config_without_accent_uses_orange() {
-        let legacy = settings::Settings::default().to_values();
-        let short = &legacy[..settings::ITEM_ACCENT];
-        let parsed = settings::Settings::from_values(short);
-        assert_eq!(settings::accent_key(parsed.accent), "orange");
-        assert_eq!(settings::theme_key(parsed.theme), "follow");
+        let mut legacy = vec![0; settings::ITEM_ACCENT];
+        legacy[settings::ITEM_UNMERGE] = 1;
+        legacy[settings::ITEM_HIDE_LABELS] = 1;
+        let parsed = settings::migrate(&legacy);
+        assert_eq!(settings::accent_key(parsed.appearance.accent), "orange");
+        assert_eq!(settings::theme_key(parsed.appearance.theme), "follow");
     }
 
     /// 「主题」默认跟随系统、四个选项齐全、改完能读回。
@@ -1623,7 +1622,7 @@ mod tests {
         rt.set_choice(&ItemId::new(THEME_KEY), "dark")
             .expect("深色");
         assert_eq!(
-            rt.settings.theme,
+            rt.settings.appearance.theme,
             settings::theme_index("dark").expect("深色")
         );
         assert_eq!(build_model(&rt).theme, "dark");
@@ -1637,7 +1636,7 @@ mod tests {
             .set_choice(&ItemId::new(THEME_KEY), "sepia")
             .expect_err("未知主题必须被拒绝");
         assert!(err.contains("主题"), "错误要说清楚：{err}");
-        assert_eq!(rt.settings.theme, 0);
+        assert_eq!(rt.settings.appearance.theme, 0);
     }
 
     /// 定一个未知的强调色必须被拒绝，且不改配置。
@@ -1648,7 +1647,7 @@ mod tests {
             .set_choice(&ItemId::new(ACCENT_KEY), "chartreuse")
             .expect_err("未知强调色必须被拒绝");
         assert!(err.contains("强调色"), "错误要说清楚：{err}");
-        assert_eq!(rt.settings.accent, 0, "被拒绝的命令不得改配置");
+        assert_eq!(rt.settings.appearance.accent, 0, "被拒绝的命令不得改配置");
         assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
     }
 
@@ -1752,38 +1751,65 @@ mod tests {
         assert_eq!(rt.close_action(), WindowClose::Hide);
         rt.set_choice(&ItemId::new(CLOSE_ACTION_KEY), "quit")
             .expect("退出程序是合法选项");
-        assert_eq!(rt.settings.close_action, settings::CloseAction::Quit);
+        assert_eq!(
+            rt.settings.app.close_action,
+            settings::CloseAction::Quit.index()
+        );
         assert_eq!(rt.close_action(), WindowClose::Quit);
 
         let err = rt
             .set_choice(&ItemId::new(CLOSE_ACTION_KEY), "nope")
             .expect_err("未知行为必须被拒绝");
         assert!(err.contains("关窗行为"), "错误要说清楚：{err}");
-        assert_eq!(rt.settings.close_action, settings::CloseAction::Quit);
+        assert_eq!(
+            rt.settings.app.close_action,
+            settings::CloseAction::Quit.index()
+        );
     }
 
     /// 左键单击 / 双击托盘图标两项独立落盘，默认单击无操作、双击打开软件界面。
     #[test]
     fn tray_click_choices_map_to_two_independent_settings() {
         let mut rt = runtime(false, false);
-        assert_eq!(rt.settings.tray_single, settings::TrayAction::None);
-        assert_eq!(rt.settings.tray_double, settings::TrayAction::Open);
+        assert_eq!(
+            rt.settings.app.tray_single,
+            settings::TrayAction::None.index()
+        );
+        assert_eq!(
+            rt.settings.app.tray_double,
+            settings::TrayAction::Open.index()
+        );
 
         rt.set_choice(&ItemId::new(TRAY_SINGLE_KEY), "open")
             .expect("打开软件界面是合法选项");
-        assert_eq!(rt.settings.tray_single, settings::TrayAction::Open);
-        assert_eq!(rt.settings.tray_double, settings::TrayAction::Open);
+        assert_eq!(
+            rt.settings.app.tray_single,
+            settings::TrayAction::Open.index()
+        );
+        assert_eq!(
+            rt.settings.app.tray_double,
+            settings::TrayAction::Open.index()
+        );
 
         rt.set_choice(&ItemId::new(TRAY_DOUBLE_KEY), "none")
             .expect("无操作是合法选项");
-        assert_eq!(rt.settings.tray_single, settings::TrayAction::Open);
-        assert_eq!(rt.settings.tray_double, settings::TrayAction::None);
+        assert_eq!(
+            rt.settings.app.tray_single,
+            settings::TrayAction::Open.index()
+        );
+        assert_eq!(
+            rt.settings.app.tray_double,
+            settings::TrayAction::None.index()
+        );
 
         let err = rt
             .set_choice(&ItemId::new(TRAY_SINGLE_KEY), "single")
             .expect_err("旧选项键不再合法");
         assert!(err.contains("左键单击托盘图标") || err.contains("托盘左键动作"));
-        assert_eq!(rt.settings.tray_single, settings::TrayAction::Open);
+        assert_eq!(
+            rt.settings.app.tray_single,
+            settings::TrayAction::Open.index()
+        );
 
         let model = build_model_with(&rt, Availability::Ready);
         let single = model
@@ -1834,43 +1860,46 @@ mod tests {
     #[test]
     fn reset_section_only_touches_its_own_section() {
         let mut rt = runtime(false, false);
-        rt.settings.accent = 3;
-        rt.settings.theme = 2;
-        rt.settings.close_action = settings::CloseAction::Quit;
-        rt.settings.autostart = true;
-        rt.settings.tray_single = settings::TrayAction::Open;
-        rt.settings.tray_double = settings::TrayAction::None;
+        rt.settings.appearance.accent = 3;
+        rt.settings.appearance.theme = 2;
+        rt.settings.app.close_action = settings::CloseAction::Quit.index();
+        rt.settings.app.autostart = true;
+        rt.settings.app.tray_single = settings::TrayAction::Open.index();
+        rt.settings.app.tray_double = settings::TrayAction::None.index();
 
         rt.reset_section(SectionId::Appearance)
             .expect("外观可恢复默认");
-        assert_eq!(rt.settings.accent, 0, "外观恢复成默认橙");
-        assert_eq!(rt.settings.theme, 0, "明暗恢复成跟随系统");
+        assert_eq!(rt.settings.appearance.accent, 0, "外观恢复成默认橙");
+        assert_eq!(rt.settings.appearance.theme, 0, "明暗恢复成跟随系统");
         assert_eq!(
-            rt.settings.close_action,
-            settings::CloseAction::Quit,
+            rt.settings.app.close_action,
+            settings::CloseAction::Quit.index(),
             "恢复外观不许碰通用"
         );
 
         rt.reset_section(SectionId::App).expect("通用可恢复默认");
         assert_eq!(
-            rt.settings.close_action,
-            settings::CloseAction::HideToTray,
+            rt.settings.app.close_action,
+            settings::CloseAction::HideToTray.index(),
             "通用恢复默认关窗行为"
         );
-        assert!(rt.settings.autostart, "通用恢复默认开启开机自启动");
-        assert!(rt.settings.start_minimized, "通用恢复默认开启启动时最小化");
+        assert!(rt.settings.app.autostart, "通用恢复默认开启开机自启动");
+        assert!(
+            rt.settings.app.start_minimized,
+            "通用恢复默认开启启动时最小化"
+        );
         assert_eq!(
-            rt.settings.tray_single,
-            settings::TrayAction::None,
+            rt.settings.app.tray_single,
+            settings::TrayAction::None.index(),
             "通用恢复默认左键单击无操作"
         );
         assert_eq!(
-            rt.settings.tray_double,
-            settings::TrayAction::Open,
+            rt.settings.app.tray_double,
+            settings::TrayAction::Open.index(),
             "通用恢复默认左键双击打开软件界面"
         );
-        assert!(!rt.settings.unmerge, "恢复通用不许碰任务栏");
-        assert!(!rt.settings.hide_labels, "恢复通用不许碰任务栏");
+        assert!(!rt.settings.taskbar.unmerge, "恢复通用不许碰任务栏");
+        assert!(!rt.settings.taskbar.hide_labels, "恢复通用不许碰任务栏");
     }
 
     /// 「关于」没有可恢复项，必须明确拒绝而不是悄悄成功。
@@ -1979,24 +2008,32 @@ mod tests {
     fn each_toggle_maps_to_its_own_field() {
         // 任务的起点显式写死：不受产品默认值（默认不合并、隐藏标签）影响。
         let merged = settings::Settings {
-            unmerge: false,
-            hide_labels: false,
-            ..settings::Settings::default()
+            taskbar: settings::Taskbar {
+                unmerge: false,
+                hide_labels: false,
+            },
+            ..settings::defaults()
         };
         let unmerged = settings::Settings {
-            unmerge: true,
+            taskbar: settings::Taskbar {
+                unmerge: true,
+                ..merged.taskbar
+            },
             ..merged
         };
         let after = apply_to_settings(unmerged, Key::Merge, true).expect("值变了要返回新配置");
-        assert!(!after.unmerge, "「合并」打开 = 落盘位 unmerge=false");
-        assert!(!after.hide_labels, "「合并」不许碰 hide_labels");
+        assert!(
+            !after.taskbar.unmerge,
+            "「合并」打开 = 落盘位 unmerge=false"
+        );
+        assert!(!after.taskbar.hide_labels, "「合并」不许碰 hide_labels");
 
         let after = apply_to_settings(merged, Key::Merge, false).expect("值变了要返回新配置");
-        assert!(after.unmerge, "「合并」关闭 = 落盘位 unmerge=true");
+        assert!(after.taskbar.unmerge, "「合并」关闭 = 落盘位 unmerge=true");
 
         let after = apply_to_settings(unmerged, Key::HideLabels, true).expect("值变了要返回新配置");
-        assert!(after.hide_labels, "「隐藏标签」必须写 hide_labels");
-        assert!(after.unmerge, "「隐藏标签」不许碰 unmerge");
+        assert!(after.taskbar.hide_labels, "「隐藏标签」必须写 hide_labels");
+        assert!(after.taskbar.unmerge, "「隐藏标签」不许碰 unmerge");
 
         let after = apply_to_settings(merged, Key::Color(ColorSwitch::Follow), false)
             .expect("值变了要返回新配置");
@@ -2006,16 +2043,18 @@ mod tests {
             merged.color.get(ColorSwitch::Enabled),
             "改一项颜色开关不许动别的颜色开关"
         );
-        assert!(!after.unmerge, "改颜色开关不许碰任务栏开关");
+        assert!(!after.taskbar.unmerge, "改颜色开关不许碰任务栏开关");
     }
 
     /// 值没变时返回 `None`：调用方据此跳过落盘，不产生无意义的写。
     #[test]
     fn unchanged_toggle_yields_none() {
         let current = settings::Settings {
-            unmerge: true,
-            hide_labels: false,
-            ..settings::Settings::default()
+            taskbar: settings::Taskbar {
+                unmerge: true,
+                hide_labels: false,
+            },
+            ..settings::defaults()
         };
         // current.unmerge = true（不合并），「合并」也设成 true → 值不变。
         assert_eq!(apply_to_settings(current, Key::Merge, false), None);
@@ -2054,7 +2093,7 @@ mod tests {
             err.contains("需要 Windows 11 23H2 及以上"),
             "错误里要带原因：{err}"
         );
-        assert!(!rt.settings.unmerge, "被拒绝的命令不得改配置");
+        assert!(!rt.settings.taskbar.unmerge, "被拒绝的命令不得改配置");
         assert_eq!(rt.config_version, 1, "被拒绝的命令不得落盘");
     }
 

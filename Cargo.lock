@@ -102,6 +102,7 @@ dependencies = [
  "wb-core",
  "wb-glom",
  "wb-recolor",
+ "wb-settings",
  "wb-shell",
  "wb-ui",
 ]

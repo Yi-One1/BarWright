@@ -240,7 +240,7 @@ impl App {
             window: None,
             single_click_pending: false,
         };
-        if let config_store::LoadOutcome::Corrupt { backup } = outcome {
+        if let settings::LoadOutcome::Corrupt { backup } = outcome {
             let kept = backup.map_or_else(|| "改名失败".to_string(), |p| p.display().to_string());
             app.note(
                 "配置",
@@ -344,8 +344,8 @@ impl App {
         let (single_open, double_open) = {
             let rt = self.lock();
             (
-                rt.settings.tray_single == settings::TrayAction::Open,
-                rt.settings.tray_double == settings::TrayAction::Open,
+                rt.settings.app.tray_single == settings::TrayAction::Open.index(),
+                rt.settings.app.tray_double == settings::TrayAction::Open.index(),
             )
         };
         let plan = tray_click_plan(single_open, double_open, event);
@@ -466,7 +466,7 @@ impl App {
 
     /// 启动时按配置对齐开机自启项（用户可能挪过 exe 或在任务管理器里禁用了）。
     fn reconcile_autostart(&mut self) {
-        let want = self.lock().settings.autostart;
+        let want = self.lock().settings.app.autostart;
         if autostart::reconcile(want) {
             self.note("启动", "开机自启项已按配置对齐");
         }
@@ -580,8 +580,8 @@ fn status_lines(id: &ProductIdentity, data_dir: &str, cfg: &settings::Settings) 
         ),
         format!(
             "开关        : 不合并={} 隐藏标签={}",
-            on_off_text(cfg.unmerge),
-            on_off_text(cfg.hide_labels)
+            on_off_text(cfg.taskbar.unmerge),
+            on_off_text(cfg.taskbar.hide_labels)
         ),
         format!(
             "着色        : 总开关={}",
@@ -679,9 +679,11 @@ mod tests {
 
     fn sample_settings() -> settings::Settings {
         settings::Settings {
-            unmerge: true,
-            hide_labels: false,
-            ..settings::Settings::default()
+            taskbar: settings::Taskbar {
+                unmerge: true,
+                hide_labels: false,
+            },
+            ..settings::defaults()
         }
     }
 
@@ -734,12 +736,8 @@ mod tests {
     /// `--status` 的数据目录来自实际解析结果，缺分隔符时补上。
     #[test]
     fn status_lines_show_the_resolved_data_dir() {
-        let lines = status_lines(
-            &BARWRIGHT,
-            r"D:\Data\BarWright",
-            &settings::Settings::default(),
-        )
-        .join("\n");
+        let lines =
+            status_lines(&BARWRIGHT, r"D:\Data\BarWright", &settings::defaults()).join("\n");
         assert!(
             lines.contains(r"数据目录    : D:\Data\BarWright\"),
             "数据目录行必须使用传入的真实路径：{lines}"
@@ -835,6 +833,6 @@ mod tests {
     #[test]
     fn exit_always_restores_taskbar_level() {
         // 编译期即锁：这两个开关不参与还原决策（函数已不存在）。
-        let _ = settings::Settings::default();
+        let _ = settings::defaults();
     }
 }

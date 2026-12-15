@@ -45,6 +45,11 @@
   - 随影已接入（组 2）：`config.rs` 只剩「旧槽位 → 字段」的一次性迁移与 schema 2 读写，
     `ui.rs` 直接读写 `Settings` 的字段，`recolor.rs` 不再有第二套映射表；
     迁移成功立刻写回 schema 2，损坏文件改名 `.bak` 后用默认值启动。
+  - 栏匠已接入（组 3）：`settings.rs` 只剩 `defaults()`、旧数组 `migrate()` 与
+    `load`/`save`；`to_values`/`from_values` 与那张「项 → 下标」的落盘逻辑全部删除。
+    旧数组的 60 个槽位常量仍保留，只为迁移与测试夹具服务。
+  - 至此两个产品共用：一份 `Settings` 结构、一份 serde、一份 `to_runtime_cfg()`、
+    一份 `load`/`save`、一份「节 → 默认值」的 reset 语义；产品差异只剩默认值与显示清单。
   - 旧文件（schema 1 的位置数组）只读迁移，迁移后落盘只写 schema 2；回退旧版会读成
     「未知版本 → `.bak` 备份 + 默认值启动」（用户已接受：丢设置但不崩溃）。
 - 本版内容（已并入 v1.15.0）：
