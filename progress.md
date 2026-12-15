@@ -1,6 +1,6 @@
 # 栏匠 / 随影 研发进度
 
-> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」第 1 组完成：窗口层改为原生 Rust（Win32 + Direct2D），移除 Tauri / WebView2 / React 与前端目录；第 2 组完成：C++ 注入载荷改写为 Rust cdylib 并移除 C++ 源码，运行时全 Rust；以上待用户验收，未升版）。
+> 最后更新：2026-12-15（v1.13.5 已验收并发布；同日第二轮改造「后台性能优化 + 运行时全 Rust」三组全部完成：窗口层改原生 Rust、C++ 注入载荷改 Rust cdylib 并移除 C++ 源码、性能实测与文档收口；待用户验收，未升版）。
 > 本文件只写「新开对话立刻要知道」的内容；逐版本历史看 `CHANGELOG.md` 与 `git log`。
 > 需求基线 `docs/01-requirements.md`，架构 `docs/02-architecture.md`，改色机制 `docs/03-recolor-mechanism.md`，
 > 改色说明书（大白话）`docs/04-recolor-guide.md`，界面设计记录与例外清单 `PROJECT-DESIGN.md`。
@@ -18,7 +18,7 @@
   - 前端 `npm test` 已随前端目录删除；界面契约改由 `wb-ui` Rust 单测覆盖（见 `PROJECT-DESIGN.md` §四）
   - `python tools/check_author_name.py` = 通过（署名统一检查）
 - 当前进行中（基于 1.13.5，**尚未升版/打包/发布**）：第二轮「运行时全 Rust + 后台性能优化」，
-  第 1 组（原生 Rust 窗口层）与第 2 组（Rust 注入载荷）已完成，详见 §8C.1 / §8C.2；第 3 组（性能实测与收口）待做。
+  第 1 组（原生 Rust 窗口层）、第 2 组（Rust 注入载荷）、第 3 组（性能实测与收口）均已完成，详见 §8C.1–§8C.3；待用户验收。
 - 上一轮（8B，托盘左键两项独立设置、记住界面、署名统一、README 截图）用户已于 2026-12-15 验收通过
   （「本轮验收没问题」），收尾事项等用户安排，未升版。
 - 门禁：`build.ps1 -Product shadebar|barwright` 各五项全绿（2026-12-15 两产品 1.13.5 实跑）；
@@ -539,27 +539,45 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 构建与产物：`payload/build.sh` 改为 `cargo build --profile release-inject -p shadebar-inject --target x86_64-pc-windows-msvc` 并复制为 `payload/build/ShadeBarTap.dll`；`build.ps1` 同步改为 Rust 载荷构建 + 复制；release-inject 产物约 409 KB（408,576 B），导出仅 `DllCanUnloadNow` / `DllGetClassObject` / `DllMain`，依赖仅系统 DLL（无 VCRUNTIME/MSVCP）。
 - 清理：删除 `payload/ShadeBarTap.cpp`、`payload/ShadeBarIpc.h`、`payload/ShadeBarTap.def`、`payload/GlomTap.cpp`、`payload/GlomTap.def`；更新 `payload/README-build.txt`、`.gitignore`、active 源码注释与 README / docs/00 / docs/03 / docs/04。
 - 静态检查与测试：`tools/check_*.py` 中 8 个源码不变量脚本改指向 Rust 源（`plates.rs` / `ops.rs` / `worker.rs` / `com.rs` / `ipc.rs` / `wb-recolor/src/lib.rs`），`check_hittest_probe.py` / `check_reconnect_logic.py` 的 `--self-test` 全绿；`check_payload_sync.py` 修正 APPLY 日志正则后对真机日志 C1–C9 全 PASS；`check_payload_sync` / `check_chevron_diag` / `check_indicator_coldboot` / `check_indicator_restore` / `check_author_name` / `check_log_isolation` 自测通过。
-- 真机验证（Rust 载荷注入 explorer）：成功 `SetSite #1` 与全量快照、`[Tree] n=35 time=1 date=1 tray=6 ind=11 other=16`、15 个自建背景层、正常态共享画刷 assigned=10、选中态三层染色；悬停/选中/通知态日志出现四态切换；隐藏标签 `[Glom] labels want=1 ok=15` 与恢复 `want=0 ok=15`；自动重连 `SetSite #2` 后快照重建并重新着色；宿主被杀后心跳超时 `[Restore]` 还原并转入待命；`[Probe]` 代码路径与只读契约检查通过；与旧 C++ 载荷共存时旧副本代际退位正常；无 panic / 崩溃。
+- 真机验证（Rust 载荷注入 explorer）：成功 `SetSite #1` 与全量快照、`[Tree] n=35 time=1 date=1 tray=6 ind=11 other=16`、15 个自建背景层、正常态共享画刷 assigned=10、选中态三层染色；悬停已选中/常态等状态日志切换正常；隐藏标签 `[Glom] labels want=1 ok=15` 与恢复 `want=0 ok=15`；自动重连 `SetSite #2` 后快照重建并重新着色；宿主被杀后心跳超时 `[Restore]` 还原并转入待命；手动触发 `[Probe]` 生成完整只读探针日志（已修正指针日志格式与旧版一致）；与旧 C++ 载荷共存时旧副本代际退位正常；无 panic / 崩溃。
 - 说明：原 C++ 实现保留在历史 git 提交中；`docs/02-architecture.md`、`docs/spike-*`、`docs/qa-report.md`、旧 release notes 等历史文档未改写。
+- 收口修正：`worker.rs` 进入宿主退出待命后只首轮执行还原并记一次日志，随后静默等待宿主重新启用，避免每 200ms 重复还原与刷写 `payload.log`（日志里已运行的旧 DLL 副本需 Explorer 重启后卸载）。
+
+### 8C.3 性能对照实测与文档收口（第 3 组，已完成，待验收）
+
+- 对照对象：改造前 = `dist\栏匠BarWright-v1.13.5-x64-portable.zip` 内的 1.13.5 发布 exe（Tauri + WebView2，3,767,296 B）；改造后 = 原生 Rust 窗口 + Rust 载荷的 release exe（`target\x86_64-pc-windows-msvc\release\barwright-app.exe`，1,221,632 B）。
+- 方法：两者分别解压/复制到隔离临时目录，写入同一份空白 `config.json`（所有功能开关关闭，仅常驻托盘；避免着色/隐藏标签/合并等级干扰），启动后记录主窗口首次可见耗时；静置 3 秒采可见态；向主窗口发 `WM_CLOSE` 隐藏到托盘，静置 10 秒采后台态；按进程树统计 `GetProcessMemoryInfo` 工作集 / 私有提交，`GetProcessTimes` 采 10 秒 CPU 增量（仅统计主程序与 `msedgewebview2.exe` 子进程，排除无关孤儿进程）。测试后已恢复临时改动的注册表项（Run 项与 `TaskbarGlomLevel=2`）。
+- 对照结果（典型值；括注多次运行范围）：
+
+| 指标 | 改造前（Tauri + WebView2） | 改造后（原生 Rust） | 变化 |
+|---|---|---|---|
+| 后台进程数 | 7（主进程 1 + WebView2 6） | 1 | 少 6 个 |
+| 后台工作集（隐藏到托盘） | 约 455.8 MB（455~511 MB） | 约 73.8 MB（30~74 MB） | 约降 84%（6.2 倍） |
+| 后台私有提交 | 约 219.4 MB | 约 38.1 MB | 约降 83%（5.8 倍） |
+| 可见窗口工作集 | 约 432.6 MB（432~488 MB） | 约 82.4 MB（38~83 MB） | 约降 81%（5.3 倍） |
+| 启动到窗口可见 | 约 125~175 ms | 约 113~121 ms | 相当 / 略快 |
+| 关闭到托盘 | 约 23.8 ms | 约 23.1 ms | 相当 |
+| 空闲 CPU（隐藏静置 10 s 后 10 s 采样） | 0.0%（关闭/WebView2 活跃瞬间短时 0.5~1.9%） | 0.0% | 持平（新版无子进程常驻） |
+| exe 体积 | 3,767,296 B | 1,221,632 B | 约降 67.6% |
+
+- 最大占用来源：改造前 6 个 `msedgewebview2.exe` 进程合计约 378 MB（占后台工作集约 83%）——随 Tauri/WebView2 整体移除后降为 0；Rust 注入载荷 DLL 304 KB → 409 KB（仍在预算内，运行在 explorer，不增加宿主进程内存）。
+- 文档收口：README「系统要求」更新体积/内存/CPU 并新增后台占用实测对照；`progress.md` 记录 §8C.1–§8C.3 与方法；后续验收问题按用户反馈修正。
 
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、
 静态检查与文档口径已落地；两产品全量测试与五项门禁均通过，用户已验收，
 已按 `收尾.md` 完成 tag / Release。上一轮 8B（托盘两项独立设置、记住界面、署名统一、文档与截图）
-用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：第 1 组（原生 Rust 窗口层）与
-第 2 组（Rust 注入载荷）已完成，第 3 组（性能实测与收口）待做。
+用户已验收，未升版、待用户安排收尾。**当前第二轮改造**见 §8C：三组均已完成（见 §8C.1–§8C.3），待用户验收。
 
 **未完成待办**：A-04 / A-05 开机自启的**重启电脑登录复验**（代码与本机注册表项已核对；
 A-27 已按决策 14 对齐关闭，不再是待办）。
 
 **下一步**
 
-1. 第 2 组已完成：C++ 注入载荷已改写为 Rust cdylib（`crates/shadebar-inject`），静态检查与真机日志已适配。
-2. 第 3 组：实测改造前后后台内存 / CPU / 打开耗时，更新文档，再请用户验收；收尾 / 升版 / 打包 / 发布
-   等用户回复「没问题」后按安排进行。
-3. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。
-4. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
+1. 等待用户按验收步骤验收本轮三组改造（原生窗口、Rust 载荷、性能与占用）；有问题先修，用户回复「没问题」后再按要求安排收尾（升版 / CHANGELOG / 打包 / 发布等）。
+2. 发布后真机复验 1.13.5 客户端认 `-x64-setup.exe` 升到下一版的路径（≤1.13.4 → 1.13.5 已观察到成功）。
+3. 以后每次发版都要手工把上一版挪进 `dist\历史版本\`，`build.ps1` 只往根目录写。
 
 **阻塞项**
 

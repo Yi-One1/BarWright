@@ -427,6 +427,7 @@ unsafe fn worker_main() {
     let mut ready = false;
     let mut init_attempts = 0i32;
     let mut was_enabled = false;
+    let mut standby = false;
     let mut last_beat: i32 = -1;
     let mut stale_loops = 0i32;
 
@@ -470,30 +471,34 @@ unsafe fn worker_main() {
                     now_beat
                 );
             } else {
-                logw!("[Loop] 宿主退出，还原后转入待命");
-                if HIDE_LABELS.load(Ordering::SeqCst) != 0 {
-                    HIDE_LABELS.store(0, Ordering::SeqCst);
-                    if ready && succeeded(post_to_ui(UiOp::Labels)) {
-                        if let Some(ev) = ui_done_event() {
-                            let _ = WaitForSingleObject(ev, 3000);
+                if !standby {
+                    logw!("[Loop] 宿主退出，还原后转入待命");
+                    if HIDE_LABELS.load(Ordering::SeqCst) != 0 {
+                        HIDE_LABELS.store(0, Ordering::SeqCst);
+                        if ready && succeeded(post_to_ui(UiOp::Labels)) {
+                            if let Some(ev) = ui_done_event() {
+                                let _ = WaitForSingleObject(ev, 3000);
+                            }
                         }
                     }
-                }
-                if ready && TOUCHED.load(Ordering::SeqCst) {
-                    if succeeded(post_to_ui(UiOp::Restore)) {
-                        if let Some(ev) = ui_done_event() {
-                            let _ = WaitForSingleObject(ev, 3000);
+                    if ready && TOUCHED.load(Ordering::SeqCst) {
+                        if succeeded(post_to_ui(UiOp::Restore)) {
+                            if let Some(ev) = ui_done_event() {
+                                let _ = WaitForSingleObject(ev, 3000);
+                            }
                         }
+                        TOUCHED.store(false, Ordering::SeqCst);
+                        ui().restore = RestoreColors::default();
                     }
-                    TOUCHED.store(false, Ordering::SeqCst);
-                    ui().restore = RestoreColors::default();
+                    ACTIVE_MASK.store(0, Ordering::SeqCst);
+                    ip.status.store(STATUS_IDLE, Ordering::SeqCst);
+                    standby = true;
                 }
-                ACTIVE_MASK.store(0, Ordering::SeqCst);
-                ip.status.store(STATUS_IDLE, Ordering::SeqCst);
                 Sleep(200);
                 continue;
             }
         }
+        standby = false;
 
         if !ready {
             init_attempts += 1;
