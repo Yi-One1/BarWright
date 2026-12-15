@@ -507,6 +507,7 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 静态检查：`tools/check_*.py` 中 8 个源码不变量脚本改指向 Rust 源（`plates.rs` / `ops.rs` / `worker.rs` / `com.rs` / `ipc.rs` / `wb-recolor/src/lib.rs`）。
 - 回退说明：原生 Rust 窗口层（提交 880dd82）已放弃，窗口层保持 Tauri 2 + WebView2；界面相关文档、原生 UI 单测与 1.14.x 改动不在本分支。
 - 说明：原 C++ 实现保留在历史 git 提交中；`docs/02-architecture.md`、`docs/spike-*`、`docs/qa-report.md`、旧 release notes 等历史文档未改写。
+
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：1.13.5 的资产命名（`-x64-`）、便携 zip、更新器新名匹配、

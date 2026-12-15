@@ -203,7 +203,6 @@ npm test                                        # 45 项契约测试（串行）
 cargo test --release --workspace   # 442 passed / 1 ignored
 cd crates/wb-ui/ui && npm test     # 45 passed / 6 个文件
 ```
-```
 
 **编译顺序不能反**：
 
