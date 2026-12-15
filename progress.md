@@ -201,11 +201,15 @@ Segoe UI Variable，必须用 Segoe UI Variable Text」；Edge 字体团队同�
     旧 `托盘左键动作` = 单击打开时 → 单击打开 / 双击无操作；= 双击打开时 → 单击无操作 / 双击打开。
     当单击=打开且双击=无操作时，单击要等一个系统双击间隔（`GetDoubleClickTime`）再打开，双击不动作；
     其余组合按各自动作直接生效（见 `wb_shell::tray::tray_click_plan`）。旧槽位只保留布局/迁移，不再展示。
-37. **关闭窗口即销毁 WebView2，重开恢复「页面 + 所在节」**：点关闭不再隐藏，而是 `destroy()` 窗口，
+37. **关闭窗口即销毁 WebView2，重开恢复「页面 + 所在节 + 窗口几何」**：点关闭不再隐藏，而是 `destroy()` 窗口，
     WebView2 进程随之退出；Tauri 事件循环常驻（`RunEvent::ExitRequested` 里 `prevent_exit`），
     下次打开在原线程按需重建。页面与所在节由 `wb_ui::ViewMemory` 记在内存（前端 `ui_note_view`
-    上报、`ui_take_initial_view` 取回），`open_remembered` 只 `show()`，`open_view` 才指定页面。
-    **重启软件默认主界面**，不持久化上次页面。代价是每次打开多一次 WebView2 初始化。
+    上报、`ui_take_initial_view` 取回）；窗口大小 / 位置 / 最大化由 `GeometryMemory` 记在内存，
+    只记普通状态（最大化时的满屏尺寸不覆盖原大小，最小化的 -32000 位置忽略），
+    还原位置不在任何屏幕内时居中。窗口以隐藏态建出，前端第一次读到模型（`ui_model`）
+    再显示，5 秒仍未就绪则兜底显示，避免 WebView2 加载期白屏。
+    `open_remembered` 只 `show()`，`open_view` 才指定页面。**重启软件默认主界面**，不持久化页面与几何。
+    代价是每次打开多一次 WebView2 初始化（0.3–1 秒）。
 38. **项目署名统一为「毅One」**：范围限定在 Cargo authors、LICENSE 版权行、两个产品 exe 的
     CompanyName、两个 NSIS 安装器 Publisher、`tools/compare-exe-builds.py` 作者头、以及新增变更记录；
     **不改**应用 ID（`Yi-One1.ShadeBar` / `Yi-One1.BarWright`）、GitHub 账号/链接、需求文档已有作者列

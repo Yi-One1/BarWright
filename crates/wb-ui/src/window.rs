@@ -64,6 +64,77 @@ struct UiState {
     host: Arc<dyn UiHost>,
 }
 
+/// 一个矩形，单位统一是物理像素。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rect {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+impl Rect {
+    /// 两个矩形是否有交叠。用来判断还原的位置还在不在某块屏幕上。
+    fn intersects(self, other: Self) -> bool {
+        let self_right = self.x.saturating_add(self.width as i32);
+        let other_right = other.x.saturating_add(other.width as i32);
+        let self_bottom = self.y.saturating_add(self.height as i32);
+        let other_bottom = other.y.saturating_add(other.height as i32);
+        self.x < other_right
+            && other.x < self_right
+            && self.y < other_bottom
+            && other.y < self_bottom
+    }
+}
+
+/// 重建窗口时用的几何。字段为 `None` 表示"没记录，用默认值"。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Geometry {
+    /// 外框左上角（物理像素）。`None` = 屏幕居中。
+    position: Option<(i32, i32)>,
+    /// 客户区大小（物理像素）。`None` = `WindowSpec` 里的默认尺寸。
+    size: Option<(u32, u32)>,
+    /// 关窗时是不是最大化。
+    maximized: bool,
+}
+
+/// 关窗前的窗口几何。只记"普通状态"的尺寸与位置：
+/// 最大化时的 `Resized` 拿到的是满屏尺寸，写进去会把用户原来的窗口大小冲掉。
+#[derive(Debug, Default)]
+struct GeometryMemory {
+    position: Option<(i32, i32)>,
+    size: Option<(u32, u32)>,
+    maximized: bool,
+}
+
+impl GeometryMemory {
+    fn note_moved(&mut self, x: i32, y: i32, maximized: bool, minimized: bool) {
+        if maximized || minimized {
+            return;
+        }
+        self.position = Some((x, y));
+    }
+
+    fn note_resized(&mut self, width: u32, height: u32, maximized: bool, minimized: bool) {
+        if maximized || minimized {
+            return;
+        }
+        self.size = Some((width, height));
+    }
+
+    fn note_maximized(&mut self, maximized: bool) {
+        self.maximized = maximized;
+    }
+
+    fn snapshot(&self) -> Geometry {
+        Geometry {
+            position: self.position,
+            size: self.size,
+            maximized: self.maximized,
+        }
+    }
+}
+
 /// 窗口线程内的窗口状态。窗口销毁期间收到的"再打开"请求先攒在这里，
 /// 等 `Destroyed` 回调把新窗口建出来。
 struct WindowState {
@@ -71,6 +142,10 @@ struct WindowState {
     destroying: AtomicBool,
     /// `Some(page)` = 有待处理的打开请求；内层 `None` 表示回到记住的界面。
     pending: Mutex<Option<Option<String>>>,
+    /// 关窗前的几何，重开时还原。
+    geometry: Mutex<GeometryMemory>,
+    /// 窗口建出来但还没显示：等前端第一次读到模型再 show，避免白屏闪一下。
+    first_paint: AtomicBool,
 }
 
 impl WindowState {
@@ -79,12 +154,24 @@ impl WindowState {
             spec,
             destroying: AtomicBool::new(false),
             pending: Mutex::new(None),
+            geometry: Mutex::new(GeometryMemory::default()),
+            first_paint: AtomicBool::new(false),
         }
     }
 }
 
 #[tauri::command]
-fn ui_model(state: tauri::State<'_, UiState>) -> Model {
+fn ui_model(window: tauri::WebviewWindow, state: tauri::State<'_, UiState>) -> Model {
+    // 窗口建出来时是隐藏的，等前端真的读到模型再显示：避免 WebView2 加载期
+    // 露出白底（深色主题下尤其明显）。5 秒兜底见 `arm_first_paint_fallback`。
+    let window_state = window
+        .app_handle()
+        .state::<Arc<WindowState>>()
+        .inner()
+        .clone();
+    if window_state.first_paint.swap(false, Ordering::SeqCst) {
+        let _ = window.show();
+    }
     state.host.model()
 }
 
@@ -194,8 +281,24 @@ fn destroy_webview(window: &tauri::WebviewWindow) {
 }
 
 /// 建一个窗口。首次打开与关闭后重建走同一条路径，参数完全一致。
-fn build_window(app: &AppHandle, spec: &WindowSpec) -> Result<tauri::WebviewWindow, String> {
-    let window = WebviewWindowBuilder::new(
+///
+/// 窗口先以隐藏状态建出来，等前端第一次读到模型（`ui_model`）再显示，
+/// 避免 WebView2 加载期露出白底；5 秒兜底见 [`arm_first_paint_fallback`]。
+fn build_window(
+    app: &AppHandle,
+    spec: &WindowSpec,
+    geometry: Option<&Geometry>,
+    state: &Arc<WindowState>,
+) -> Result<tauri::WebviewWindow, String> {
+    let geometry = geometry.copied().unwrap_or_default();
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+        .unwrap_or(1.0);
+
+    let mut builder = WebviewWindowBuilder::new(
         app,
         LABEL,
         WebviewUrl::App(String::from("index.html").into()),
@@ -204,12 +307,42 @@ fn build_window(app: &AppHandle, spec: &WindowSpec) -> Result<tauri::WebviewWind
     // 原生标题栏与暖色界面割裂，改由前端自绘（见 ui/src/App.tsx 的
     // `.titlebar`）。`title` 仍要设：任务栏与 Alt+Tab 读的是它。
     .decorations(false)
-    .inner_size(spec.width, spec.height)
     .min_inner_size(spec.min_width, spec.min_height)
-    .center()
-    .visible(true)
-    .build()
-    .map_err(|e| format!("窗口创建失败：{e}"))?;
+    .visible(false);
+
+    // 尺寸：记录的是物理像素，builder 要逻辑像素。
+    let (width, height) = geometry
+        .size
+        .map(|(w, h)| (f64::from(w) / scale, f64::from(h) / scale))
+        .unwrap_or((spec.width, spec.height));
+    builder = builder.inner_size(width, height);
+
+    // 位置：还在某块屏幕上才还原，否则居中（避免还原到已经拔掉的显示器）。
+    match geometry.position {
+        Some((x, y)) => {
+            let rect_size = geometry
+                .size
+                .unwrap_or((spec.width as u32, spec.height as u32));
+            let rect = Rect {
+                x,
+                y,
+                width: rect_size.0,
+                height: rect_size.1,
+            };
+            if position_is_visible(rect, &monitor_rects(app)) {
+                builder = builder.position(f64::from(x) / scale, f64::from(y) / scale);
+            } else {
+                builder = builder.center();
+            }
+        }
+        None => builder = builder.center(),
+    }
+
+    let window = builder.build().map_err(|e| format!("窗口创建失败：{e}"))?;
+
+    if geometry.maximized {
+        let _ = window.maximize();
+    }
 
     // 任务栏按钮读的是窗口图标；显式设成渐变 logo，
     // 避免某些环境退回 Tauri 默认图标（与左上角不一致）。
@@ -221,7 +354,52 @@ fn build_window(app: &AppHandle, spec: &WindowSpec) -> Result<tauri::WebviewWind
         }
         Err(e) => eprintln!("窗口图标解码失败（继续用默认图标）：{e}"),
     }
+
+    state.first_paint.store(true, Ordering::SeqCst);
+    arm_first_paint_fallback(app, state);
     Ok(window)
+}
+
+/// 所有显示器的矩形（物理像素）。
+fn monitor_rects(app: &AppHandle) -> Vec<Rect> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            let pos = m.position();
+            let size = m.size();
+            Rect {
+                x: pos.x,
+                y: pos.y,
+                width: size.width,
+                height: size.height,
+            }
+        })
+        .collect()
+}
+
+/// 窗口矩形是否和任意一块显示器相交。
+fn position_is_visible(rect: Rect, monitors: &[Rect]) -> bool {
+    monitors.iter().any(|m| rect.intersects(*m))
+}
+
+/// 前端 5 秒内没读到模型（白屏 / 脚本崩了）也要把窗口显示出来，
+/// 否则用户看到的是"点了没反应"。
+fn arm_first_paint_fallback(app: &AppHandle, state: &Arc<WindowState>) {
+    let app = app.clone();
+    let state = Arc::clone(state);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        let inner = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if state.first_paint.swap(false, Ordering::SeqCst) {
+                if let Some(window) = inner.get_webview_window(LABEL) {
+                    let _ = window.show();
+                    eprintln!("前端 5 秒内没就绪，先显示窗口");
+                }
+            }
+        });
+    });
 }
 
 /// 打开着的窗口。窗口销毁后句柄仍然有效——它持有的是 Tauri 事件循环，
@@ -288,6 +466,12 @@ impl Window {
                                         .state::<Arc<WindowState>>()
                                         .inner()
                                         .clone();
+                                    let maximized = window.is_maximized().unwrap_or(false);
+                                    state
+                                        .geometry
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .note_maximized(maximized);
                                     state.destroying.store(true, Ordering::SeqCst);
                                     if let Err(e) = window.destroy() {
                                         state.destroying.store(false, Ordering::SeqCst);
@@ -295,6 +479,36 @@ impl Window {
                                     }
                                 }
                             }
+                        }
+                        // 只记"普通状态"的几何：最大化时的尺寸是满屏，
+                        // 写进去会把用户原来的窗口大小冲掉。
+                        WindowEvent::Moved(position) => {
+                            let state = window
+                                .app_handle()
+                                .state::<Arc<WindowState>>()
+                                .inner()
+                                .clone();
+                            let maximized = window.is_maximized().unwrap_or(false);
+                            let minimized = window.is_minimized().unwrap_or(false);
+                            state
+                                .geometry
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .note_moved(position.x, position.y, maximized, minimized);
+                        }
+                        WindowEvent::Resized(size) => {
+                            let state = window
+                                .app_handle()
+                                .state::<Arc<WindowState>>()
+                                .inner()
+                                .clone();
+                            let maximized = window.is_maximized().unwrap_or(false);
+                            let minimized = window.is_minimized().unwrap_or(false);
+                            state
+                                .geometry
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .note_resized(size.width, size.height, maximized, minimized);
                         }
                         WindowEvent::Destroyed => {
                             let app = window.app_handle().clone();
@@ -315,24 +529,34 @@ impl Window {
                             }
                             // 排到下一轮事件循环再建，避免在 WM_DESTROY 里嵌套建窗。
                             let spec = state.spec.clone();
+                            let geometry = state
+                                .geometry
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .snapshot();
+                            let state2 = Arc::clone(&state);
                             let app2 = app.clone();
                             let _ = app.run_on_main_thread(move || {
-                                if let Err(e) = build_window(&app2, &spec) {
+                                if let Err(e) =
+                                    build_window(&app2, &spec, Some(&geometry), &state2)
+                                {
                                     eprintln!("窗口重建失败：{e}");
                                 }
                             });
                         }
                         _ => {}
                     })
-                    .setup(move |app| match build_window(app.handle(), &spec_in_setup) {
-                        Ok(window) => {
-                            let _ = window.set_focus();
-                            let _ = tx_in_setup.send(Ok(app.handle().clone()));
-                            Ok(())
-                        }
-                        Err(message) => {
-                            let _ = tx_in_setup.send(Err(message.clone()));
-                            Err(message.into())
+                    .setup(move |app| {
+                        match build_window(app.handle(), &spec_in_setup, None, &state_in_setup) {
+                            Ok(_) => {
+                                // 窗口先隐藏，等前端读到模型（`ui_model`）再显示。
+                                let _ = tx_in_setup.send(Ok(app.handle().clone()));
+                                Ok(())
+                            }
+                            Err(message) => {
+                                let _ = tx_in_setup.send(Err(message.clone()));
+                                Err(message.into())
+                            }
                         }
                     })
                     .build(tauri::generate_context!());
@@ -398,6 +622,14 @@ impl Window {
                     *state.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(page);
                     return;
                 }
+                if state.first_paint.load(Ordering::SeqCst) {
+                    // 窗口刚建出来、还在等前端首帧：这里抢先 `show()` 会露出
+                    // 白底。让 `ui_model` 去显示（5 秒兜底），只补发导航。
+                    if let Some(page) = &page {
+                        let _ = window.emit("navigate", page.clone());
+                    }
+                    return;
+                }
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -411,9 +643,14 @@ impl Window {
                 Some(page) => host.set_next_view(InitialView::new(page, None)),
                 None => host.set_next_view(None),
             }
-            match build_window(&inner, &spec) {
-                Ok(window) => {
-                    let _ = window.set_focus();
+            let geometry = state
+                .geometry
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .snapshot();
+            match build_window(&inner, &spec, Some(&geometry), &state) {
+                Ok(_) => {
+                    // 窗口先隐藏，等前端读到模型再显示。
                 }
                 Err(e) => eprintln!("窗口重建失败：{e}"),
             }
@@ -444,7 +681,7 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_url;
+    use super::{is_allowed_url, position_is_visible, GeometryMemory, Rect};
 
     /// 只放行 http(s)，别的协议一律不交给系统外壳。
     #[test]
@@ -455,5 +692,83 @@ mod tests {
         assert!(!is_allowed_url("javascript:alert(1)"));
         assert!(!is_allowed_url("github.com/Yi-One1/BarWright"));
         assert!(!is_allowed_url(""));
+    }
+
+    /// 窗口只要和某块显示器有交叠就算可见；完全在外面就回退居中。
+    #[test]
+    fn position_visibility_needs_overlap() {
+        let monitors = [
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            Rect {
+                x: 1920,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+        ];
+        assert!(position_is_visible(
+            Rect {
+                x: 100,
+                y: 100,
+                width: 880,
+                height: 620,
+            },
+            &monitors
+        ));
+        // 跨两块屏也算可见。
+        assert!(position_is_visible(
+            Rect {
+                x: 1800,
+                y: 100,
+                width: 880,
+                height: 620,
+            },
+            &monitors
+        ));
+        // 还原到已经拔掉的第三块屏。
+        assert!(!position_is_visible(
+            Rect {
+                x: 5000,
+                y: 100,
+                width: 880,
+                height: 620,
+            },
+            &monitors
+        ));
+        assert!(!position_is_visible(
+            Rect {
+                x: 100,
+                y: -800,
+                width: 880,
+                height: 620,
+            },
+            &monitors
+        ));
+    }
+
+    /// 最大化时的 `Resized` 是满屏尺寸，不许覆盖用户原来的窗口大小。
+    #[test]
+    fn maximized_resize_does_not_clobber_normal_size() {
+        let mut memory = GeometryMemory::default();
+        memory.note_resized(880, 620, false, false);
+        memory.note_resized(1920, 1040, true, false);
+        assert_eq!(memory.snapshot().size, Some((880, 620)));
+        memory.note_maximized(true);
+        assert!(memory.snapshot().maximized);
+        assert_eq!(memory.snapshot().size, Some((880, 620)));
+    }
+
+    /// 最小化时的位置是 (-32000, -32000)，不许记进还原位置。
+    #[test]
+    fn minimized_move_is_ignored() {
+        let mut memory = GeometryMemory::default();
+        memory.note_moved(100, 120, false, false);
+        memory.note_moved(-32000, -32000, false, true);
+        assert_eq!(memory.snapshot().position, Some((100, 120)));
     }
 }
