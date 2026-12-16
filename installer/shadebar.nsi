@@ -136,8 +136,13 @@ Section "Uninstall"
   Delete "$INSTDIR\*.log"
   Delete "$INSTDIR\ShadeBarTap_*.dll"
   Delete "$INSTDIR\.wb-write-probe-*"
+  ; 通知归属身份生成的稳定图标（见 wb-shell::notify_identity）。
+  Delete "$INSTDIR\notification-icon.png"
   RMDir "$INSTDIR"
 
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "${REG_KEY}"
+  ; 通知归属身份：应用身份注册项与 Windows 记下的通知设置。
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\Yi-One1.ShadeBar"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Yi-One1.ShadeBar"
 SectionEnd

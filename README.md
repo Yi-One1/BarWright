@@ -83,6 +83,8 @@
 
 窗口点关闭默认**关掉界面并释放 WebView2 内存**，进程留在托盘；想让它连进程一起退出，在设置 →「通用」→「关闭窗口时」改成「退出程序」。
 
+系统通知（例如重复启动时的「已在运行」气泡，以及随影首次启动的引导气泡）统一使用产品自身的白底图标：通知归属身份绑定为 `Yi-One1.BarWright` / `Yi-One1.ShadeBar`，不再出现 Windows 默认的蓝色信息圈或深底反色图标。
+
 ## 界面
 
 两个产品共用同一套窗口（`crates/wb-ui`，Tauri 2 + React），**只有一个窗口、窗口内分两页**。顶部是自绘标题栏（左侧产品名与版本号，右侧最小化 / 最大化 / 关闭；整条可拖动、双击最大化）。功能页左栏顶部是品牌区，左下角「设置」进设置页。
@@ -194,7 +196,7 @@ CoreDispatcher 编组到 XAML UI 线程 → IVisualTreeService::SetProperty 改�
 
 ```bash
 cd crates/wb-ui/ui && npm ci && npm run build   # 改完把 dist 一起提交
-npm test                                        # 45 项契约测试（串行）
+npm test                                        # 51 项契约测试（串行）
 ```
 
 改界面前先读 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)（选了哪套设计系统、哪些地方与 Windows 官方不同及理由）与 `crates/wb-ui/ui/src/styles.css` 顶部的主题分工注释。`npm test` 锁住字号梯度、圆角两级、间距网格、阴影变量、光标与主题悬停；红了先看是不是「改了值却没登记例外」。
@@ -202,8 +204,8 @@ npm test                                        # 45 项契约测试（串行）
 **测试**（提交前两条都要跑）：
 
 ```bash
-cargo test --release --workspace   # 442 passed / 1 ignored
-cd crates/wb-ui/ui && npm test     # 45 passed / 6 个文件
+cargo test --release --workspace   # 446 passed / 1 ignored
+cd crates/wb-ui/ui && npm test     # 51 passed / 7 个文件
 ```
 
 **编译顺序不能反**：

@@ -635,6 +635,32 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   栏匠新增 1 项、随影新增 1 项（schema 1 迁移与起点三态读写）。Rust 测试 438 → 443 项全绿。
 - 文档：`README.md` 颜色自适应默认值补充「图标区起点默认跟随系统」。
 
+### 8E.4 组 4：系统通知图标（已完成）
+
+- 结论：仓库没有黑底图标（只有 `resources/barwright.ico` / `barwright-icon.png` 这套白底图标）。
+  截图里通知左上角的深底三彩卡图标是 Windows 11 对未显式声明 AUMID 的托盘气泡自动生成的
+  `NotifyIconGeneratedAumid_*` 身份图标：shell 会把托盘图标快照到 `%TEMP%`，快照缺失或
+  首次生成失败时退回反色兜底——截图里正是白底图标的精确 RGB 反色。
+- `wb-shell` 新增 `notify_identity` 模块（`Cargo.toml` 增加 `Win32_System_Registry`）：
+  启动时在 `storage::prepare()` 之后、建窗口之前，两产品分别调用
+  `register(id.app_id, &id.full_name())`：
+  1. `SetCurrentProcessExplicitAppUserModelID` 绑定 `Yi-One1.BarWright` / `Yi-One1.ShadeBar`；
+  2. 把内嵌的 `resources/barwright-icon.png` 写到数据目录的 `notification-icon.png`
+     （稳定路径，不随 `%TEMP%` 清理）；
+  3. 写 `HKCU\Software\Classes\AppUserModelId\<app_id>` 的 `DisplayName` + `IconUri`
+     （通知归属名称显示为「栏匠 BarWright」/「随影 ShadeBar」）。
+- `wb-shell::tray::TrayIcon::balloon`：标题图标由系统蓝色信息圈改为本 exe 的 `1 ICON`
+  大尺寸帧（`NIIF_USER | NIIF_LARGE_ICON` + `hBalloonIcon`），资源取不到时退回 `NIIF_INFO`。
+- 安装脚本（`installer/barwright.nsi` / `shadebar.nsi`）：卸载时删除 `notification-icon.png`、
+  `HKCU\Software\Classes\AppUserModelId\<app_id>` 与 `Notifications\Settings\<app_id>`。
+- 测试：`wb-shell` 新增 3 项（AUMID 注册表子键、内嵌图标为合法 PNG；气泡填参有图标时
+  `NIIF_USER | NIIF_LARGE_ICON`、无图标退回 `NIIF_INFO`）。Rust 测试 443 → 446 项全绿；
+  前端不变（51 项 / 7 文件）。
+- 文档：`README.md` 补充系统通知图标说明，并把过期的测试数字更新为当前实测
+  （Rust 446 passed / 1 ignored；前端 51 passed / 7 文件）。
+- 待真机复验：构建并重装后，双击已运行的栏匠（第二实例）触发「已在运行」通知，
+  确认通知左上角归属图标与正文图标都变成白底产品图标。
+
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：v1.15.0 版本号、全量测试、文档更新、两产品打包门禁与 GitHub Release 已按

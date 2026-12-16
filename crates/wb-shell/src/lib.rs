@@ -8,6 +8,7 @@
 //! 单实例与激活投递（[`single_instance`]）、托盘机制（[`tray`]）、
 //! 隐藏宿主窗口与消息循环（[`host`]）、日志追加写（[`logging`]）、
 //! 内嵌载荷释放（[`payload`]）、最小 HTTPS 客户端（[`net`]）、SHA-256（[`sha256`]）、
+//! 系统通知归属身份（[`notify_identity`]）、
 //! 运行标记与崩溃收尾（[`session`]）与自动更新（[`update`]）。
 
 #![cfg_attr(
@@ -23,6 +24,7 @@ pub mod dialog;
 pub mod host;
 pub mod logging;
 pub mod net;
+pub mod notify_identity;
 pub mod payload;
 pub mod session;
 pub mod sha256;

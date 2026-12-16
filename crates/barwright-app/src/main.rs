@@ -173,6 +173,8 @@ fn run_app(
 
     // 数据目录必须在读配置、写日志之前定好：后面所有落盘都跟着它。
     storage::prepare();
+    // 通知归属身份：绑定产品 AUMID + 稳定图标，通知左上角才显示白底软件图标。
+    let _ = wb_shell::notify_identity::register(id.app_id, &id.full_name());
     // 日志超上限就归档（只在启动做：运行中换文件会让一键预览的实时跟随断掉）。
     logging::rotate_on_start(storage::POLICY.log_file);
     // 崩溃留证据：release 是 panic=abort，钩子是崩溃前唯一能写日志的地方。

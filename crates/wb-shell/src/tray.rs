@@ -17,13 +17,14 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
-    NIM_MODIFY, NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_LARGE_ICON,
+    NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
-    GetIconInfo, LoadImageW, PostMessageW, SetForegroundWindow, TrackPopupMenu, HICON, ICONINFO,
-    IMAGE_ICON, LR_DEFAULTCOLOR, MF_CHECKED, MF_GRAYED, MF_STRING, TPM_RIGHTBUTTON, WM_NULL,
+    GetIconInfo, GetSystemMetrics, LoadImageW, PostMessageW, SetForegroundWindow, TrackPopupMenu,
+    HICON, ICONINFO, IMAGE_ICON, LR_DEFAULTCOLOR, MF_CHECKED, MF_GRAYED, MF_STRING, SM_CXICON,
+    SM_CYICON, TPM_RIGHTBUTTON, WM_NULL,
 };
 
 /// 图标边长（像素）。
@@ -187,15 +188,20 @@ impl TrayIcon {
         self.last_tip = None;
     }
 
-    /// 弹出气泡（例如首启引导）。`title` / `text` 由调用方提供。
+    /// 弹出气泡（例如首启引导 / 重复启动提示）。`title` / `text` 由调用方提供。
+    ///
+    /// 标题左侧用本 exe 图标资源（`1 ICON`）里的大尺寸帧，与托盘 / 程序图标
+    /// 同源，不再显示系统默认的蓝色信息圈；取不到资源时退回 `NIIF_INFO`。
     pub fn balloon(hwnd: HWND, uid: u32, title: &str, text: &str) {
+        let icon = load_balloon_icon();
         let mut data = base_data(hwnd, uid);
-        data.uFlags = NIF_INFO;
-        data.dwInfoFlags = NIIF_INFO;
-        copy_wide(title, &mut data.szInfoTitle);
-        copy_wide(text, &mut data.szInfo);
-        // SAFETY: data 完整初始化。
+        fill_balloon(&mut data, title, text, icon);
+        // SAFETY: data 完整初始化；hBalloonIcon 在调用期间有效。
         let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+        if let Some(icon) = icon {
+            // SAFETY: icon 由 LoadImageW 创建；Shell_NotifyIconW 已复制，只在此销毁一次。
+            unsafe { DestroyIcon(icon) }.ok();
+        }
     }
 
     /// 弹出右键菜单。菜单命令由调用方的 `WM_COMMAND` 处理。
@@ -344,6 +350,45 @@ fn base_data(hwnd: HWND, uid: u32) -> NOTIFYICONDATAW {
         hWnd: hwnd,
         uID: uid,
         ..Default::default()
+    }
+}
+
+/// 气泡图标取 exe 资源脚本里的 `1 ICON`（与托盘图标同源）。
+pub const BALLOON_ICON_RESOURCE_ID: u16 = 1;
+
+/// 加载气泡用的大尺寸程序图标（`SM_CXICON × SM_CYICON`，通常 32×32）。
+fn load_balloon_icon() -> Option<HICON> {
+    // SAFETY: GetSystemMetrics 无参数、只读系统指标。
+    let (cx, cy) = unsafe { (GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON)) };
+    let cx = if cx > 0 { cx } else { 32 };
+    let cy = if cy > 0 { cy } else { 32 };
+    // SAFETY: 句柄在本函数内取得；失败返回 None。
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        let handle = LoadImageW(
+            HINSTANCE(module.0),
+            PCWSTR(BALLOON_ICON_RESOURCE_ID as usize as *const u16),
+            IMAGE_ICON,
+            cx,
+            cy,
+            LR_DEFAULTCOLOR,
+        )
+        .ok()?;
+        Some(HICON(handle.0))
+    }
+}
+
+/// 填好气泡所需的 `NIF_INFO` 字段；有产品图标时用 `NIIF_USER | NIIF_LARGE_ICON`。
+fn fill_balloon(data: &mut NOTIFYICONDATAW, title: &str, text: &str, icon: Option<HICON>) {
+    data.uFlags = NIF_INFO;
+    copy_wide(title, &mut data.szInfoTitle);
+    copy_wide(text, &mut data.szInfo);
+    if let Some(icon) = icon {
+        data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+        data.hBalloonIcon = icon;
+    } else {
+        data.dwInfoFlags = NIIF_INFO;
+        data.hBalloonIcon = HICON::default();
     }
 }
 
@@ -635,5 +680,21 @@ mod tests {
         let tray = TrayIcon::new();
         assert!(!tray.is_added());
         assert_eq!(tray.last_tip, None);
+    }
+
+    #[test]
+    fn balloon_uses_app_icon_when_available_and_falls_back_to_info() {
+        let mut data = base_data(HWND::default(), 7);
+        let fake = HICON(42usize as *mut std::ffi::c_void);
+        fill_balloon(&mut data, "栏匠 BarWright", "已在运行", Some(fake));
+        assert_eq!(data.uFlags, NIF_INFO);
+        assert_eq!(data.dwInfoFlags, NIIF_USER | NIIF_LARGE_ICON);
+        assert_eq!(data.hBalloonIcon.0, fake.0);
+        assert_ne!(data.szInfoTitle[0], 0);
+        assert_ne!(data.szInfo[0], 0);
+
+        fill_balloon(&mut data, "栏匠 BarWright", "已在运行", None);
+        assert_eq!(data.dwInfoFlags, NIIF_INFO);
+        assert!(data.hBalloonIcon.0.is_null());
     }
 }
