@@ -645,7 +645,7 @@ impl Window {
         self.reveal(None);
     }
 
-    /// 打开指定页面（托盘右键「主窗口 / 设置」这类显式入口）。
+    /// 打开指定页面（托盘右键「主界面 / 设置」这类显式入口）。
     ///
     /// 窗口已经开着时直接发 `navigate`；已经销毁则重建并落到该页第一节。
     pub fn show_page(&self, page: &str) {

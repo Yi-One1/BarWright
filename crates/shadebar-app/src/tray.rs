@@ -5,7 +5,7 @@
 //!
 //! * 图标自 C 组起与栏匠统一：优先从本 exe 的 `1 ICON "barwright.ico"` 资源
 //!   取 16×16 像素；取不到时回退到程序生成的 A·对分图案，绝不挂空白图标。
-//! * 菜单固定 4 项：主窗口 / 设置 / 版本号（灰显）/ 退出。
+//! * 菜单固定 4 项：主界面 / 设置 / 版本号（灰显）/ 退出。
 //! * 左键单击 / 双击动作分别由 S-87 / S-88 决定，判定在装配点（`main.rs`）。
 //! * 权限模型：全程普通权限，无 `runas`、无提权入口（FR-20 / NFR-11）。
 
@@ -18,7 +18,7 @@ pub use wb_shell::tray::IconPixels;
 pub const TRAY_UID: u32 = 1;
 /// 托盘菜单命令 ID 基址。
 pub const MENU_ID_BASE: u32 = 0x5100;
-/// 打开功能页（主窗口）。
+/// 打开功能页（主界面）。
 pub const MENU_MAIN: u32 = 0x5100;
 /// 打开设置页。
 pub const MENU_OPEN: u32 = 0x5101;
@@ -26,6 +26,8 @@ pub const MENU_OPEN: u32 = 0x5101;
 pub const MENU_VERSION: u32 = 0x5102;
 /// 退出。
 pub const MENU_EXIT: u32 = 0x5103;
+/// 第一项菜单文案：打开功能页（主界面）。
+const MENU_LABEL_MAIN: &str = "主界面";
 
 /// 图标边长（像素）。必须与壳的像素缓冲边长一致（见测试）。
 const ICON_SIZE: i32 = 16;
@@ -74,11 +76,11 @@ impl TrayIcon {
         );
     }
 
-    /// 弹出 4 项右键菜单：主窗口 / 设置 / 版本号（灰显）/ 退出。
+    /// 弹出 4 项右键菜单：主界面 / 设置 / 版本号（灰显）/ 退出。
     pub fn show_menu(hwnd: HWND) {
         let version = format!("版本 v{}", env!("CARGO_PKG_VERSION"));
         let rows: [(u32, &str, bool, bool); 4] = [
-            (MENU_MAIN, "主窗口", false, false),
+            (MENU_MAIN, MENU_LABEL_MAIN, false, false),
             (MENU_OPEN, "设置", false, false),
             (MENU_VERSION, version.as_str(), false, true),
             (MENU_EXIT, "退出", false, false),
@@ -206,6 +208,12 @@ mod tests {
         }
         assert_eq!(ids[0], 0x5100);
         assert_eq!(ids[3], 0x5103);
+    }
+
+    /// 与栏匠一致：托盘菜单入口叫「主界面」，不再用旧名「主窗口」。
+    #[test]
+    fn tray_menu_main_entry_is_labelled_main_view() {
+        assert_eq!(MENU_LABEL_MAIN, "主界面");
     }
 
     /// 像素缓冲边长必须与壳一致，否则 `copy_from_slice` 会当场 panic。

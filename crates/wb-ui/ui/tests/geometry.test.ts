@@ -169,6 +169,15 @@ describe("主题色块与取色器同尺寸", () => {
   });
 });
 
+describe("关于页三行左中右垂直居中", () => {
+  it("键名、值与右侧按钮按行居中，链接行不再单独对齐自己", () => {
+    expect(rule(".about-list")["align-items"]).toBe("center");
+    expect(rule(".about-link")["align-self"]).toBeUndefined();
+    expect(rule(".about-link")["align-items"]).toBe("center");
+    expect(rule(".about-link")["justify-content"]).toBe("space-between");
+  });
+});
+
 describe("间距回到 4 的网格", () => {
   // 允许的例外，都是"结构上必须"的微值：
   //   1px —— 卡片边框补偿（组标题左对齐要靠它）

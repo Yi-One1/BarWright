@@ -860,7 +860,9 @@ body {
   grid-template-columns: 84px minmax(0, 1fr);
   gap: var(--s3) var(--s4);
   padding: var(--s4);
-  align-items: baseline;
+  /* 左列键名（12/16）、中间值（14/20）与右侧 24px 按钮按行垂直居中，
+     不再用基线对齐——三种行高混排时基线会把键名压到行底。 */
+  align-items: center;
 }
 
 .about-key {
@@ -877,13 +879,12 @@ body {
   user-select: text;
 }
 
-/* 仓库 / 问题反馈：地址占满剩余宽度，按钮固定在最右侧。 */
+/* 仓库 / 问题反馈：地址占满剩余宽度，按钮固定在最右侧；垂直居中交给 .about-list。 */
 .about-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
-  align-self: center;
   min-width: 0;
 }
 

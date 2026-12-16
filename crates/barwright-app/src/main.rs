@@ -70,6 +70,8 @@ const WINDOW_CLASS: &str = "BarWright.MainWindow";
 /// 托盘图标 ID（单窗口内唯一）。
 const TRAY_UID: u32 = 1;
 
+/// 托盘菜单项文案：打开功能页（主界面）。
+const MENU_LABEL_MAIN: &str = "主界面";
 /// 菜单命令：打开功能窗口（主界面）。
 const CMD_OPEN_WINDOW: u32 = 4;
 /// 菜单命令：打开设置页。
@@ -384,7 +386,7 @@ impl App {
         }
     }
 
-    /// 弹出右键菜单：主窗口 / 设置 / 版本号（灰显）/ 退出。
+    /// 弹出右键菜单：主界面 / 设置 / 版本号（灰显）/ 退出。
     fn show_menu(&mut self) {
         let Some(hwnd) = self.hwnd else {
             return;
@@ -393,7 +395,7 @@ impl App {
         let items = [
             MenuItem {
                 id: CMD_OPEN_WINDOW,
-                text: "主窗口",
+                text: MENU_LABEL_MAIN,
                 checked: false,
                 grayed: false,
             },
@@ -694,6 +696,12 @@ mod tests {
         assert_eq!(CMD_OPEN_WINDOW, 4);
         assert_eq!(CMD_SETTINGS, 5);
         assert_eq!(CMD_VERSION, 6);
+    }
+
+    /// 托盘菜单入口统一叫「主界面」，不再用旧名「主窗口」。
+    #[test]
+    fn tray_menu_main_entry_is_labelled_main_view() {
+        assert_eq!(MENU_LABEL_MAIN, "主界面");
     }
 
     #[test]
