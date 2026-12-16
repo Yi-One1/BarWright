@@ -18,8 +18,9 @@ description = "栏匠 BarWright 主程序（Windows 11 任务栏综合工具）"
 # 1.13.4：光标规范、外观主题配色/悬停对齐 Barline、取色块悬停（PATCH，无功能变化）。
 # 1.13.5：资产名加 x64 架构标识，便携版改为 zip（PATCH，分发方式变更）。
 # 1.16.0：配置层升级为结构化 schema 2（两产品共用一份设置模型）、关闭窗口即销毁 WebView2 并重开还原（MINOR）。
+# 1.17.0：图标区起点新增「跟随系统」并设为默认、三项目统一滑块标准、菜单改名与关于页对齐、系统通知绑定产品 AUMID 与白底图标（MINOR）。
 # 1.15.0：托盘左键单击/双击独立设置并记住上次界面、窗口层恢复 Tauri 2 + WebView2、注入载荷改为 Rust cdylib（MINOR）。
-version = "1.16.0"
+version = "1.17.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
