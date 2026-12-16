@@ -232,11 +232,11 @@ describe("字体梯度", () => {
 });
 
 describe("数值读数走文字档，不走等宽字体", () => {
-  it("滑轨右侧读数：Small 档 12/16 + tabular-nums", () => {
+  it("滑轨右侧读数：Text 档 14/20 + tabular-nums", () => {
     const val = ruleOf(".number-val") ?? {};
-    expect(val["font-family"], "族名").toBe("var(--font-small)");
-    expect(px(val["font-size"]), "字号").toBe(12);
-    expect(px(val["line-height"]), "行高").toBe(16);
+    expect(val["font-family"], "族名").toBe("var(--font-text)");
+    expect(px(val["font-size"]), "字号").toBe(14);
+    expect(px(val["line-height"]), "行高").toBe(20);
     expect(val["font-variant-numeric"], "等宽数字").toBe("tabular-nums");
   });
 

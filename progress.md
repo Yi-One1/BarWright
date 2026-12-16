@@ -603,6 +603,20 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
   前端契约测试 `geometry.test.ts` 新增 1 项（48 → 49 项）。
 - 文档：`README.md` 托盘菜单文案同步改为「主界面」。
 
+### 8E.2 组 2：三项目统一滑块标准（仅改栏匠 + 更新 skill，已完成）
+
+- 新标准（2026-12-16 定，栏匠 / Barline / PowerHub 共用；Barline、PowerHub 本轮不改）：
+  原生 `<input type="range">` + `accent-color`，高 **20px**、滑轨固定宽 **120px**；
+  滑轨与右侧数值间距 **6px**（4 网格唯一登记例外）；数值列定宽 **44px** 右对齐、
+  `tabular-nums`、**Text 14/20**；控件块 **170px**，`.row-ctl` 最小宽同步改 170px。
+  颜色行程透明度滑块取消 `.swatch-pair .number-ctl` / `.number-val` 压窄特例，同用 170px；
+  720px 窗口下颜色行标签仍剩 140px（≥ 120px 预算）。
+- 测试：`layout-budget.test.ts` 新增 2 项（滑轨/间距/数值列/控件块尺寸关系、颜色行无压窄特例）；
+  `type-scale.test.ts` 数值读数断言改为 Text 14/20；`geometry.test.ts` 间距例外加入 6px。
+  前端 49 → 51 项。
+- 文档：`PROJECT-DESIGN.md` §二/§三/§四 已登记滑块统一标准与 6px 例外；
+  skill `win11-desktop-ui-standards` §0.1 / §4 控件表 / §6 间距 / 验收清单第 4 条已同步。
+
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：v1.15.0 版本号、全量测试、文档更新、两产品打包门禁与 GitHub Release 已按

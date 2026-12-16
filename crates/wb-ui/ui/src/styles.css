@@ -1341,20 +1341,21 @@ body {
 
 /* ---------------------------------------------------------------- 字段控件 */
 
-/* 右侧控件区固定列宽，标签再长也不会把滑块挤成一条线。 */
+/* 右侧控件区固定列宽，标签再长也不会把滑块挤成一条线。
+   170 = 滑轨 120 + 间距 6 + 数值列 44（三项目统一滑块标准）。 */
 .row-ctl {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  min-width: 168px;
+  min-width: 170px;
 }
 
 .number-ctl {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  width: 168px;
+  gap: 6px;
+  width: 170px;
 }
 
 /* 路径：长路径省略显示，按钮不跟着缩。 */
@@ -1379,25 +1380,27 @@ body {
   flex: none;
 }
 
-/* 滑轨右侧的读数：走 12/16 的 Small 档，配 tabular-nums 让数字等宽、不随取值跳动。
+/* 滑轨右侧的读数：走正文 Text 14/20，配 tabular-nums 让数字等宽、不随取值跳动；
+   定宽 44px 右对齐，滑轨与数值间距 6px（三项目统一滑块标准）。
    这里**不用** `.mono`——等宽字体只留给路径 / URL / 版本串这类机器字符串，
    数值读数是普通 UI 文字，WinUI 的 NumberBox 也不换等宽字体。 */
 .number-val {
   flex: none;
-  min-width: 52px;
+  width: 44px;
   text-align: right;
+  white-space: nowrap;
   color: var(--ink-2);
-  font-family: var(--font-small);
-  font-size: 12px;
-  line-height: 16px;
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 
-/* 原生滑块：轨道与滑块都用系统色，只换强调色。 */
+/* 原生滑块：轨道固定 120×20，不随数值伸缩；轨道与滑块都用系统色，只换强调色。 */
 .number-ctl input[type="range"] {
-  flex: 1;
-  min-width: 0;
-  height: 18px;
+  flex: none;
+  width: 120px;
+  height: 20px;
   accent-color: var(--accent);
   cursor: pointer;
 }
@@ -1511,19 +1514,11 @@ body {
   outline-offset: -2px;
 }
 
-/* 并排两格颜色：暗底 / 亮底 */
+/* 并排两格颜色：暗底 / 亮底。透明度滑块与普通行同规格（120 + 6 + 44），
+   不再为挤进这一行单独压窄。 */
 
 .swatch-pair {
   gap: var(--s4);
-}
-
-/* 行内透明度滑块：和两个色块同一行，宽度压窄避免挤掉色块。 */
-.swatch-pair .number-ctl {
-  width: 132px;
-}
-
-.swatch-pair .number-val {
-  min-width: 38px;
 }
 
 .swatch {

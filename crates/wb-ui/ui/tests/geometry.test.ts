@@ -182,8 +182,9 @@ describe("间距回到 4 的网格", () => {
   // 允许的例外，都是"结构上必须"的微值：
   //   1px —— 卡片边框补偿（组标题左对齐要靠它）
   //   2px —— 分段控件的凹槽内缩、内嵌色块的内圆角
+  //   6px —— 滑块滑轨与右侧数值的间距（三项目统一滑块标准，2026-12-16 用户裁定）
   //  10px —— 分段按钮的水平内边距（进 Tab 的胶囊按钮，10 比 12 更贴字）
-  const ALLOWED_PX = new Set([0, 1, 2, 10]);
+  const ALLOWED_PX = new Set([0, 1, 2, 6, 10]);
   const SPACING_PROPS = ["padding", "gap", "row-gap", "column-gap", "margin"];
 
   it("padding / gap / margin 只用 4 的倍数", () => {

@@ -9,7 +9,7 @@
  *
  *   1. 固定高度容器（按钮、导航项、下拉、分段项、更新胶囊）的高度必须 ≥ 其文字行高。
  *   2. 720×520 最小窗口下，右侧控件区吃掉宽度后，左侧标签仍要留够可读宽度。
- *      最挤的一行是「颜色」那行：滑块 132 + 两个 44 色块 + 两处 14 间距。
+ *      最挤的一行是「颜色」那行：滑块控件块 170 + 两个 44 色块 + 两处 16 间距。
  *
  * 数值全部从 styles.css 里读，不是写死第二份——改了 CSS 而没重算，测试会红。
  */
@@ -157,8 +157,8 @@ describe("最小窗口下的标签宽度预算", () => {
     const rowPadding = pxOf(rule(".row"), "padding", true) * 2;
     const rowGap = pxOf(rule(".row"), "gap");
 
-    // 颜色行：滑块 + 两个色块 + 三处间距
-    const sliderWidth = pxOf(rule(".swatch-pair .number-ctl"), "width");
+    // 颜色行：与普通行同一套滑块控件块（120 + 6 + 44）+ 两个色块 + 两处间距
+    const sliderWidth = pxOf(rule(".number-ctl"), "width");
     const colorWidth = pxOf(rule(".color-ctl"), "width");
     const swatchGap = pxOf(rule(".swatch-pair"), "gap");
     const controlWidth = sliderWidth + colorWidth * 2 + swatchGap * 2;
@@ -189,6 +189,33 @@ describe("最小窗口下的标签宽度预算", () => {
     const rowCtlMin = pxOf(rule(".row-ctl"), "min-width");
     const numberCtl = pxOf(rule(".number-ctl"), "width");
     expect(rowCtlMin).toBeGreaterThanOrEqual(numberCtl);
+  });
+});
+
+describe("滑块统一标准（栏匠 / Barline / PowerHub 共用）", () => {
+  it("滑轨 120×20、滑轨与数值间距 6、数值列 44 → 控件块 170", () => {
+    const slider = rule('.number-ctl input[type="range"]');
+    const ctl = rule(".number-ctl");
+    const val = rule(".number-val");
+    const sliderWidth = pxOf(slider, "width");
+    const gap = pxOf(ctl, "gap");
+    const valWidth = pxOf(val, "width");
+
+    expect(sliderWidth).toBe(120);
+    expect(pxOf(slider, "height")).toBe(20);
+    expect(gap).toBe(6);
+    expect(valWidth).toBe(44);
+    expect(pxOf(ctl, "width")).toBe(sliderWidth + gap + valWidth);
+    expect(val["text-align"]).toBe("right");
+  });
+
+  it("颜色行不再单独压窄滑块", () => {
+    for (const selector of [".swatch-pair .number-ctl", ".swatch-pair .number-val"]) {
+      expect(
+        RULES.find((r) => r.selector === selector),
+        `${selector} 应已删除，透明度滑块与普通行同规格`,
+      ).toBeUndefined();
+    }
   });
 });
 
