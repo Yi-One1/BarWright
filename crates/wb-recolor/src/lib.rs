@@ -1029,12 +1029,55 @@ pub enum IconsAnchor {
     Left,
     /// 以任务栏中心为轴，向两侧各延伸一半宽度。
     Center,
+    /// 跟随系统任务栏对齐方式（默认）：每拍读 `TaskbarAl`，
+    /// 0 = 左对齐 → [`IconsAnchor::Left`]，1 / 读不到 → [`IconsAnchor::Center`]。
+    Follow,
     /// 连续起点百分比（0~50）。**随影 1.x 的旧口径，仅为兼容保留**。
     ///
-    /// 栏匠的新界面只在「左侧 / 居中」二选一，不再产生这个值；但随影的旧窗口
+    /// 栏匠的新界面只在「跟随系统 / 左侧 / 居中」三选一，不再产生这个值；但随影的旧窗口
     /// 还在用它，而这个采样器是两个产品共用的——把它的行为改掉等于悄悄改变
     /// 一个已发布产品的判定结果。
     Offset(u8),
+}
+
+/// 系统任务栏图标对齐：`HKCU\...\Explorer\Advanced\TaskbarAl`，DWORD。
+///
+/// `0` = 左对齐，`1` = 居中对齐；值缺失或读失败时按 Windows 11 默认的居中处理。
+/// 每次采样前现读一次，用户在系统设置里一改，下一拍（≤ 采样间隔）立刻跟上；
+/// 不挂注册表监听线程。
+#[must_use]
+pub fn system_icons_anchor() -> IconsAnchor {
+    use windows::core::w;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+    };
+
+    let mut value: u32 = 1;
+    let mut size = u32::try_from(std::mem::size_of::<u32>()).unwrap_or(4);
+    // SAFETY: 静态子键与值名；写入的缓冲区是一个 u32，大小由 size 给出。
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"),
+            w!("TaskbarAl"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    anchor_from_taskbar_al((rc == ERROR_SUCCESS).then_some(value))
+}
+
+/// 纯函数：`TaskbarAl` 读数 → 图标区起点（只产出 Left / Center）。
+#[must_use]
+fn anchor_from_taskbar_al(value: Option<u32>) -> IconsAnchor {
+    if value == Some(0) {
+        IconsAnchor::Left
+    } else {
+        IconsAnchor::Center
+    }
 }
 
 /// 时钟区横向范围（占任务栏宽度）。
@@ -1046,10 +1089,10 @@ pub const ICONS_SPAN_MAX: f32 = TRAY_SPAN.0;
 
 impl Default for RegionCfg {
     fn default() -> Self {
-        // 默认左对齐、宽度 33%：2026-12-08 用户指定（原 50%）。三分之一屏幕宽度
-        // 覆盖常用图标区，又不会被右侧托盘/时钟的长壁纸颜色带偏。
+        // 默认跟随系统任务栏对齐、宽度 33%：2026-12-16 用户指定（原左侧）。
+        // 三分之一屏幕宽度覆盖常用图标区，又不会被右侧托盘/时钟的长壁纸颜色带偏。
         Self {
-            icons_anchor: IconsAnchor::Left,
+            icons_anchor: IconsAnchor::Follow,
             icons_width_pct: 33,
         }
     }
@@ -1059,9 +1102,20 @@ impl RegionCfg {
     /// 图标区水平范围（百分比）。
     #[must_use]
     fn icons_span(self) -> (f32, f32) {
+        self.icons_span_for(system_icons_anchor())
+    }
+
+    /// 按给定的系统对齐方式计算图标区范围（纯函数，供单测与采样共用）。
+    #[must_use]
+    fn icons_span_for(self, system: IconsAnchor) -> (f32, f32) {
         let width = (self.icons_width_pct as f32 / 100.0).clamp(0.0, 1.0);
-        match self.icons_anchor {
-            IconsAnchor::Left => (0.0, width),
+        // 「跟随系统」解析为系统当前对齐；其余值原样。
+        let anchor = match self.icons_anchor {
+            IconsAnchor::Follow => system,
+            other => other,
+        };
+        match anchor {
+            IconsAnchor::Left | IconsAnchor::Follow => (0.0, width),
             // 居中：以 0.5 为轴两侧各一半。宽度超过满宽时贴边收口，
             // 保证不会出现负起点（采样矩形算出来是空的）。
             IconsAnchor::Center => {
@@ -1771,5 +1825,47 @@ mod tests {
         assert_eq!(a, 0.0);
         assert!((b - 1.0).abs() < 1e-6);
         assert!(a >= 0.0, "起点不得为负，否则采样矩形为空、判定永远拿不到值");
+    }
+
+    /// TaskbarAl：0 = 左对齐，1 / 缺失 / 读失败 = 居中（Windows 11 默认）。
+    #[test]
+    fn taskbar_al_maps_to_left_or_center() {
+        assert_eq!(anchor_from_taskbar_al(Some(0)), IconsAnchor::Left);
+        assert_eq!(anchor_from_taskbar_al(Some(1)), IconsAnchor::Center);
+        assert_eq!(anchor_from_taskbar_al(None), IconsAnchor::Center);
+        assert_eq!(
+            anchor_from_taskbar_al(Some(2)),
+            IconsAnchor::Center,
+            "未知值按系统默认居中"
+        );
+        // 真实注册表读数只能是 Left / Center，绝不会把 Follow 透传出来。
+        assert!(matches!(
+            system_icons_anchor(),
+            IconsAnchor::Left | IconsAnchor::Center
+        ));
+    }
+
+    /// 跟随系统：系统左对齐 → 从 0 起；系统居中 → 以 0.5 为轴；两者都即时生效。
+    #[test]
+    fn follow_anchor_tracks_system_alignment() {
+        let cfg = RegionCfg {
+            icons_anchor: IconsAnchor::Follow,
+            icons_width_pct: 40,
+        };
+        let (a, b) = cfg.icons_span_for(IconsAnchor::Left);
+        assert_eq!(a, 0.0);
+        assert!((b - 0.40).abs() < 1e-6);
+
+        let (a, b) = cfg.icons_span_for(IconsAnchor::Center);
+        assert!((a - 0.30).abs() < 1e-6, "40% 宽居中 → 从 30% 起");
+        assert!((b - 0.70).abs() < 1e-6);
+
+        // 显式「居中」不受系统左对齐影响。
+        let fixed = RegionCfg {
+            icons_anchor: IconsAnchor::Center,
+            icons_width_pct: 40,
+        };
+        let (a, b) = fixed.icons_span_for(IconsAnchor::Left);
+        assert!((a - 0.30).abs() < 1e-6 && (b - 0.70).abs() < 1e-6);
     }
 }

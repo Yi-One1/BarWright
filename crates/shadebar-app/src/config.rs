@@ -485,9 +485,11 @@ pub fn migrate(values: &[i64]) -> Settings {
             .set_choice("color.mode", if v == 0 { "per-region" } else { "global" });
     }
     if let Some(v) = get(SettingKey::S20) {
+        // schema 1 只有「左 / 中」两态：旧默认「左侧」（0）一次性迁到新默认
+        // 「跟随系统」，显式「居中」保留；迁移后立刻改写 schema 2。
         let _ = s.color.set_choice(
             "color.region-anchor",
-            if v == 0 { "left" } else { "center" },
+            if v == 0 { "follow" } else { "center" },
         );
     }
     // 二十个分项色：旧值可能带半透明 alpha，颜色项一律收回不透明。
@@ -681,6 +683,22 @@ mod tests {
         assert_eq!(s.app.tray_double, 1, "左键双击默认打开界面");
         assert!(!s.taskbar.unmerge, "随影没有任务栏功能，不得隐藏标签");
         assert!(!s.taskbar.hide_labels);
+    }
+
+    /// 图标区起点：schema 1 旧默认「左侧」一次性迁到「跟随系统」，显式「居中」保留。
+    #[test]
+    fn legacy_anchor_left_migrates_to_follow_and_center_kept() {
+        let mut v = legacy_defaults();
+        v[SettingKey::S20.index()] = 0; // 旧数组：左侧（旧默认）
+        assert_eq!(
+            wb_recolor::settings::choice_value(&migrate(&v).color, "color.region-anchor"),
+            Some("follow")
+        );
+        v[SettingKey::S20.index()] = 1; // 旧数组：居中
+        assert_eq!(
+            wb_recolor::settings::choice_value(&migrate(&v).color, "color.region-anchor"),
+            Some("center")
+        );
     }
 
     /// 旧格式全量迁移：关键项逐一落位，且不丢用户改动。

@@ -764,11 +764,13 @@ fn choice(rt: &Runtime, key: &str) -> Field {
         .map(|(value, label)| ChoiceOption::new(*value, *label))
         .collect();
     let current = choice_value(&rt.settings.color, key).unwrap_or_default();
-    // 两个都只有 2 个短选项，分段控件比下拉少一次点击、也少一层遮挡。
+    // 选项都是短词（2–4 个字），分段控件比下拉少一次点击、也少一层遮挡。
     let field = Field::segmented(ItemId::new(key), title, current, options);
     if key == "color.region-anchor" {
         // 选项文字压短了，完整解释挪到行说明里（2026-12-08 用户要求）。
-        field.with_hint("左侧：从图标区起点向右取样；居中：以图标区为中心向两侧取样。")
+        field.with_hint(
+            "跟随系统：任务栏图标左对齐时从左侧起算、居中时以图标区为中心；左侧 / 居中为固定起点。",
+        )
     } else {
         field
     }
@@ -934,7 +936,7 @@ mod tests {
         );
     }
 
-    /// 短选项必须是分段控件；外观卡片的主题行不重复「主题」；起点文案压成两个字。
+    /// 短选项必须是分段控件；外观卡片的主题行不重复「主题」；起点第一项是「跟随系统」。
     #[test]
     fn short_choices_render_as_segments_and_theme_row_hides_label() {
         let model = build_model(&runtime());
@@ -954,11 +956,12 @@ mod tests {
         let anchor_field = model
             .field(&ItemId::new("color.region-anchor"))
             .expect("起点");
-        let Control::Segmented { options, .. } = &anchor_field.control else {
+        let Control::Segmented { options, value, .. } = &anchor_field.control else {
             panic!("必须是分段控件");
         };
         let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(labels, vec!["左侧", "居中"]);
+        assert_eq!(labels, vec!["跟随系统", "左侧", "居中"]);
+        assert_eq!(value, "follow", "默认选中跟随系统");
         assert!(anchor_field.hint.is_some(), "完整解释要写进说明行");
 
         let theme = model.field(&ItemId::new(THEME_KEY)).expect("主题");
@@ -1282,7 +1285,7 @@ mod tests {
         );
     }
 
-    /// 图标区起点：左侧写 left，居中写 center。
+    /// 图标区起点：跟随系统写 follow，左侧写 left，居中写 center。
     #[test]
     fn anchor_choice_writes_stable_offsets() {
         let mut rt = runtime();
@@ -1305,6 +1308,16 @@ mod tests {
         assert_eq!(
             choice_value(&rt.settings.color, "color.region-anchor"),
             Some("left")
+        );
+        rt.set_choice(&ItemId::new("color.region-anchor"), "follow")
+            .expect("跟随系统");
+        assert_eq!(
+            choice_value(&rt.settings.color, "color.region-anchor"),
+            Some("follow")
+        );
+        assert_eq!(
+            rt.settings.to_runtime_cfg().region.icons_anchor,
+            wb_recolor::IconsAnchor::Follow
         );
     }
 
@@ -1378,7 +1391,8 @@ mod tests {
         assert!(rt.settings.color.get(ColorSwitch::Enabled));
         assert_eq!(
             choice_value(&rt.settings.color, "color.region-anchor"),
-            Some("left")
+            Some("follow"),
+            "恢复默认后回到跟随系统"
         );
         assert!(!rt.settings.endpoints.custom, "端色恢复后策略回到纯黑白");
         assert_eq!(

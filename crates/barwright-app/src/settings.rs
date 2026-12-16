@@ -14,7 +14,7 @@ use std::path::Path;
 
 use wb_core::SbResult;
 use wb_recolor::settings::{
-    ColorSettings, ColorSwitch, ATTENTION_ALPHA_DEFAULT, HOVER_ALPHA_DEFAULT,
+    choice_value, ColorSettings, ColorSwitch, ATTENTION_ALPHA_DEFAULT, HOVER_ALPHA_DEFAULT,
     SELECTED_ALPHA_DEFAULT,
 };
 pub use wb_settings::app::{
@@ -291,6 +291,12 @@ pub fn migrate(values: &[i64]) -> Settings {
     if values.get(ITEM_WIDTH_33).is_none() && color.number("color.region-width") == Some(50) {
         let _ = color.set_number("color.region-width", 33);
     }
+    // 一次性迁移（schema 1）：图标区起点旧默认「左侧」→ 新默认「跟随系统」；
+    // 旧数组只有左 / 中两态，显式「居中」必须保留。schema 1 迁移后会立刻改写
+    // schema 2，之后用户主动选回「左侧」不会被覆盖。
+    if choice_value(&color, "color.region-anchor") == Some("left") {
+        let _ = color.set_choice("color.region-anchor", "follow");
+    }
     // 托盘点击两项：新配置以末尾两项为准；旧配置缺这两项时按旧的
     // 「托盘左键动作」映射（0 单击模式 → 单击打开/双击无操作；
     // 1 或缺失 → 单击无操作/双击打开，与栏匠旧默认一致）。
@@ -435,6 +441,11 @@ mod tests {
         assert!(s.color.get(ColorSwitch::Enabled), "着色总开关默认开");
         assert_eq!(s.color.number("color.interval"), Some(1000));
         assert_eq!(s.color.number("color.region-width"), Some(33));
+        assert_eq!(
+            choice_value(&s.color, "color.region-anchor"),
+            Some("follow"),
+            "图标区起点默认跟随系统（2026-12-16）"
+        );
         assert_eq!(s.color.number("color.alpha"), Some(45));
         assert_eq!(s.appearance.accent, 0, "主题色默认橙");
         assert_eq!(s.appearance.theme, 0, "主题默认跟随系统");
@@ -634,6 +645,25 @@ mod tests {
             migrate(&back).color.number("color.region-width"),
             Some(50),
             "写过标记后尊重用户的 50%"
+        );
+    }
+
+    /// 图标区起点：schema 1 旧默认「左侧」一次性迁到「跟随系统」，显式「居中」保留。
+    #[test]
+    fn legacy_anchor_left_migrates_to_follow_and_center_kept() {
+        const ANCHOR_SLOT: usize = ITEM_COLOR_BASE + ColorSettings::COUNT + 4;
+        let mut values = legacy_defaults();
+        values[ANCHOR_SLOT] = 0; // 旧数组：左侧（旧默认）
+        assert_eq!(
+            choice_value(&migrate(&values).color, "color.region-anchor"),
+            Some("follow")
+        );
+
+        let mut values = legacy_defaults();
+        values[ANCHOR_SLOT] = 1; // 旧数组：居中
+        assert_eq!(
+            choice_value(&migrate(&values).color, "color.region-anchor"),
+            Some("center")
         );
     }
 

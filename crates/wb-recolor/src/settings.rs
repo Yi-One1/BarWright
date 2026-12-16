@@ -138,7 +138,7 @@ pub const NUMBER_DEFAULTS: [i64; NUMBER_SLOTS] = [
     550, // 亮度阈值 ‰（不显示，见下）
     300, // 平滑系数 ‰（不显示）
     45,  // 正常态指示条不透明度 %
-    0,   // 图标区起点：0=左侧 1=居中
+    2,   // 图标区起点：0=左侧 1=居中 2=跟随系统（默认，2026-12-16）
     33,  // 图标区宽度 %（2026-12-08 用户指定，原 50）
     0,   // 旧「采样带偏移」，恒 0
 ];
@@ -150,7 +150,7 @@ pub const NUMBER_RANGES: [(i64, i64); NUMBER_SLOTS] = [
     (0, 1000),
     (50, 1000),
     (0, 100),
-    (0, 1),
+    (0, 2),
     (0, 100),
     (0, 0),
 ];
@@ -443,9 +443,13 @@ pub const CHOICE_FIELDS: [(&str, &str); 2] = [
 
 const MODE_OPTIONS: [(&str, &str); 2] = [("per-region", "分区独立"), ("global", "全任务栏统一")];
 
-// 选项文字保持两个字：界面上画成分段控件，长文案会把按钮挤成一条缝；
+// 「跟随系统」是四个字（分段控件文案上限 4 字），放在第一项并作为默认；
 // 完整解释由装配点写进行说明（`with_hint`）。
-const ANCHOR_OPTIONS: [(&str, &str); 2] = [("left", "左侧"), ("center", "居中")];
+const ANCHOR_OPTIONS: [(&str, &str); 3] = [
+    ("follow", "跟随系统"),
+    ("left", "左侧"),
+    ("center", "居中"),
+];
 
 /// 取某个键的人读标题（数值 / 颜色 / 下拉）。日志与报错都用它，未知键返回 `None`。
 #[must_use]
@@ -477,10 +481,10 @@ pub fn choice_value(settings: &ColorSettings, key: &str) -> Option<&'static str>
         } else {
             "per-region"
         }),
-        "color.region-anchor" => Some(if settings.numbers[N_ANCHOR] == 1 {
-            "center"
-        } else {
-            "left"
+        "color.region-anchor" => Some(match settings.numbers[N_ANCHOR] {
+            0 => "left",
+            1 => "center",
+            _ => "follow",
         }),
         _ => None,
     }
@@ -515,6 +519,9 @@ pub struct ColorSettings {
     border_on: bool,
     /// 图标背景总开关（默认开）：关闭时四种背景全部停用。
     bg_on: bool,
+    /// schema 2 一次性迁移标记：图标区起点旧默认「左侧」已迁到「跟随系统」。
+    /// 只为落盘区分"旧配置没写过"与"用户主动选回左侧"，界面不显示。
+    anchor_follow_migrated: bool,
 }
 
 impl Default for ColorSettings {
@@ -532,6 +539,7 @@ impl Default for ColorSettings {
             border_selected_alpha: BORDER_SELECTED_ALPHA_DEFAULT,
             border_on: false,
             bg_on: true,
+            anchor_follow_migrated: true,
         };
         for switch in ColorSwitch::ALL {
             // 只有总开关默认关。
@@ -788,7 +796,11 @@ impl ColorSettings {
                 changed
             }
             "color.region-anchor" => {
-                let next = i64::from(value == "center");
+                let next = match value {
+                    "left" => 0,
+                    "center" => 1,
+                    _ => 2,
+                };
                 let changed = self.numbers[N_ANCHOR] != next;
                 self.numbers[N_ANCHOR] = next;
                 changed
@@ -872,10 +884,10 @@ impl ColorSettings {
             border_selected_on_light: argb_to_rgba(self.colors[19]),
         };
         let region = RegionCfg {
-            icons_anchor: if self.numbers[N_ANCHOR] == 1 {
-                crate::IconsAnchor::Center
-            } else {
-                crate::IconsAnchor::Left
+            icons_anchor: match self.numbers[N_ANCHOR] {
+                0 => crate::IconsAnchor::Left,
+                1 => crate::IconsAnchor::Center,
+                _ => crate::IconsAnchor::Follow,
             },
             icons_width_pct: u8::try_from(self.numbers[N_WIDTH].clamp(0, 100)).unwrap_or(33),
         };
@@ -938,6 +950,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// 两个下拉的字段名（完整键见 [`CHOICE_FIELDS`]）。
 const ANCHOR_FIELD: &str = "region-anchor";
 const MODE_FIELD: &str = "mode";
+/// 图标区起点的一次性迁移标记字段（schema 2，隐藏，不是界面设置）。
+const ANCHOR_MIGRATED_FIELD: &str = "region-anchor-follow-migrated";
 
 /// 稳定键 → 配置字段名（去掉 `color.` 前缀）。
 fn short_key(key: &str) -> &str {
@@ -975,10 +989,10 @@ impl Serialize for ColorSettings {
         }
         map.serialize_entry(
             ANCHOR_FIELD,
-            if self.numbers[N_ANCHOR] == 1 {
-                "center"
-            } else {
-                "left"
+            match self.numbers[N_ANCHOR] {
+                0 => "left",
+                1 => "center",
+                _ => "follow",
             },
         )?;
         map.serialize_entry(
@@ -990,6 +1004,7 @@ impl Serialize for ColorSettings {
         }
         map.serialize_entry("border-on", &self.border_on)?;
         map.serialize_entry("bg-on", &self.bg_on)?;
+        map.serialize_entry(ANCHOR_MIGRATED_FIELD, &self.anchor_follow_migrated)?;
         map.end()
     }
 }
@@ -1000,6 +1015,7 @@ impl<'de> Deserialize<'de> for ColorSettings {
         // 手工改坏的单个值不该让整份配置作废。
         let raw = std::collections::BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
         let mut out = Self::default();
+        let mut anchor_marker_present = false;
         for (field, value) in &raw {
             let full = format!("color.{field}");
             if let Some(switch) = ColorSwitch::from_key(&full) {
@@ -1028,9 +1044,22 @@ impl<'de> Deserialize<'de> for ColorSettings {
                     "bg-on" => {
                         out.set_bg_on(on);
                     }
+                    ANCHOR_MIGRATED_FIELD => {
+                        out.anchor_follow_migrated = on;
+                        anchor_marker_present = true;
+                    }
                     _ => {}
                 }
             }
+        }
+        // 1.16.0 及更早的 schema 2 配置没有迁移标记：旧默认「左侧」一次性迁到
+        // 新默认「跟随系统」，「居中」保留；之后用户主动选回「左侧」会带着标记落盘，
+        // 不再被覆盖（真正的一次性，不靠每次启动猜）。
+        if !anchor_marker_present {
+            if out.numbers[N_ANCHOR] == 0 {
+                out.numbers[N_ANCHOR] = 2;
+            }
+            out.anchor_follow_migrated = true;
         }
         Ok(out)
     }
@@ -1235,6 +1264,47 @@ mod tests {
 
         assert_eq!(s.set_choice("color.region-anchor", "center"), Some(true));
         assert_eq!(choice_value(&s, "color.region-anchor"), Some("center"));
+    }
+
+    /// 图标区起点：默认「跟随系统」排第一；旧 schema 2 的 left 一次性迁移，
+    /// center 保留，迁移后用户主动选回 left 会被落盘标记尊重。
+    #[test]
+    fn anchor_defaults_to_follow_and_old_left_migrates_once() {
+        let s = ColorSettings::default();
+        assert_eq!(choice_value(&s, "color.region-anchor"), Some("follow"));
+        let labels: Vec<&str> = choice_options("color.region-anchor")
+            .expect("选项表")
+            .iter()
+            .map(|(_, label)| *label)
+            .collect();
+        assert_eq!(labels, vec!["跟随系统", "左侧", "居中"]);
+        assert_eq!(
+            s.to_runtime_cfg().region.icons_anchor,
+            crate::IconsAnchor::Follow
+        );
+
+        // 1.16.0 及更早的 schema 2 没有迁移标记：旧默认 left 一次迁到 follow。
+        let old: ColorSettings =
+            serde_json::from_str(r#"{"region-anchor":"left"}"#).expect("可读");
+        assert_eq!(choice_value(&old, "color.region-anchor"), Some("follow"));
+
+        // 旧配置里的显式 center 必须保留。
+        let old_center: ColorSettings =
+            serde_json::from_str(r#"{"region-anchor":"center"}"#).expect("可读");
+        assert_eq!(choice_value(&old_center, "color.region-anchor"), Some("center"));
+
+        // 迁移后用户主动选回 left：带标记落盘，再读回来仍是 left。
+        let mut explicit = old;
+        assert_eq!(explicit.set_choice("color.region-anchor", "left"), Some(true));
+        let text = serde_json::to_string(&explicit).expect("序列化");
+        assert!(
+            text.contains("region-anchor-follow-migrated"),
+            "迁移标记必须落盘：{text}"
+        );
+        let back: ColorSettings = serde_json::from_str(&text).expect("可读");
+        assert_eq!(choice_value(&back, "color.region-anchor"), Some("left"));
+        assert_eq!(back.to_runtime_cfg().region.icons_anchor, crate::IconsAnchor::Left);
+        assert_eq!(back, explicit, "带标记往返不得漂移");
     }
 
     /// 数值、颜色、判定粒度都要真的传到运行时配置里。

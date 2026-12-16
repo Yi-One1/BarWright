@@ -617,6 +617,24 @@ tabular-nums，以及 `.mono` 的中文回退。前端 43 → 45 项。
 - 文档：`PROJECT-DESIGN.md` §二/§三/§四 已登记滑块统一标准与 6px 例外；
   skill `win11-desktop-ui-standards` §0.1 / §4 控件表 / §6 间距 / 验收清单第 4 条已同步。
 
+### 8E.3 组 3：判定区域「图标区起点」新增「跟随系统」（已完成）
+
+- 设置模型（`wb-recolor/src/settings.rs`）：图标区起点三态 `follow`（跟随系统，默认，排第一）
+  / `left`（左侧）/ `center`（居中）；存储槽值 0=左、1=中、2=跟随，槽位位置不变。
+  schema 2 新增隐藏迁移标记 `region-anchor-follow-migrated`：旧配置（无标记）里
+  `region-anchor: "left"` 一次性迁到 `follow`，`"center"` 保留；之后用户主动选回「左侧」
+  会带标记落盘、不再被覆盖。schema 1 迁移（栏匠 / 随影）同样把旧「左侧」迁到「跟随系统」。
+- 运行时（`wb-recolor/src/lib.rs`）：`IconsAnchor::Follow` 由 `RegionCfg::icons_span()`
+  每拍读 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarAl`
+  （DWORD：0=左对齐 → Left，1 / 缺失 / 读失败 → Center），不挂监听线程，系统设置一改
+  下一拍（采样间隔内）即跟随；`wb-recolor` 增加 `Win32_System_Registry` 特性。
+- 界面（两产品 `ui.rs`）：分段控件三项「跟随系统 / 左侧 / 居中」，默认选中「跟随系统」，
+  行说明补「跟随系统」解释。
+- 测试：wb-recolor 新增 3 项（TaskbarAl 映射 + 真实注册表读数只回 Left/Center；Follow 跟随系统；
+  settings 默认跟随系统 / 旧 left 一次性迁移 / 显式 center 保留 / 迁回 left 带标记落盘）；
+  栏匠新增 1 项、随影新增 1 项（schema 1 迁移与起点三态读写）。Rust 测试 438 → 443 项全绿。
+- 文档：`README.md` 颜色自适应默认值补充「图标区起点默认跟随系统」。
+
 ## 9. 交接：下一步与阻塞项
 
 **已完成（本版）**：v1.15.0 版本号、全量测试、文档更新、两产品打包门禁与 GitHub Release 已按
